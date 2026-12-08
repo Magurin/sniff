@@ -70,7 +70,12 @@ fun Throwable.toUiError(): UiError = when (this) {
     is TradeException -> when (kind) {
         TradeErrorKind.NOT_CONNECTED -> UiError(UiError.Kind.WALLET, "Connect a wallet", message ?: "Connect a wallet first.", retryable = false)
         TradeErrorKind.CANT_SIGN_SWAPS -> UiError(UiError.Kind.WALLET, "This wallet can't buy", message ?: "This wallet can't sign swaps.", retryable = false)
-        TradeErrorKind.INSUFFICIENT_SOL -> UiError(UiError.Kind.INSUFFICIENT_SOL, "Not enough SOL", message ?: "Top up or pick a smaller amount.", retryable = false)
+        TradeErrorKind.INSUFFICIENT_SOL -> UiError(
+            UiError.Kind.INSUFFICIENT_SOL,
+            "Not enough SOL",
+            message?.removePrefix("Not enough SOL.")?.trim()?.ifEmpty { null } ?: "Top up or pick a smaller amount.",
+            retryable = false,
+        )
         TradeErrorKind.DECLINED -> UiError(UiError.Kind.DECLINED, "Declined in wallet", message ?: "Nothing was sent.")
         TradeErrorKind.OUTCOME_UNKNOWN -> UiError(UiError.Kind.UPSTREAM, "Outcome unknown", message ?: "Check your wallet before buying again.", retryable = false)
         TradeErrorKind.RATE_LIMITED -> UiError(UiError.Kind.RATE_LIMITED, "Too many requests", message ?: "Wait a moment and try again.")
