@@ -1,5 +1,6 @@
 package app.sniff.ui.token
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -107,6 +108,9 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     }
     val state by vm.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<TokenSheet?>(null) }
+    // Explicit handler: when the screen is opened from a notification on a cold start, the
+    // NavHost's own back callback is sometimes not registered yet and Back would leave the app.
+    BackHandler(onBack = onBack)
 
     TokenScreenContent(
         state = state,

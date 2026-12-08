@@ -5,13 +5,13 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -46,16 +46,18 @@ object Routes {
  */
 @Composable
 fun SniffRoot(container: AppContainer, pendingMint: StateFlow<String?>, onMintConsumed: () -> Unit) {
-    val onboardingDone by container.settings.settings
-        .map { it.onboardingDone }
-        .collectAsStateWithLifecycle(initialValue = null)
+    val onboardingFlow = remember(container) { container.settings.settings.map { it.onboardingDone } }
+    val onboardingDone by onboardingFlow.collectAsStateWithLifecycle(initialValue = null)
     val mint by pendingMint.collectAsStateWithLifecycle()
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Surface (not Box) so screens inherit onBackground as their content color.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         val done = onboardingDone
         if (done != null) {
             val nav = rememberNavController()
-            SniffNavHost(nav, startDestination = if (done) Routes.HOME else Routes.ONBOARDING)
+            // Fixed at first composition: finishing onboarding navigates instead of swapping the graph.
+            val start = remember { if (done) Routes.HOME else Routes.ONBOARDING }
+            SniffNavHost(nav, startDestination = start)
             LaunchedEffect(mint) {
                 val m = mint ?: return@LaunchedEffect
                 nav.navigate(Routes.token(m)) { launchSingleTop = true }

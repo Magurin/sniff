@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 class FixtureSniffApi(
     private val delegate: SniffApi,
     private val latencyMs: Long = 450,
+    private val clock: () -> java.time.Instant = java.time.Instant::now,
 ) : SniffApi by delegate {
 
     private val votes = java.util.concurrent.ConcurrentHashMap<String, Community>()
@@ -36,7 +37,7 @@ class FixtureSniffApi(
         val fixture = checkNotNull(Fixtures.verdictFor(address))
         delay(latencyMs)
         servedMints += fixture.mint
-        return fixture.copy(community = votes[fixture.mint] ?: fixture.community)
+        return Fixtures.shiftedTo(fixture, clock()).copy(community = votes[fixture.mint] ?: fixture.community)
     }
 
     private fun fixtureFor(mint: String): VerdictResponse? =
@@ -45,19 +46,19 @@ class FixtureSniffApi(
     override suspend fun chart(mint: String, tf: ChartTimeframe): ChartResponse {
         val fixture = fixtureFor(mint) ?: return delegate.chart(mint, tf)
         delay(latencyMs)
-        return Fixtures.chart(fixture, tf)
+        return Fixtures.chart(fixture, tf, clock())
     }
 
     override suspend fun holders(mint: String): HoldersResponse {
         val fixture = fixtureFor(mint) ?: return delegate.holders(mint)
         delay(latencyMs)
-        return Fixtures.holders(fixture)
+        return Fixtures.holders(fixture, clock())
     }
 
     override suspend fun activity(mint: String): ActivityResponse {
         val fixture = fixtureFor(mint) ?: return delegate.activity(mint)
         delay(latencyMs)
-        return Fixtures.activity(fixture)
+        return Fixtures.activity(fixture, clock())
     }
 
     /** Fixture mints are not real tokens: the backend would reject the vote, so count it locally. */

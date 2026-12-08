@@ -1,5 +1,6 @@
 package app.sniff.ui.components
 
+import app.sniff.BuildConfig
 import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.WalletErrorKind
@@ -29,7 +30,11 @@ data class UiError(
 fun Throwable.toUiError(): UiError = when (this) {
     is CancellationException -> throw this
     is SniffApiException -> when (code) {
-        ApiErrorCode.NETWORK -> UiError(UiError.Kind.OFFLINE, "Can't reach Sniff", "Check your connection and try again.")
+        ApiErrorCode.NETWORK -> UiError(
+            UiError.Kind.OFFLINE,
+            "Can't reach Sniff",
+            "Check your connection and try again." + if (BuildConfig.DEBUG) " [${cause?.javaClass?.simpleName}: ${cause?.message ?: message}]" else "",
+        )
         ApiErrorCode.NOT_FOUND -> UiError(
             UiError.Kind.NOT_FOUND,
             "No token at this address",

@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -194,7 +195,7 @@ fun VerdictSheetContent(
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
         val v = state.valueOrNull
-        SheetHeader(address, v, onClose)
+        SheetHeader(address, v, failed = state is Load.Failed, onClose = onClose)
         Spacer(Modifier.height(14.dp))
         when (state) {
             Load.Loading -> SheetSkeleton()
@@ -205,13 +206,13 @@ fun VerdictSheetContent(
 }
 
 @Composable
-private fun SheetHeader(address: String, v: VerdictResponse?, onClose: () -> Unit) {
+private fun SheetHeader(address: String, v: VerdictResponse?, failed: Boolean, onClose: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         TokenAvatar(v?.token?.imageUrl, v?.token?.symbol ?: "?", SniffTheme.colors.level(v?.verdict?.level))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                v?.token?.name ?: "Checking token…",
+                v?.token?.name ?: if (failed) "Token check" else "Checking token…",
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -271,7 +272,19 @@ private fun ColumnScope.SheetVerdict(v: VerdictResponse, onDetails: () -> Unit, 
             ChangeText(v.market.priceChange.h24, prefix = "24h")
         }
         StatTile("Liquidity", Format.usdCompact(v.market.liquidityUsd), Modifier.weight(1f), caption = v.market.mainPool?.dex?.replaceFirstChar { it.uppercase() })
-        StatTile("Exit $1k", v.exit.impactPct1000?.let { "−" + Format.percent(it) } ?: Format.DASH, Modifier.weight(1f), caption = "price impact")
+        val exit = Format.toDouble(v.exit.impactPct1000)
+        StatTile(
+            "Exit $1k",
+            v.exit.impactPct1000?.let { "−" + Format.percent(it) } ?: Format.DASH,
+            Modifier.weight(1f),
+            valueColor = when {
+                exit == null -> Color.Unspecified
+                exit > 20 -> SniffTheme.colors.danger
+                exit > 5 -> SniffTheme.colors.caution
+                else -> Color.Unspecified
+            },
+            caption = "price impact",
+        )
     }
     Spacer(Modifier.height(18.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

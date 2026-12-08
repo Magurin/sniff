@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -220,6 +222,8 @@ private fun WalletChip(wallet: WalletSession?, onConnect: () -> Unit) {
 @Composable
 private fun CheckCard(onCheck: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     var text by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     fun submit(value: String = text) {
@@ -229,6 +233,9 @@ private fun CheckCard(onCheck: (String) -> Unit) {
         } else {
             error = null
             text = address
+            // Close the keyboard first: a sheet opened under the IME inset lands off screen.
+            focus.clearFocus()
+            keyboard?.hide()
             onCheck(address)
         }
     }

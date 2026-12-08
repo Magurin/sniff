@@ -42,9 +42,21 @@ object Fixtures {
 
     private fun parse(json: String): VerdictResponse = SniffJson.decodeFromString(VerdictResponse.serializer(), json)
 
-    private fun now(): Long = Instant.parse("2026-12-09T11:28:00Z").epochSecond
+    /** The fixtures' `asOf`. Synthetic data is anchored here unless a `now` is passed. */
+    val AS_OF: Instant = Instant.parse("2026-12-09T11:28:00Z")
 
-    fun chart(v: VerdictResponse, tf: ChartTimeframe = ChartTimeframe.HOUR): ChartResponse {
+    /**
+     * Moves the fixture's timestamps so that `asOf` is [now], keeping relative ages (pool age,
+     * "updated … ago") meaningful on a device whose clock differs from the fixtures.
+     */
+    fun shiftedTo(v: VerdictResponse, now: Instant): VerdictResponse {
+        val offset = java.time.Duration.between(Instant.parse(v.asOf), now)
+        val pool = v.market.mainPool?.let { p -> p.copy(createdAt = p.createdAt?.let { Instant.parse(it).plus(offset).toString() }) }
+        return v.copy(asOf = now.toString(), market = v.market.copy(mainPool = pool))
+    }
+
+    fun chart(v: VerdictResponse, tf: ChartTimeframe = ChartTimeframe.HOUR, at: Instant = AS_OF): ChartResponse {
+        val nowSec = at.epochSecond
         val pool = v.market.mainPool?.address
         val price = v.market.priceUsd?.toDoubleOrNull()
         if (pool == null || price == null) return ChartResponse(v.mint, "", tf, emptyList(), attribution)
@@ -63,14 +75,14 @@ object Fixtures {
             val noise = 0.04 * sin(i * 1.7 + seed) + 0.025 * sin(i * 0.53 + seed * 0.3)
             val shape = when (v.verdict.level) {
                 // Pump then dump into the current price.
-                VerdictLevel.DANGER -> 0.35 + 2.6 * sin(t * Math.PI * 0.9) * (1 - t * 0.6)
+                VerdictLevel.DANGER -> 0.8 + 2.6 * sin(t * Math.PI * 0.9) * (1 - t * 0.6) - 0.4 * t
                 VerdictLevel.CAUTION -> 0.82 + 0.25 * t + 0.08 * sin(t * 9)
                 else -> 0.97 + 0.05 * t
             }
             max(shape + noise, 0.05)
         }
         val scale = price / closes.last()
-        val start = now() - step * n
+        val start = nowSec - step * n
         val candles = closes.mapIndexed { i, c ->
             val close = c * scale
             val open = (if (i == 0) c else closes[i - 1]) * scale
@@ -86,7 +98,7 @@ object Fixtures {
         return ChartResponse(v.mint, pool, tf, candles, attribution)
     }
 
-    fun holders(v: VerdictResponse): HoldersResponse = when (v.verdict.level) {
+    fun holders(v: VerdictResponse, at: Instant = AS_OF): HoldersResponse = when (v.verdict.level) {
         VerdictLevel.DANGER -> HoldersResponse(
             mint = v.mint,
             count = 412,
@@ -98,7 +110,7 @@ object Fixtures {
                 TopHolder(4, "3h1zGmCwsRJnVk5BuRNMLsPaQu1y2aqXqXDWYCgrp5UG", null, "9.6", "3955", "3802"),
                 TopHolder(5, "BQ72nSv9f3PRyRKCBnHLVrerrv37CYTHm5h3s9VSGQDV", null, "6.1", "2513", "2300"),
             ),
-            trend7d = trend(40, 180, 390, 520, 480, 430, 412),
+            trend7d = trend(at, 40, 180, 390, 520, 480, 430, 412),
             attribution = attribution,
         )
         VerdictLevel.CAUTION -> HoldersResponse(
@@ -110,7 +122,7 @@ object Fixtures {
                 TopHolder(2, "AC5RDfQFmDS1deWZos921JfqscXdByf8BKHs5ACWjtW2", "Bybit", "4.4", "139920", null),
                 TopHolder(3, "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", null, "3.1", "98580", "41200"),
             ),
-            trend7d = trend(4200, 4650, 5010, 5400, 5720, 5980, 6120),
+            trend7d = trend(at, 4200, 4650, 5010, 5400, 5720, 5980, 6120),
             attribution = attribution,
         )
         VerdictLevel.NO_RED_FLAGS -> HoldersResponse(
@@ -123,14 +135,14 @@ object Fixtures {
                 TopHolder(3, "AC5RDfQFmDS1deWZos921JfqscXdByf8BKHs5ACWjtW2", "Bybit", "2.7", "51030000", null),
                 TopHolder(4, "H8sMJSCQxfKiFTCfDR3DUMLPwcRbM61LGFJ8N4dK3WjS", "Coinbase", "2.1", "39690000", null),
             ),
-            trend7d = trend(978_100, 978_900, 979_600, 980_200, 980_900, 981_500, 982_114),
+            trend7d = trend(at, 978_100, 978_900, 979_600, 980_200, 980_900, 981_500, 982_114),
             attribution = attribution,
         )
         VerdictLevel.UNKNOWN -> HoldersResponse(v.mint, null, null, emptyList(), emptyList(), attribution)
     }
 
-    fun activity(v: VerdictResponse): ActivityResponse {
-        val t = { minutesAgo: Long -> Instant.ofEpochSecond(now() - minutesAgo * 60).toString() }
+    fun activity(v: VerdictResponse, at: Instant = AS_OF): ActivityResponse {
+        val t = { minutesAgo: Long -> at.minusSeconds(minutesAgo * 60).toString() }
         return when (v.verdict.level) {
             VerdictLevel.DANGER -> ActivityResponse(
                 mint = v.mint,
@@ -171,9 +183,9 @@ object Fixtures {
         }
     }
 
-    private fun trend(vararg counts: Long): List<HolderCountPoint> {
+    private fun trend(at: Instant, vararg counts: Long): List<HolderCountPoint> {
         val day = 86_400L
-        return counts.mapIndexed { i, c -> HolderCountPoint(now() - day * (counts.size - 1 - i), c) }
+        return counts.mapIndexed { i, c -> HolderCountPoint(at.epochSecond - day * (counts.size - 1 - i), c) }
     }
 
     private fun Double.str(): String = String.format(Locale.US, "%.10g", this).trimEnd('0').trimEnd('.')

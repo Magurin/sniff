@@ -93,6 +93,14 @@ internal object PreviewData {
     }
 }
 
+/** Full-screen previews: theme plus a background Surface for the content color, as in SniffRoot. */
+@Composable
+private fun Screen(dark: Boolean = true, content: @Composable () -> Unit) {
+    SniffTheme(darkTheme = dark) {
+        Surface(color = MaterialTheme.colorScheme.background, content = content)
+    }
+}
+
 @Composable
 private fun PreviewSurface(dark: Boolean = true, content: @Composable () -> Unit) {
     SniffTheme(darkTheme = dark) {
@@ -142,25 +150,25 @@ private fun tokenState(v: VerdictResponse) = TokenUiState(
 
 @Preview(name = "Token", widthDp = 400, heightDp = 2400)
 @Composable
-private fun TokenScreenPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = SniffTheme {
+private fun TokenScreenPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = Screen {
     TokenScreenContent(tokenState(v), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Token light", widthDp = 400, heightDp = 2400)
 @Composable
-private fun TokenScreenLightPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = SniffTheme(darkTheme = false) {
+private fun TokenScreenLightPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = Screen(dark = false) {
     TokenScreenContent(tokenState(v), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Token loading details", widthDp = 400, heightDp = 1600)
 @Composable
-private fun TokenScreenLoadingPreview() = SniffTheme {
+private fun TokenScreenLoadingPreview() = Screen {
     TokenScreenContent(TokenUiState(Fixtures.caution.mint, Load.Ready(Fixtures.caution), deepening = true), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Token not found", widthDp = 400, heightDp = 700)
 @Composable
-private fun TokenScreenNotFoundPreview() = SniffTheme {
+private fun TokenScreenNotFoundPreview() = Screen {
     TokenScreenContent(
         TokenUiState(
             "So11111111111111111111111111111111111111112",
@@ -233,38 +241,38 @@ private fun VoteCountedPreview() = PreviewSurface {
 
 @Preview(name = "Home", widthDp = 400, heightDp = 900)
 @Composable
-private fun HomePreview() = SniffTheme {
+private fun HomePreview() = Screen {
     HomeContent(HomeUiState(PreviewData.history, online = true, wallet = PreviewData.wallet), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Home light", widthDp = 400, heightDp = 900)
 @Composable
-private fun HomeLightPreview() = SniffTheme(darkTheme = false) {
+private fun HomeLightPreview() = Screen(dark = false) {
     HomeContent(HomeUiState(PreviewData.history, online = true, wallet = PreviewData.wallet), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Home empty offline", widthDp = 400, heightDp = 900)
 @Composable
-private fun HomeEmptyPreview() = SniffTheme {
+private fun HomeEmptyPreview() = Screen {
     HomeContent(HomeUiState(emptyList(), online = false, wallet = null, showDemo = true), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 /** One history row per fixture level. */
 @Preview(name = "Home entry", widthDp = 400, heightDp = 360)
 @Composable
-private fun HomeEntryPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = SniffTheme {
+private fun HomeEntryPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = Screen {
     HomeContent(HomeUiState(PreviewData.history.filter { it.mint == v.mint }, wallet = null), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Onboarding", widthDp = 400, heightDp = 860)
 @Composable
-private fun OnboardingPreview(@PreviewParameter(OnboardingStepProvider::class) step: OnboardingStep) = SniffTheme {
+private fun OnboardingPreview(@PreviewParameter(OnboardingStepProvider::class) step: OnboardingStep) = Screen {
     OnboardingContent(OnboardingUiState(step), {}, {}, {}, {}, {})
 }
 
 @Preview(name = "Settings", widthDp = 400, heightDp = 1900)
 @Composable
-private fun SettingsPreview() = SniffTheme {
+private fun SettingsPreview() = Screen {
     SettingsContent(
         SettingsUiState(Settings(onboardingDone = true), ThemeMode.DARK, PreviewData.wallet, listenerEnabled = true, canPostNotifications = false, apiBaseUrl = "http://10.0.2.2:8787", versionName = "0.1.0"),
         SettingsActions({}, {}, { _, _ -> }, {}, {}, {}, {}, {}, {}),

@@ -217,11 +217,11 @@ private val CoinGeckoGreen = Color(0xFF8DC63F)
 /** Colored percentage for a price change; neutral when unknown. */
 @Composable
 fun ChangeText(value: String?, modifier: Modifier = Modifier, prefix: String? = null) {
-    val negative = Format.isNegative(value)
-    val color = when (negative) {
-        true -> SniffTheme.colors.down
-        false -> SniffTheme.colors.up
-        null -> SniffTheme.colors.muted
+    val v = Format.toDouble(value)
+    val color = when {
+        v == null || v == 0.0 -> SniffTheme.colors.muted
+        v < 0 -> SniffTheme.colors.down
+        else -> SniffTheme.colors.up
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (prefix != null) {
