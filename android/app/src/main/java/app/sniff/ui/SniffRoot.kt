@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.AppContainer
 import app.sniff.core.model.WalletException
+import app.sniff.wallet.MemoTestTransaction
 import com.funkatronics.encoders.Base58
 import com.solanamobile.seekerconnect.compose.SeekerConnectButton
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
@@ -85,6 +86,31 @@ fun SniffRoot(container: AppContainer, host: ComponentActivity) {
                     },
                     enabled = !busy,
                 ) { Text("Sign message") }
+                Button(
+                    onClick = {
+                        run {
+                            val tx = MemoTestTransaction.build(current.publicKey, "Sniff sign test")
+                            val signed = wallet.signTransaction(host, tx)
+                            val sig = signed.copyOfRange(1, 65)
+                            "Signed tx (${signed.size} bytes, message unchanged: " +
+                                "${MemoTestTransaction.messageOf(signed).contentEquals(MemoTestTransaction.messageOf(tx))}): " +
+                                Base58.encodeToString(sig)
+                        }
+                    },
+                    enabled = !busy,
+                ) { Text("Sign test transaction") }
+                OutlinedButton(
+                    onClick = {
+                        run {
+                            // Dummy blockhash and an unfunded key: the RPC must reject it; this only shows
+                            // whether the wallet broadcasts.
+                            val tx = MemoTestTransaction.build(current.publicKey, "Sniff send test")
+                            val sig = wallet.signAndSendTransaction(host, tx)
+                            "Sent: ${Base58.encodeToString(sig)}"
+                        }
+                    },
+                    enabled = !busy,
+                ) { Text("Sign and send test transaction") }
                 OutlinedButton(onClick = { run { wallet.disconnect(); null } }, enabled = !busy) {
                     Text("Disconnect")
                 }

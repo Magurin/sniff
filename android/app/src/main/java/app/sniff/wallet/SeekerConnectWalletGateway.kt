@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /**
  * [WalletGateway] on Seeker Connect 0.2.0. Wave-0 baseline written by the lead and verified
@@ -43,6 +44,11 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
         .map { it?.toSession() }
         .stateIn(scope, SharingStarted.Eagerly, null)
 
+    init {
+        // Loads the cached authorization so `session` is populated after a process restart.
+        scope.launch { seekerConnect.restore() }
+    }
+
     override suspend fun restore(): WalletSession? = seekerConnect.restore()?.toSession()
 
     override suspend fun connect(host: ComponentActivity): WalletSession =
@@ -59,6 +65,13 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
 
     override suspend fun signTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray =
         mapErrors { seekerConnect.signTransactions(host, listOf(transaction)).single() }
+
+    /**
+     * Fallback for the Jupiter `/build` path only: the wallet signs AND broadcasts. Never retry on
+     * [WalletErrorKind.SESSION_CLOSED]: the transaction may have landed. Returns the raw signature.
+     */
+    suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray =
+        mapErrors { seekerConnect.signAndSendTransactions(host, listOf(transaction)).single() }
 
     override suspend fun disconnect() = seekerConnect.disconnect()
 
