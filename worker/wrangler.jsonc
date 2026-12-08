@@ -13,19 +13,19 @@
     // Without COINGECKO_API_KEY the worker falls back to the public GeckoTerminal API (dev only).
     "CG_PLAN": "pro",
     // "1" enables Analyst-only endpoints (top_holders, holders_chart, top_traders, trades, liquidity_events).
-    "CG_ANALYST": "0",
+    "CG_ANALYST": "1",
     // Requests per minute per client IP when the RATE_LIMITER binding is unavailable.
     "RATE_LIMIT_PER_MIN": "60"
   },
 
   // Verdict/chart/holders/activity cache.
-  // Create with: pnpm exec wrangler kv namespace create CACHE  -> paste the id below.
-  "kv_namespaces": [{ "binding": "CACHE", "id": "00000000000000000000000000000000" }],
+  // Created with: pnpm exec wrangler kv namespace create CACHE
+  "kv_namespaces": [{ "binding": "CACHE", "id": "345eafa5c3df438c85a9378d7d20eef2" }],
 
   // Votes and single-use nonces (D1 gives atomic consume; KV is eventually consistent).
-  // Create with: pnpm exec wrangler d1 create sniff-votes  -> paste the database_id below.
+  // Created with: pnpm exec wrangler d1 create sniff-votes
   "d1_databases": [
-    { "binding": "DB", "database_name": "sniff-votes", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "sniff-votes", "database_id": "e180b9af-a8bb-4605-9450-58b08741027e", "migrations_dir": "migrations" }
   ],
 
   // Per-IP rate limit (Workers Rate Limiting API).
