@@ -1,0 +1,284 @@
+import { describe, expect, it } from "vitest";
+import type { PoolAttributes, TokenAttributes } from "../src/coingecko/types";
+import { buildVerdict, computeSignals, headlineOf, levelOf, scoreOf, sortSignals } from "../src/verdict/engine";
+import { mainPoolOf, poolView, sellImpactPct } from "../src/verdict/pools";
+import * as S from "../src/verdict/signals";
+import type { Facts, InfoAttrs } from "../src/verdict/signals";
+import type { RichSignal, Severity } from "../src/verdict/types";
+import { fixture, MINTS, NOW } from "./helpers";
+
+const MINT = "Sniff1111111111111111111111111111111111111";
+const H = 3_600_000;
+
+function pool(over: Partial<PoolAttributes> = {}, dex = "raydium"): ReturnType<typeof poolView> {
+  return poolView(
+    {
+      attributes: {
+        address: "PooL111111111111111111111111111111111111111",
+        name: "TKN / SOL",
+        pool_created_at: new Date(NOW - 30 * 24 * H).toISOString(),
+        reserve_in_usd: "200000",
+        base_token_liquidity_usd: "100000",
+        quote_token_liquidity_usd: "100000",
+        price_change_percentage: { m5: "0", h1: "0", h24: "0" },
+        transactions: { h1: { buys: 50, sells: 50, buyers: 40, sellers: 40 }, h24: { buys: 500, sells: 500, buyers: 300, sellers: 300 } },
+        ...over,
+      },
+      relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: dex } } },
+    },
+    MINT,
+  );
+}
+
+function facts(o: { token?: Partial<TokenAttributes>; info?: Partial<InfoAttrs> | null; pool?: Partial<PoolAttributes>; dex?: string; noPools?: boolean } & Partial<Omit<Facts, "token" | "info">> = {}): Facts {
+  const p = o.noPools ? null : pool(o.pool, o.dex);
+  return {
+    mint: MINT,
+    now: NOW,
+    token: { address: MINT, name: "Token", symbol: "TKN", decimals: 6, price_usd: "1", fdv_usd: "1000000", total_reserve_in_usd: "100000", volume_usd: { h24: "5000" }, ...o.token },
+    info: o.info === null ? null : ({ address: MINT, gt_score: 60, gt_verified: false, coingecko_coin_id: null, mint_authority: "no", freeze_authority: "no", is_honeypot: "no", developer_holding_percentage: "1", holders: { count: 1000, distribution_percentage: { top_10: "20", "11_20": "10", "21_40": "10", rest: "60" } }, ...o.info } as InfoAttrs),
+    pools: p ? [p] : [],
+    mainPool: p,
+    poolDetail: o.poolDetail ?? null,
+    topHolders: o.topHolders ?? null,
+    holdersChart: o.holdersChart ?? null,
+    topTraders: o.topTraders ?? null,
+    trades: o.trades ?? null,
+    liquidityEvents: o.liquidityEvents ?? null,
+  };
+}
+
+const sevOf = (s: RichSignal | null) => s?.severity ?? null;
+
+describe("fast signals", () => {
+  it.each([
+    ["no", "ok"],
+    ["yes", "danger"],
+    ["7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "danger"],
+    [null, null],
+    ["unknown", null],
+  ] as const)("mint_authority %s -> %s", (v, want) => {
+    expect(sevOf(S.mintAuthority(facts({ info: { mint_authority: v } })))).toBe(want);
+  });
+
+  it.each([["no", "ok"], ["yes", "warn"], [null, null]] as const)("freeze_authority %s -> %s", (v, want) => {
+    expect(sevOf(S.freezeAuthority(facts({ info: { freeze_authority: v } })))).toBe(want);
+  });
+
+  it.each([["yes", "danger"], ["no", "ok"], ["unknown", null], [true, "danger"]] as const)("honeypot %s -> %s", (v, want) => {
+    expect(sevOf(S.honeypot(facts({ info: { is_honeypot: v } })))).toBe(want);
+  });
+
+  it.each([["9999", "danger"], ["10000", "warn"], ["49999", "warn"], ["50000", "ok"]] as const)("liquidity $%s -> %s", (r, want) => {
+    expect(sevOf(S.liquidity(facts({ pool: { reserve_in_usd: r } })))).toBe(want);
+  });
+
+  it("liquidity falls back to total reserve when every pool is anomalous", () => {
+    const f = facts({ token: { total_reserve_in_usd: "5000" } });
+    f.mainPool = null;
+    const s = S.liquidity(f)!;
+    expect(s.severity).toBe("danger");
+    expect(s.headline).toMatch(/its pools/);
+  });
+
+  it.each([[0.5, "danger"], [1.5, "warn"], [23, "warn"], [25, "ok"]] as const)("pool age %sh -> %s", (h, want) => {
+    expect(sevOf(S.poolAge(facts({ pool: { pool_created_at: new Date(NOW - h * H).toISOString() } })))).toBe(want);
+  });
+
+  it.each([["30", "ok"], ["30.1", "warn"], ["50", "warn"], ["50.1", "danger"], [null, null]] as const)("top10 %s%% -> %s", (v, want) => {
+    expect(sevOf(S.top10Share(facts({ info: { holders: { count: null, distribution_percentage: v === null ? null : { top_10: v } } } })))).toBe(want);
+  });
+
+  it.each([["10", "ok"], ["10.5", "warn"], ["20.5", "danger"], [null, null]] as const)("dev share %s%% -> %s", (v, want) => {
+    expect(sevOf(S.devShare(facts({ info: { developer_holding_percentage: v } })))).toBe(want);
+  });
+
+  it("sell pressure by counts (fast) and by volume (full)", () => {
+    const tx = (buys: number, sells: number) => ({ transactions: { h1: { buys, sells } } });
+    expect(sevOf(S.sellPressure(facts({ pool: tx(10, 20) })))).toBe("ok");
+    expect(sevOf(S.sellPressure(facts({ pool: tx(10, 21) })))).toBe("warn");
+    expect(sevOf(S.sellPressure(facts({ pool: { ...tx(5, 25), price_change_percentage: { h1: "-10" } } })))).toBe("warn");
+    expect(sevOf(S.sellPressure(facts({ pool: { ...tx(5, 25), price_change_percentage: { h1: "-35" } } })))).toBe("danger");
+    expect(S.sellPressure(facts({ pool: tx(2, 10) }))).toBeNull(); // too little activity
+    const full = S.sellPressure(facts({ poolDetail: { address: "x", buy_volume_usd: { h1: "1000" }, sell_volume_usd: { h1: "3000" } } }))!;
+    expect(full.severity).toBe("warn");
+    expect(full.source).toBe("pools/{pool}");
+  });
+
+  it.each([["10000000", "ok"], ["10000001", "warn"], ["50000001", "danger"]] as const)("FDV %s / $100k liquidity -> %s", (fdv, want) => {
+    expect(sevOf(S.fdvToLiquidity(facts({ token: { fdv_usd: fdv } })))).toBe(want);
+  });
+
+  it.each([[14, "danger"], [19.74, "warn"], [39, "warn"], [40, "ok"], [null, null]] as const)("gt_score %s -> %s", (v, want) => {
+    expect(sevOf(S.gtScore(facts({ info: { gt_score: v } })))).toBe(want);
+  });
+
+  it("launchpad: info only while on the bonding curve", () => {
+    expect(sevOf(S.launchpad(facts({ info: { launchpad_details: { completed: false, graduation_percentage: 42 } } })))).toBe("info");
+    expect(S.launchpad(facts({ info: { launchpad_details: { completed: true } } }))).toBeNull();
+    expect(S.launchpad(facts())).toBeNull();
+  });
+
+  it("exit cost from pool composition (constant product)", () => {
+    expect(sellImpactPct(100_000, 1000)).toBeCloseTo(0.990, 3);
+    expect(sellImpactPct(0, 1000)).toBeNull();
+    // $1000 into a $19k side ~ 5% (boundary) ; $4k side ~ 20%
+    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "100000" } })))).toBe("ok");
+    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "15000" } })))).toBe("warn");
+    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "3000" } })))).toBe("danger");
+  });
+
+  it("exit cost uses the token's side when it is the quote token", () => {
+    const p = poolView(
+      {
+        attributes: { address: "p", reserve_in_usd: "30000", base_token_liquidity_usd: "25000", quote_token_liquidity_usd: "5000" },
+        relationships: { base_token: { data: { id: "solana_Other" } }, quote_token: { data: { id: `solana_${MINT}` } }, dex: { data: { id: "orca" } } },
+      },
+      MINT,
+    );
+    expect(p.tokenSide).toBe("quote");
+    expect(p.tokenLiqUsd).toBe(5000);
+  });
+
+  it("unique buyers: warn below 0.2 buyers per buy", () => {
+    const tx = (buys: number, buyers: number) => ({ transactions: { h24: { buys, buyers } } });
+    expect(sevOf(S.uniqueBuyers(facts({ pool: tx(1000, 150) })))).toBe("warn");
+    expect(S.uniqueBuyers(facts({ pool: tx(1000, 250) }))).toBeNull();
+    expect(S.uniqueBuyers(facts({ pool: tx(20, 1) }))).toBeNull();
+  });
+});
+
+describe("full-depth signals", () => {
+  const holders = (list: Array<[string | null, string, string | null]>) =>
+    ({ data: { id: "x", type: "top_holder", attributes: { holders: list.map(([label, percentage, pnl], i) => ({ rank: i + 1, address: `A${i}`, label, percentage, unrealized_pnl_percentage: pnl })) } } }) as Facts["topHolders"];
+
+  it("holders trend: 24 h decline grades, 7 d change describes", () => {
+    const chart = (pts: Array<[number, number]>) => ({ data: { id: "x", type: "t", attributes: { token_holders_list: pts.map(([h, c]) => [new Date(NOW - h * H).toISOString(), c] as [string, number]) } } });
+    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 1105]]) })))).toBe("ok");
+    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 1070]]) })))).toBe("warn");
+    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("danger");
+    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1000], [0, 995]]) })))).toBe("ok"); // jitter
+  });
+
+  it("labeled pools/exchanges are excluded from top-10 refinement", () => {
+    const f = facts({ topHolders: holders([["LP", "50", null], ["Raydium Authority V4", "10", null], [null, "5", null], ["Wallet 3", "4", null]]) });
+    expect(S.adjustedTop10(f)).toEqual({ pct: 9, infraInTop10: 2 });
+    expect(sevOf(S.topHoldersLabeled(f))).toBe("ok");
+    expect(S.isInfraLabel("Wallet 3")).toBe(false);
+  });
+
+  it("insider PnL: warn when a top-5 wallet is up 20x", () => {
+    expect(sevOf(S.insiderPnl(facts({ topHolders: holders([[null, "5", "2500"], [null, "4", "10"]]) })))).toBe("warn");
+    expect(sevOf(S.insiderPnl(facts({ topHolders: holders([[null, "5", "500"]]) })))).toBe("ok");
+    expect(S.insiderPnl(facts({ topHolders: holders([[null, "5", null]]) }))).toBeNull();
+  });
+
+  it("early traders exited: info when 3+ of top 5 sold out", () => {
+    const tr = (bals: Array<string | null>) => ({ data: { id: "x", type: "t", attributes: { traders: bals.map((b, i) => ({ address: `T${i}`, token_balance: b, total_buy_token_amount: "100", total_sell_token_amount: b === null ? "100" : "10" })) } } });
+    expect(sevOf(S.earlyTradersExited(facts({ topTraders: tr(["0", "0", "0", "5", "5"]) })))).toBe("info");
+    expect(sevOf(S.earlyTradersExited(facts({ topTraders: tr(["0", "5", "5", "5", "5"]) })))).toBe("ok");
+    expect(sevOf(S.earlyTradersExited(facts({ topTraders: tr([null, null, null]) })))).toBe("info");
+  });
+
+  it("large sells: warn when one sell exceeds 5% of liquidity in 24 h", () => {
+    const trades = (rows: Array<[string, number, number]>) => ({ data: rows.map(([kind, usd, hAgo], i) => ({ id: `${i}`, type: "trade" as const, attributes: { kind: kind as "buy" | "sell", volume_in_usd: String(usd), tx_hash: `h${i}`, block_timestamp: new Date(NOW - hAgo * H).toISOString() } })) });
+    // liquidity = max(main pool $200k, total $100k) = $200k -> threshold $10k
+    expect(sevOf(S.largeSells(facts({ trades: trades([["sell", 12_000, 2]]) })))).toBe("warn");
+    expect(sevOf(S.largeSells(facts({ trades: trades([["sell", 9_000, 2], ["buy", 50_000, 1]]) })))).toBe("ok");
+    expect(sevOf(S.largeSells(facts({ trades: trades([["sell", 50_000, 30]]) })))).toBe("ok");
+  });
+
+  it("liquidity removed: >10% warn, >30% danger, drained pool still counted", () => {
+    const ev = (rows: Array<[string, number]>) => ({ data: rows.map(([kind, usd], i) => ({ id: `${i}`, type: "liquidity_event" as const, attributes: { kind: kind as "add" | "remove", volume_in_usd: String(usd), tx_hash: `h${i}`, block_timestamp: new Date(NOW - H).toISOString() } })) });
+    expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["remove", 10_000]]) })))).toBe("ok");
+    expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["remove", 30_000]]) })))).toBe("warn");
+    expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["remove", 100_000]]) })))).toBe("danger");
+    expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["add", 100_000]]) })))).toBe("ok");
+    expect(sevOf(S.liquidityRemoved(facts({ pool: { reserve_in_usd: "0" }, liquidityEvents: ev([["remove", 5_000]]) })))).toBe("danger");
+  });
+});
+
+describe("combination rules", () => {
+  const s = (id: string, severity: Severity) => ({ id, severity, title: id, detail: id, value: null, source: "x", headline: `${id} headline` }) as RichSignal;
+
+  it("any danger -> DANGER", () => expect(levelOf([s("liquidity", "danger"), s("gt_score", "ok")], true)).toBe("DANGER"));
+  it("two warns -> CAUTION", () => expect(levelOf([s("liquidity", "warn"), s("pool_age", "warn")], true)).toBe("CAUTION"));
+  it("one warn -> NO_RED_FLAGS", () => expect(levelOf([s("liquidity", "warn"), s("gt_score", "info")], true)).toBe("NO_RED_FLAGS"));
+  it("no pools -> UNKNOWN even with danger", () => expect(levelOf([s("mint_authority", "danger")], false)).toBe("UNKNOWN"));
+
+  it("score stays inside the level band", () => {
+    expect(scoreOf([s("a", "danger")], "DANGER")).toBeLessThanOrEqual(30);
+    expect(scoreOf([s("a", "warn"), s("b", "warn")], "CAUTION")).toBeGreaterThanOrEqual(31);
+    expect(scoreOf([s("a", "warn"), s("b", "warn")], "CAUTION")).toBeLessThanOrEqual(69);
+    expect(scoreOf([], "NO_RED_FLAGS")).toBe(100);
+    expect(scoreOf([], "UNKNOWN")).toBe(0);
+  });
+
+  it("headline is the heaviest signal by priority", () => {
+    const sigs = [s("pool_age", "danger"), s("mint_authority", "danger"), s("liquidity", "warn")];
+    expect(headlineOf(sigs, "DANGER")).toBe("mint_authority headline");
+    expect(headlineOf([s("fdv_liquidity", "warn"), s("top10_share", "warn")], "CAUTION")).toBe("top10_share headline");
+    expect(headlineOf([s("liquidity", "ok"), s("top10_share", "ok"), s("mint_authority", "ok")], "NO_RED_FLAGS")).toBe("No red flags in liquidity, holders or authorities");
+    expect(headlineOf([s("gt_score", "ok")], "NO_RED_FLAGS")).toBe("No red flags in the available data");
+    expect(headlineOf([], "UNKNOWN")).toBe("No trading pools found for this token");
+  });
+
+  it("signals sort by severity then id", () => {
+    const out = sortSignals([s("b", "ok"), s("z", "danger"), s("a", "ok"), s("c", "info"), s("y", "warn")]).map((x) => x.id);
+    expect(out).toEqual(["z", "y", "c", "a", "b"]);
+  });
+
+  it("authority signals drop to info for gt_verified or CoinGecko-listed tokens", () => {
+    for (const info of [{ gt_verified: true }, { coingecko_coin_id: "usd-coin" }]) {
+      const out = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", ...info } }), "fast");
+      expect(out.find((x) => x.id === "mint_authority")!.severity).toBe("info");
+      expect(out.find((x) => x.id === "freeze_authority")!.severity).toBe("info");
+    }
+    const unlisted = computeSignals(facts({ info: { mint_authority: "yes" } }), "fast");
+    expect(unlisted.find((x) => x.id === "mint_authority")!.severity).toBe("danger");
+  });
+
+  it("established tokens: top10 capped at warn, honeypot never capped", () => {
+    const out = computeSignals(facts({ info: { gt_verified: true, is_honeypot: "yes", holders: { distribution_percentage: { top_10: "80" } } } }), "fast");
+    expect(out.find((x) => x.id === "top10_share")!.severity).toBe("warn");
+    expect(out.find((x) => x.id === "honeypot")!.severity).toBe("danger");
+  });
+
+  it("a throwing signal costs one signal, not the verdict", () => {
+    const f = facts();
+    (f.info as any).holders = { get distribution_percentage() { throw new Error("boom"); } };
+    const out = computeSignals(f, "fast");
+    expect(out.find((x) => x.id === "top10_share")).toBeUndefined();
+    expect(out.find((x) => x.id === "liquidity")).toBeDefined();
+  });
+
+  it("token without pools -> UNKNOWN with the 'No pools' signal and 30 s TTL", () => {
+    const v = buildVerdict({ facts: facts({ noPools: true }), depth: "fast", resolvedFrom: "token", asOf: "2026-12-08T20:45:00Z" });
+    expect(v.verdict.level).toBe("UNKNOWN");
+    expect(v.market.mainPool).toBeNull();
+    expect(v.cacheTtlSec).toBe(30);
+    expect(v.signals.find((x) => x.id === "liquidity")).toMatchObject({ severity: "info", title: "No pools" });
+  });
+});
+
+describe("main pool selection on real data", () => {
+  it("USDC's fake-reserve pools are all anomalous", () => {
+    const t = fixture("usdc", "token");
+    const pools = t.included.filter((p: any) => p.type === "pool").map((p: any) => poolView(p, MINTS.usdc));
+    expect(pools.every((p: any) => p.anomalous)).toBe(true);
+    expect(mainPoolOf(pools)).toBeNull();
+  });
+
+  it("bonding-curve pools are never anomalous even though lopsided", () => {
+    const t = fixture("pump_fresh", "token");
+    const p = poolView(t.included[0], MINTS.pump_fresh);
+    expect(p.dex).toBe("pump-fun");
+    expect(p.anomalous).toBe(false);
+  });
+
+  it("picks the deepest pool, not the first listed", () => {
+    const t = fixture("bonk", "token");
+    const pools = t.included.filter((p: any) => p.type === "pool").map((p: any) => poolView(p, MINTS.bonk));
+    expect(mainPoolOf(pools)!.dex).toBe("meteora");
+  });
+});
