@@ -1,0 +1,164 @@
+{
+  "data": {
+    "id": "solana_31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "0.00000190425224970719767057945533792805601859889938983985960202247667",
+      "base_token_price_native_currency": "0.000000031602381137929",
+      "base_token_balance": "67915851743.6051",
+      "base_token_liquidity_usd": "128908.618985806757072876424869974906152040320641005386",
+      "quote_token_price_usd": "1.0017508829283913691566120482929111517370796777053167096705702",
+      "quote_token_price_native_currency": "0.0166260470123578",
+      "quote_token_balance": "59400.529125",
+      "quote_token_liquidity_usd": "59315.7895141912568796221692562742393574479532651411815",
+      "base_token_price_quote_token": "0.000001900775399",
+      "quote_token_price_base_token": "526101.085224977",
+      "address": "31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777",
+      "name": "Bonk / USDC",
+      "pool_name": "Bonk / USDC",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-05-01T01:08:20Z",
+      "fdv_usd": "167563271.651768",
+      "market_cap_usd": "167563271.651772",
+      "price_change_percentage": {
+        "m5": "0",
+        "m15": "0",
+        "m30": "0",
+        "h1": "0",
+        "h6": "-0.888",
+        "h24": "-1.982"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m15": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m30": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h1": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h6": {
+          "buys": 308,
+          "sells": 418,
+          "buyers": 168,
+          "sellers": 184,
+          "unique_traders": 235
+        },
+        "h24": {
+          "buys": 592,
+          "sells": 726,
+          "buyers": 263,
+          "sellers": 298,
+          "unique_traders": 374
+        }
+      },
+      "volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "60511.9641917855",
+        "h24": "235013.837058953"
+      },
+      "net_buy_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "-7277.5496230206",
+        "h24": "-7118.639647847"
+      },
+      "buy_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "26617.2072843825",
+        "h24": "113947.598705553"
+      },
+      "sell_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "33894.7569074031",
+        "h24": "121066.2383534"
+      },
+      "reserve_in_usd": "188224.4085",
+      "locked_liquidity_percentage": null
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "meteora",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "type": "token",
+      "attributes": {
+        "address": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+        "name": "Bonk",
+        "symbol": "Bonk",
+        "decimals": 5,
+        "image_url": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg?1696527587",
+        "coingecko_coin_id": "bonk"
+      }
+    },
+    {
+      "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "type": "token",
+      "attributes": {
+        "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
+        "coingecko_coin_id": "usd-coin"
+      }
+    },
+    {
+      "id": "meteora",
+      "type": "dex",
+      "attributes": {
+        "name": "Meteora"
+      }
+    }
+  ]
+}

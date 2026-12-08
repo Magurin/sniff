@@ -1,0 +1,164 @@
+{
+  "data": {
+    "id": "solana_12rspsNKiARvEmfbseJXoKoEcR5sLPFvREW3M8kz6YjR",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "0.123192360702930050994215283062302206589325265",
+      "base_token_price_native_currency": "0.00205300909629521",
+      "base_token_balance": "19995001268.9615",
+      "base_token_liquidity_usd": "2465143089.886406805067104928102885273896440229790292698392",
+      "quote_token_price_usd": "1.0015876215612509401621687967533321575076665",
+      "quote_token_price_native_currency": "0.0166734441886043",
+      "quote_token_balance": "2.08014",
+      "quote_token_liquidity_usd": "2.0828006710207849180400228588995439103804",
+      "base_token_price_quote_token": "0.1231304746",
+      "quote_token_price_base_token": "8.1214662997",
+      "address": "12rspsNKiARvEmfbseJXoKoEcR5sLPFvREW3M8kz6YjR",
+      "name": "STELLAR / USDC",
+      "pool_name": "STELLAR / USDC",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-12-08T08:54:21Z",
+      "fdv_usd": "2463847214.0",
+      "market_cap_usd": null,
+      "price_change_percentage": {
+        "m5": "0",
+        "m15": "0",
+        "m30": "0",
+        "h1": "0",
+        "h6": "0",
+        "h24": "0.194"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m15": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "m30": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h1": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h6": {
+          "buys": 0,
+          "sells": 0,
+          "buyers": 0,
+          "sellers": 0,
+          "unique_traders": 0
+        },
+        "h24": {
+          "buys": 335,
+          "sells": 33,
+          "buyers": 5,
+          "sellers": 5,
+          "unique_traders": 6
+        }
+      },
+      "volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "0.0",
+        "h24": "1776540.32159708"
+      },
+      "net_buy_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "0.0",
+        "h24": "-3086.937339524"
+      },
+      "buy_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "0.0",
+        "h24": "886726.692128775"
+      },
+      "sell_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.0",
+        "h1": "0.0",
+        "h6": "0.0",
+        "h24": "889813.629468299"
+      },
+      "reserve_in_usd": "2465143091.9692",
+      "locked_liquidity_percentage": "0.0"
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_XLMsrnmRr6Whuw8iD2KRoMAUPVnfxeRN5RDxajsh7Fn",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "raydium-clmm",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_XLMsrnmRr6Whuw8iD2KRoMAUPVnfxeRN5RDxajsh7Fn",
+      "type": "token",
+      "attributes": {
+        "address": "XLMsrnmRr6Whuw8iD2KRoMAUPVnfxeRN5RDxajsh7Fn",
+        "name": "XLM",
+        "symbol": "STELLAR",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/36twre6pffhkvqux0q0ftxm8saac",
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "type": "token",
+      "attributes": {
+        "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "name": "USD Coin",
+        "symbol": "USDC",
+        "decimals": 6,
+        "image_url": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602",
+        "coingecko_coin_id": "usd-coin"
+      }
+    },
+    {
+      "id": "raydium-clmm",
+      "type": "dex",
+      "attributes": {
+        "name": "Raydium (CLMM)"
+      }
+    }
+  ]
+}

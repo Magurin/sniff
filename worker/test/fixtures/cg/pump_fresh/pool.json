@@ -1,0 +1,170 @@
+{
+  "data": {
+    "id": "solana_7Tx5V17tbcyZHfNFEkpTnise2pHZLSt4jBD5oTgh8cni",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "0.000000203069108313325346352753875648115730470413865968270449835690482",
+      "base_token_price_native_currency": "0.00000000337925069912685",
+      "base_token_balance": "788439865.556968",
+      "base_token_liquidity_usd": "455.859388051510309631345782643267831979669897041482198499503",
+      "quote_token_price_usd": "60.092939646589569900248361329358454350103272818",
+      "quote_token_price_native_currency": "1.0",
+      "quote_token_balance": "0.009305328",
+      "quote_token_liquidity_usd": "1.5921119484903294608472714376693167987051149296215",
+      "base_token_price_quote_token": "0.000000003379250699",
+      "quote_token_price_base_token": "295923590.474772",
+      "address": "7Tx5V17tbcyZHfNFEkpTnise2pHZLSt4jBD5oTgh8cni",
+      "name": "song / SOL",
+      "pool_name": "song / SOL",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-12-08T20:40:41Z",
+      "fdv_usd": "406.1382166",
+      "market_cap_usd": null,
+      "price_change_percentage": {
+        "m5": "-87.948",
+        "m15": "-87.948",
+        "m30": "-87.948",
+        "h1": "-87.948",
+        "h6": "-87.948",
+        "h24": "-87.948"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        },
+        "m15": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        },
+        "m30": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        },
+        "h1": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        },
+        "h6": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        },
+        "h24": {
+          "buys": 27,
+          "sells": 23,
+          "buyers": 4,
+          "sellers": 3,
+          "unique_traders": 4
+        }
+      },
+      "volume_usd": {
+        "m5": "151.7887236015",
+        "m15": "151.7887236015",
+        "m30": "151.7887236015",
+        "h1": "151.7887236015",
+        "h6": "151.7887236015",
+        "h24": "151.7887236015"
+      },
+      "net_buy_volume_usd": {
+        "m5": "0.5421955528",
+        "m15": "0.5421955528",
+        "m30": "0.5421955528",
+        "h1": "0.5421955528",
+        "h6": "0.5421955528",
+        "h24": "0.5421955528"
+      },
+      "buy_volume_usd": {
+        "m5": "76.1654595771",
+        "m15": "76.1654595771",
+        "m30": "76.1654595771",
+        "h1": "76.1654595771",
+        "h6": "76.1654595771",
+        "h24": "76.1654595771"
+      },
+      "sell_volume_usd": {
+        "m5": "75.6232640243",
+        "m15": "75.6232640243",
+        "m30": "75.6232640243",
+        "h1": "75.6232640243",
+        "h6": "75.6232640243",
+        "h24": "75.6232640243"
+      },
+      "reserve_in_usd": "457.4515",
+      "locked_liquidity_percentage": null,
+      "launchpad_details": {
+        "graduation_percentage": 0.59,
+        "completed": false,
+        "completed_at": null,
+        "migrated_destination_pool_address": null
+      }
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_So11111111111111111111111111111111111111112",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "pump-fun",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump",
+      "type": "token",
+      "attributes": {
+        "address": "AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump",
+        "name": "song coin",
+        "symbol": "song",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/3v8zj4afc0xt7lrlhcklzkmebdvr",
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "coingecko_coin_id": "wrapped-solana"
+      }
+    },
+    {
+      "id": "pump-fun",
+      "type": "dex",
+      "attributes": {
+        "name": "Pump.fun"
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "data": {
+    "id": "1558ff58-ca2e-4bbb-abaf-82813d2f2ec5",
+    "type": "token_holders_snapshot",
+    "attributes": {
+      "token_holders_list": []
+    }
+  },
+  "meta": {
+    "token": {
+      "name": "song coin",
+      "symbol": "song",
+      "coingecko_coin_id": null,
+      "address": "AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump"
+    }
+  }
+}

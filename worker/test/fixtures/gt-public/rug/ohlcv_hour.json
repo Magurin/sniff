@@ -1,0 +1,32 @@
+{
+  "data": {
+    "id": "21724a79-acae-4665-b3d8-261695222558",
+    "type": "ohlcv_request_response",
+    "attributes": {
+      "ohlcv_list": [
+        [
+          1796760000,
+          0.0000016880400718213125,
+          0.0000017016693570796472,
+          2.64817789079291e-9,
+          2.64817789079291e-9,
+          169.4253850034028
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "base": {
+      "name": "Freaky ah",
+      "symbol": "kittylick",
+      "coingecko_coin_id": null,
+      "address": "9k12eNC1RMchaWjqEkihgY1FLewppkazAgeBW6uMpump"
+    },
+    "quote": {
+      "name": "Wrapped SOL",
+      "symbol": "SOL",
+      "coingecko_coin_id": "wrapped-solana",
+      "address": "So11111111111111111111111111111111111111112"
+    }
+  }
+}
