@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+    "type": "token",
+    "attributes": {
+      "address": "6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+      "name": "Quantum Resistant Ledger",
+      "symbol": "QRL",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/jhjijoxtb5opk9yvpozs8nxkejad",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/iseskkzpy7lkztk72x3fp00xxfhi",
+        "small": "https://assets.geckoterminal.com/7q23x9gf8xbqmcf82z0wq22hn1yd",
+        "large": "https://assets.geckoterminal.com/jhjijoxtb5opk9yvpozs8nxkejad"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [
+        "https://theqrl.org"
+      ],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": "QRLedgerOfficial",
+      "twitter_handle": "QRLedger",
+      "description": "Quantum Resistant Ledger (QRL) is a trailblazer in the blockchain realm, crafted to counteract the impending quantum computing threat. At its core, QRL employs the eXtended Merkle Signature Scheme (XMSS), a cryptographic method recognized by the U.S. National Institute of Standards and Technology (NIST) for its quantum-resistant properties. This ensures that QRL remains impervious to the decryption capabilities of quantum computers, which could potentially compromise traditional cryptographic systems.",
+      "gt_score": 78.96103896103895,
+      "gt_score_details": {
+        "pool": 77.143,
+        "transaction": 100,
+        "creation": 0,
+        "info": 80,
+        "holders": 72.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 2036,
+        "distribution_percentage": {
+          "top_10": "88.6712",
+          "11_20": "9.7569",
+          "21_40": "0.9035",
+          "rest": "0.6684"
+        },
+        "last_updated": "2026-12-08T20:40:59Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "FQ9HYnzG98k3EAFUKKfT5hvLVBDsLDPL2WKHbmX8X1ec",
+      "developer_holding_percentage": "25.22"
+    }
+  }
+}

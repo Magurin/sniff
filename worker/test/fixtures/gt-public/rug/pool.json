@@ -1,0 +1,166 @@
+{
+  "data": {
+    "id": "solana_FU59SfpUpgJYhP2ApZn5RSg49pjn5J7sXed5vFX8vfWt",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "0.00000000264817789079290969607389809232164736737895310992996078014331555",
+      "base_token_price_native_currency": "0.000000000043998546262307",
+      "quote_token_price_usd": "60.187849730425464228811091293373308357360628371",
+      "quote_token_price_native_currency": "1.0",
+      "base_token_price_quote_token": "0.00000000004399854626",
+      "quote_token_price_base_token": "22728023649.6515",
+      "address": "FU59SfpUpgJYhP2ApZn5RSg49pjn5J7sXed5vFX8vfWt",
+      "name": "kittylick / SOL",
+      "pool_name": "kittylick / SOL",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-12-08T20:18:07Z",
+      "fdv_usd": "5.296355782",
+      "market_cap_usd": null,
+      "price_change_percentage": {
+        "m5": "-9.642",
+        "m15": "-99.843",
+        "m30": "-99.843",
+        "h1": "-99.843",
+        "h6": "-99.843",
+        "h24": "-99.843"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 0,
+          "sells": 3,
+          "buyers": 0,
+          "sellers": 2,
+          "unique_traders": 2
+        },
+        "m15": {
+          "buys": 75,
+          "sells": 87,
+          "buyers": 14,
+          "sellers": 14,
+          "unique_traders": 15
+        },
+        "m30": {
+          "buys": 75,
+          "sells": 87,
+          "buyers": 14,
+          "sellers": 14,
+          "unique_traders": 15
+        },
+        "h1": {
+          "buys": 75,
+          "sells": 87,
+          "buyers": 14,
+          "sellers": 14,
+          "unique_traders": 15
+        },
+        "h6": {
+          "buys": 75,
+          "sells": 87,
+          "buyers": 14,
+          "sellers": 14,
+          "unique_traders": 15
+        },
+        "h24": {
+          "buys": 75,
+          "sells": 87,
+          "buyers": 14,
+          "sellers": 14,
+          "unique_traders": 15
+        }
+      },
+      "volume_usd": {
+        "m5": "0.2995358152",
+        "m15": "169.4253850034",
+        "m30": "169.4253850034",
+        "h1": "169.4253850034",
+        "h6": "169.4253850034",
+        "h24": "169.4253850034"
+      },
+      "net_buy_volume_usd": {
+        "m5": "-0.2995358152",
+        "m15": "-0.002112822",
+        "m30": "-0.002112822",
+        "h1": "-0.002112822",
+        "h6": "-0.002112822",
+        "h24": "-0.002112822"
+      },
+      "buy_volume_usd": {
+        "m5": "0.0",
+        "m15": "84.7116360907",
+        "m30": "84.7116360907",
+        "h1": "84.7116360907",
+        "h6": "84.7116360907",
+        "h24": "84.7116360907"
+      },
+      "sell_volume_usd": {
+        "m5": "0.2995358152",
+        "m15": "84.7137489127",
+        "m30": "84.7137489127",
+        "h1": "84.7137489127",
+        "h6": "84.7137489127",
+        "h24": "84.7137489127"
+      },
+      "reserve_in_usd": "2.8064",
+      "locked_liquidity_percentage": null,
+      "launchpad_details": {
+        "graduation_percentage": -33.6,
+        "completed": false,
+        "completed_at": null,
+        "migrated_destination_pool_address": null
+      }
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_9k12eNC1RMchaWjqEkihgY1FLewppkazAgeBW6uMpump",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_So11111111111111111111111111111111111111112",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "pump-fun",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_9k12eNC1RMchaWjqEkihgY1FLewppkazAgeBW6uMpump",
+      "type": "token",
+      "attributes": {
+        "address": "9k12eNC1RMchaWjqEkihgY1FLewppkazAgeBW6uMpump",
+        "name": "Freaky ah",
+        "symbol": "kittylick",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/aflejvx37z9a5fkl4mfn8hf9gbv7",
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "coingecko_coin_id": "wrapped-solana"
+      }
+    },
+    {
+      "id": "pump-fun",
+      "type": "dex",
+      "attributes": {
+        "name": "Pump.fun"
+      }
+    }
+  ]
+}

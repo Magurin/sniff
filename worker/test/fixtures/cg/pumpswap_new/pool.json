@@ -1,0 +1,164 @@
+{
+  "data": {
+    "id": "solana_DFPjJ4pK5WHkMmBPKiovqrbTG1kg4yCc7sonrBnN9D3V",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "0.000169224340897525702112705784339811590916641266076809463281643792",
+      "base_token_price_native_currency": "0.00000281665973339881",
+      "base_token_balance": "541377732.163899",
+      "base_token_liquidity_usd": "91634.4257005329773495947785458690626221811096570130358",
+      "quote_token_price_usd": "60.079654653743322089559987558305861268020843642",
+      "quote_token_price_native_currency": "1.0",
+      "quote_token_balance": "1520.302555595",
+      "quote_token_liquidity_usd": "91359.5420994670300384340880915791348055003544",
+      "base_token_price_quote_token": "0.000002816659733",
+      "quote_token_price_base_token": "355030.459711695",
+      "address": "DFPjJ4pK5WHkMmBPKiovqrbTG1kg4yCc7sonrBnN9D3V",
+      "name": "QRL / SOL",
+      "pool_name": "QRL / SOL",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-12-08T14:41:44Z",
+      "fdv_usd": "169261.481975858",
+      "market_cap_usd": null,
+      "price_change_percentage": {
+        "m5": "-0.202",
+        "m15": "1.891",
+        "m30": "6.866",
+        "h1": "15.798",
+        "h6": "223.598",
+        "h24": "235.069"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 144,
+          "sells": 27,
+          "buyers": 113,
+          "sellers": 11,
+          "unique_traders": 114
+        },
+        "m15": {
+          "buys": 1273,
+          "sells": 617,
+          "buyers": 573,
+          "sellers": 11,
+          "unique_traders": 574
+        },
+        "m30": {
+          "buys": 2987,
+          "sells": 1472,
+          "buyers": 1023,
+          "sellers": 11,
+          "unique_traders": 1024
+        },
+        "h1": {
+          "buys": 6603,
+          "sells": 3386,
+          "buyers": 1429,
+          "sellers": 12,
+          "unique_traders": 1431
+        },
+        "h6": {
+          "buys": 47461,
+          "sells": 23725,
+          "buyers": 2018,
+          "sellers": 17,
+          "unique_traders": 2020
+        },
+        "h24": {
+          "buys": 47996,
+          "sells": 24007,
+          "buyers": 2028,
+          "sellers": 20,
+          "unique_traders": 2028
+        }
+      },
+      "volume_usd": {
+        "m5": "35664.0109780293",
+        "m15": "847658.352872537",
+        "m30": "2026689.10079917",
+        "h1": "4665712.44053452",
+        "h6": "32424798.5287697",
+        "h24": "32800021.605509"
+      },
+      "net_buy_volume_usd": {
+        "m5": "-28.6026296612",
+        "m15": "2258.46554094",
+        "m30": "5564.32916115",
+        "h1": "12653.91283492",
+        "h6": "82416.2716723",
+        "h24": "92165.3511088"
+      },
+      "buy_volume_usd": {
+        "m5": "17817.7041741841",
+        "m15": "424958.409206738",
+        "m30": "1016126.71498016",
+        "h1": "2339183.17668472",
+        "h6": "16253607.400221",
+        "h24": "16446093.4783089"
+      },
+      "sell_volume_usd": {
+        "m5": "17846.3068038453",
+        "m15": "422699.943665798",
+        "m30": "1010562.38581901",
+        "h1": "2326529.2638498",
+        "h6": "16171191.1285487",
+        "h24": "16353928.1272001"
+      },
+      "reserve_in_usd": "182993.9678",
+      "locked_liquidity_percentage": "0.000000000451685731454955"
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_So11111111111111111111111111111111111111112",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "pumpswap",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+      "type": "token",
+      "attributes": {
+        "address": "6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+        "name": "Quantum Resistant Ledger",
+        "symbol": "QRL",
+        "decimals": 6,
+        "image_url": "https://assets.geckoterminal.com/jhjijoxtb5opk9yvpozs8nxkejad",
+        "coingecko_coin_id": null
+      }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "coingecko_coin_id": "wrapped-solana"
+      }
+    },
+    {
+      "id": "pumpswap",
+      "type": "dex",
+      "attributes": {
+        "name": "PumpSwap"
+      }
+    }
+  ]
+}

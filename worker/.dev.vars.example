@@ -1,0 +1,11 @@
+# Copy to .dev.vars (git-ignored) for `pnpm dev`. Never commit real values.
+# CoinGecko key. Leave empty to use the public GeckoTerminal API (dev fallback, ~30 req/min).
+COINGECKO_API_KEY=
+# "pro" for an Analyst/Pro key (pro-api.coingecko.com), "demo" for a Demo key (api.coingecko.com).
+CG_PLAN=pro
+# "1" to enable Analyst-only signals.
+CG_ANALYST=0
+# Optional: free key from developers.jup.ag (raises Jupiter limit from 0.5 to 1 req/s).
+JUPITER_API_KEY=
+# Optional: mainnet RPC for Seeker Genesis Token checks. Empty = votes are counted as unverified.
+SOLANA_RPC_URL=

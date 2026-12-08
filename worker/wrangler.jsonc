@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sniff-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Non-secret configuration. Secrets go through `wrangler secret put` (prod) or `.dev.vars` (local):
+  //   COINGECKO_API_KEY, JUPITER_API_KEY (optional), SOLANA_RPC_URL (optional)
+  "vars": {
+    // "pro" = pro-api.coingecko.com (Analyst/Pro key), "demo" = api.coingecko.com (Demo key).
+    // Without COINGECKO_API_KEY the worker falls back to the public GeckoTerminal API (dev only).
+    "CG_PLAN": "pro",
+    // "1" enables Analyst-only endpoints (top_holders, holders_chart, top_traders, trades, liquidity_events).
+    "CG_ANALYST": "1",
+    // Requests per minute per client IP when the RATE_LIMITER binding is unavailable.
+    "RATE_LIMIT_PER_MIN": "60"
+  },
+
+  // Verdict/chart/holders/activity cache.
+  // Created with: pnpm exec wrangler kv namespace create CACHE
+  "kv_namespaces": [{ "binding": "CACHE", "id": "345eafa5c3df438c85a9378d7d20eef2" }],
+
+  // Votes and single-use nonces (D1 gives atomic consume; KV is eventually consistent).
+  // Created with: pnpm exec wrangler d1 create sniff-votes
+  "d1_databases": [
+    { "binding": "DB", "database_name": "sniff-votes", "database_id": "e180b9af-a8bb-4605-9450-58b08741027e", "migrations_dir": "migrations" }
+  ],
+
+  // Per-IP rate limit (Workers Rate Limiting API).
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }]
+}

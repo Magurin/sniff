@@ -1,0 +1,59 @@
+{
+  "data": {
+    "id": "solana_AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump",
+    "type": "token",
+    "attributes": {
+      "address": "AtTKL6Wu46tbyuDrCboP3vi4MzeUMVy3tWpcMkgUpump",
+      "name": "song coin",
+      "symbol": "song",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/3v8zj4afc0xt7lrlhcklzkmebdvr",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/9r993314fj71r081aq7yr2gxzfws",
+        "small": "https://assets.geckoterminal.com/lpmt9dhqe99i5zgoraeyjj5it3nn",
+        "large": "https://assets.geckoterminal.com/3v8zj4afc0xt7lrlhcklzkmebdvr"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": null,
+      "description": "we makin a song ",
+      "gt_score": null,
+      "gt_score_details": {
+        "pool": 0,
+        "transaction": 0,
+        "creation": 0,
+        "info": 0,
+        "holders": 0
+      },
+      "gt_verified": false,
+      "categories": [
+        "Pump Fun"
+      ],
+      "gt_category_ids": [
+        "pump-fun"
+      ],
+      "holders": {
+        "count": null,
+        "distribution_percentage": null,
+        "last_updated": "2026-12-08T20:40:47Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "8daPym1njNumdN5jem9i5Q68TBodjzr95Qhj94iMqqNR",
+      "developer_holding_percentage": "0.17",
+      "launchpad_details": {
+        "graduation_percentage": 0.59,
+        "completed": false,
+        "completed_at": null,
+        "migrated_destination_pool_address": null
+      }
+    }
+  }
+}

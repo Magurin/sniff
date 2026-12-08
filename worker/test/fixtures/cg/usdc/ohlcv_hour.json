@@ -1,0 +1,48 @@
+{
+  "data": {
+    "id": "62baec7e-7dbc-45d6-b85a-e3781ab0b1a2",
+    "type": "ohlcv_request_response",
+    "attributes": {
+      "ohlcv_list": [
+        [
+          1796724000,
+          0.12295679403845154,
+          0.12319236070293003,
+          0.12295679403845154,
+          0.12319236070293003,
+          1.4547238901327488
+        ],
+        [
+          1796720400,
+          0.12334434107032041,
+          0.12344264272797739,
+          0.12271974113973348,
+          0.12295679403845154,
+          20048.63628382141
+        ],
+        [
+          1796716800,
+          0.12295361626737565,
+          0.12437553198984258,
+          0.12243753546275353,
+          0.12334434107032041,
+          1756490.2305893616
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "base": {
+      "name": "XLM",
+      "symbol": "STELLAR",
+      "coingecko_coin_id": null,
+      "address": "XLMsrnmRr6Whuw8iD2KRoMAUPVnfxeRN5RDxajsh7Fn"
+    },
+    "quote": {
+      "name": "USD Coin",
+      "symbol": "USDC",
+      "coingecko_coin_id": "usd-coin",
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    }
+  }
+}

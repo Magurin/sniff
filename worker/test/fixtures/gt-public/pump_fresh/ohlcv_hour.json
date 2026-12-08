@@ -1,0 +1,32 @@
+{
+  "data": {
+    "id": "54a30cf0-ba9c-42f3-a46c-d66f5c22a2a2",
+    "type": "ohlcv_request_response",
+    "attributes": {
+      "ohlcv_list": [
+        [
+          1796760000,
+          0.0000017106916962502077,
+          0.000003144888243345666,
+          0.0000017106916962502077,
+          0.000003144888243345666,
+          107.71863300902746
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "base": {
+      "name": "chair",
+      "symbol": "ch",
+      "coingecko_coin_id": null,
+      "address": "3RvwAAUCdmxrkVidmMRHGSAaqFYyE84aKPfhMZjxpump"
+    },
+    "quote": {
+      "name": "Wrapped SOL",
+      "symbol": "SOL",
+      "coingecko_coin_id": "wrapped-solana",
+      "address": "So11111111111111111111111111111111111111112"
+    }
+  }
+}
