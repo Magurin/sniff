@@ -1,0 +1,19 @@
+{
+  "mint": "FixtureUnknown11111111111111111111111111111",
+  "resolvedFrom": "token",
+  "token": { "name": "Unknown token", "symbol": "?", "decimals": 0, "imageUrl": null, "coingeckoCoinId": null, "gtVerified": false },
+  "market": {
+    "priceUsd": null, "fdvUsd": null, "liquidityUsd": null, "volume24hUsd": null,
+    "priceChange": { "m5": null, "h1": null, "h24": null },
+    "mainPool": null
+  },
+  "verdict": { "level": "UNKNOWN", "score": 0, "headline": "No trading pools found for this token", "depth": "fast" },
+  "signals": [
+    { "id": "liquidity", "severity": "info", "title": "No pools", "detail": "CoinGecko has no trading pools for this address yet.", "value": null, "source": "tokens/{mint}/pools" }
+  ],
+  "exit": { "impactPct100": null, "impactPct1000": null },
+  "community": { "scam": 0, "legit": 0, "verifiedScam": 0, "verifiedLegit": 0 },
+  "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" },
+  "asOf": "2026-12-09T11:28:00Z",
+  "cacheTtlSec": 30
+}

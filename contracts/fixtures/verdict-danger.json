@@ -1,0 +1,24 @@
+{
+  "mint": "FixtureDanger1111111111111111111111111111pump",
+  "resolvedFrom": "token",
+  "token": { "name": "Moon Frog", "symbol": "MFROG", "decimals": 6, "imageUrl": null, "coingeckoCoinId": null, "gtVerified": false },
+  "market": {
+    "priceUsd": "0.0000412", "fdvUsd": "41200", "liquidityUsd": "6150", "volume24hUsd": "88400",
+    "priceChange": { "m5": "-12.4", "h1": "-38.9", "h24": "210.5" },
+    "mainPool": { "address": "FixturePooLDanger11111111111111111111111111", "dex": "pumpswap", "name": "MFROG / SOL", "createdAt": "2026-12-09T10:41:00Z" }
+  },
+  "verdict": { "level": "DANGER", "score": 12, "headline": "Top 10 wallets hold 82% of supply", "depth": "full" },
+  "signals": [
+    { "id": "top10_share", "severity": "danger", "title": "Concentrated supply", "detail": "The 10 largest wallets hold 82% of the supply.", "value": "82%", "source": "tokens/{mint}/info" },
+    { "id": "liquidity", "severity": "danger", "title": "Thin liquidity", "detail": "The main pool holds $6.2k; a $1,000 sell would move the price by about 28%.", "value": "$6.2k", "source": "tokens/{mint}?include=top_pools" },
+    { "id": "pool_age", "severity": "danger", "title": "Brand-new pool", "detail": "The main pool was created 47 minutes ago.", "value": "47m", "source": "tokens/{mint}/pools" },
+    { "id": "sell_pressure", "severity": "warn", "title": "Heavy selling", "detail": "Sells outnumbered buys 3.1 to 1 in the last hour.", "value": "3.1x", "source": "pools/{pool}" },
+    { "id": "early_traders_exited", "severity": "info", "title": "Early traders cashed out", "detail": "4 of the 5 most profitable traders have sold their whole position.", "value": "4/5", "source": "tokens/{mint}/top_traders" },
+    { "id": "mint_authority", "severity": "ok", "title": "Mint authority revoked", "detail": "No one can create new tokens.", "value": null, "source": "tokens/{mint}/info" }
+  ],
+  "exit": { "impactPct100": "3.1", "impactPct1000": "28.4" },
+  "community": { "scam": 14, "legit": 1, "verifiedScam": 6, "verifiedLegit": 0 },
+  "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" },
+  "asOf": "2026-12-09T11:28:00Z",
+  "cacheTtlSec": 60
+}

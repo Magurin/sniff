@@ -1,0 +1,31 @@
+# secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+*.keystore
+*.jks
+keystore.properties
+local.properties
+
+# node / worker
+node_modules/
+.wrangler/
+dist/
+coverage/
+
+# android / gradle
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# os
+.DS_Store
+Thumbs.db

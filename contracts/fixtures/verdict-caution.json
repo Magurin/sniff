@@ -1,0 +1,23 @@
+{
+  "mint": "FixtureCaution111111111111111111111111111111",
+  "resolvedFrom": "pool",
+  "token": { "name": "Seeker Cat", "symbol": "SCAT", "decimals": 6, "imageUrl": null, "coingeckoCoinId": null, "gtVerified": false },
+  "market": {
+    "priceUsd": "0.00318", "fdvUsd": "3180000", "liquidityUsd": "41200", "volume24hUsd": "512000",
+    "priceChange": { "m5": "0.8", "h1": "-4.2", "h24": "18.1" },
+    "mainPool": { "address": "FixturePooLCaution1111111111111111111111111", "dex": "raydium", "name": "SCAT / SOL", "createdAt": "2026-12-07T08:00:00Z" }
+  },
+  "verdict": { "level": "CAUTION", "score": 54, "headline": "FDV is 77x the pool liquidity", "depth": "fast" },
+  "signals": [
+    { "id": "fdv_liquidity", "severity": "warn", "title": "Valuation far above liquidity", "detail": "Fully diluted value is 77 times the liquidity in its pools.", "value": "77x", "source": "tokens/{mint}" },
+    { "id": "liquidity", "severity": "warn", "title": "Modest liquidity", "detail": "The main pool holds $41k.", "value": "$41k", "source": "tokens/{mint}?include=top_pools" },
+    { "id": "top10_share", "severity": "ok", "title": "Spread-out supply", "detail": "The 10 largest wallets hold 24% of the supply.", "value": "24%", "source": "tokens/{mint}/info" },
+    { "id": "mint_authority", "severity": "ok", "title": "Mint authority revoked", "detail": "No one can create new tokens.", "value": null, "source": "tokens/{mint}/info" },
+    { "id": "freeze_authority", "severity": "ok", "title": "Freeze authority revoked", "detail": "No one can freeze your tokens.", "value": null, "source": "tokens/{mint}/info" }
+  ],
+  "exit": { "impactPct100": "0.5", "impactPct1000": "4.8" },
+  "community": { "scam": 2, "legit": 3, "verifiedScam": 0, "verifiedLegit": 1 },
+  "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" },
+  "asOf": "2026-12-09T11:28:00Z",
+  "cacheTtlSec": 60
+}

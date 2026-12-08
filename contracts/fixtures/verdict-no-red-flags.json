@@ -1,0 +1,22 @@
+{
+  "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+  "resolvedFrom": "token",
+  "token": { "name": "Bonk", "symbol": "BONK", "decimals": 5, "imageUrl": null, "coingeckoCoinId": "bonk", "gtVerified": true },
+  "market": {
+    "priceUsd": "0.0000214", "fdvUsd": "1890000000", "liquidityUsd": "18400000", "volume24hUsd": "61200000",
+    "priceChange": { "m5": "0.1", "h1": "-0.6", "h24": "2.3" },
+    "mainPool": { "address": "FixturePooLBonk11111111111111111111111111111", "dex": "orca", "name": "BONK / SOL", "createdAt": "2023-01-05T00:00:00Z" }
+  },
+  "verdict": { "level": "NO_RED_FLAGS", "score": 91, "headline": "No red flags in liquidity, holders or authorities", "depth": "full" },
+  "signals": [
+    { "id": "liquidity", "severity": "ok", "title": "Deep liquidity", "detail": "The main pool holds $18.4M.", "value": "$18.4M", "source": "tokens/{mint}?include=top_pools" },
+    { "id": "top10_share", "severity": "ok", "title": "Spread-out supply", "detail": "The 10 largest wallets hold 21% of the supply.", "value": "21%", "source": "tokens/{mint}/info" },
+    { "id": "mint_authority", "severity": "ok", "title": "Mint authority revoked", "detail": "No one can create new tokens.", "value": null, "source": "tokens/{mint}/info" },
+    { "id": "holders_trend", "severity": "ok", "title": "Holders growing", "detail": "Holder count rose 0.4% over 7 days.", "value": "+0.4%", "source": "tokens/{mint}/holders_chart" }
+  ],
+  "exit": { "impactPct100": "0.01", "impactPct1000": "0.05" },
+  "community": { "scam": 0, "legit": 22, "verifiedScam": 0, "verifiedLegit": 9 },
+  "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" },
+  "asOf": "2026-12-09T11:28:00Z",
+  "cacheTtlSec": 60
+}
