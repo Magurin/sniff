@@ -6,6 +6,7 @@ import { parseVoteMessage, randomNonce, verifyEd25519 } from "../flags/verify";
 import { isAddress } from "../lib/base58";
 import { ApiError } from "../lib/errors";
 import { isoNow } from "../lib/num";
+import { redactRpc } from "../services";
 
 export const flagRoutes = new Hono<{ Bindings: Env; Variables: AppVars }>();
 
@@ -61,7 +62,7 @@ flagRoutes.post("/flags", async (c) => {
       sgtMint = await s.sgt(wallet);
     } catch (e) {
       // RPC trouble must not block the vote; it is stored as unverified.
-      console.warn("genesis token check failed", String(e));
+      console.warn("genesis token check failed", redactRpc(String(e), s.env.SOLANA_RPC_URL));
     }
   }
   const verified = sgtMint !== null;

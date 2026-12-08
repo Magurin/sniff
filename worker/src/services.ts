@@ -38,16 +38,36 @@ async function defaultSgtChecker(rpcUrl: string): Promise<SgtChecker> {
   };
 }
 
+function isHttpUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+/** Strip the RPC URL and any api-key style query values from a log line. */
+export function redactRpc(text: string, rpcUrl: string | undefined): string {
+  let out = text;
+  if (rpcUrl) out = out.split(rpcUrl).join("[rpc]");
+  return out.replace(/((?:api[-_]?key|token|key)=)[^&\s"']+/gi, "$1[redacted]");
+}
+
 export function makeServices(env: Env, o: ServiceOverrides = {}): Services {
   const fetchFn = o.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const now = o.now ?? Date.now;
   let sgt: SgtChecker | null;
   if (o.sgt !== undefined) sgt = o.sgt;
-  else if (env.SOLANA_RPC_URL) {
+  else if (env.SOLANA_RPC_URL && isHttpUrl(env.SOLANA_RPC_URL)) {
     const url = env.SOLANA_RPC_URL;
     let checker: Promise<SgtChecker> | null = null;
     sgt = async (wallet) => (await (checker ??= defaultSgtChecker(url)))(wallet);
-  } else sgt = null;
+  } else {
+    // Never echo the value: it usually carries the provider's API key.
+    if (env.SOLANA_RPC_URL) console.warn("SOLANA_RPC_URL is not an http(s) URL; Genesis Token check is off");
+    sgt = null;
+  }
 
   return {
     env,
