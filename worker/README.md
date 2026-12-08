@@ -36,6 +36,9 @@ shapes, about 30 requests per minute). That fallback is for development only.
 
 ## Deploy
 
+Production: `https://sniff-worker.sniff-worker.workers.dev` (KV, D1 and the `COINGECKO_API_KEY` secret are set up;
+`CG_ANALYST=1`). From scratch:
+
 ```sh
 pnpm exec wrangler login
 pnpm exec wrangler kv namespace create CACHE          # paste the id into wrangler.jsonc
