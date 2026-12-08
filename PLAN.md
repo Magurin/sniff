@@ -80,17 +80,25 @@
 - Solana-зависимости: `com.solanamobile:seeker-connect:0.2.0`, `seeker-connect-compose:0.2.0`, `io.github.funkatronics:multimult:0.2.6`. Классического `mobile-wallet-adapter-clientlib-ktx` в шаблоне нет.
 - HTTP-клиента и сериализации в шаблоне нет.
 - Шаблон умеет: connect, `signMessages`, disconnect, восстановление сессии. Подписи транзакций и sign-in в нём нет.
-- В конфиге `chain = "solana:devnet"` — меняем на `"solana:mainnet"` **[проверить]** точное значение для Kotlin.
+- В конфиге `chain = "solana:devnet"` — меняем на `"solana:mainnet"` (проверено: это `DEFAULT_SEEKER_CHAIN` в seeker-connect 0.2.0).
 - CLI без вопросов: `npx solana-mobile@latest create <name> --template kotlin-compose-minimal`. Флаги `--skip-git`, `--skip-install`.
 
 ### 3.3. Seeker Connect и MWA в Kotlin
 
-- Seeker Connect: `SeekerConnect(SeekerConnectConfig(identity, chain), MwaSeekerLink(app), SharedPreferencesAuthorizationCache(app), dialogs)`; методы `restore`, `connect(host)`, `signIn`, `signMessages`, `signTransactions`, `signAndSendTransactions`, `transact`, `disconnect`. Ошибки — `SeekerConnectException` с `code`.
-- Сигнатуры `signIn`, `signTransactions`, `signAndSendTransactions` в документации не показаны **[проверить]** по исходникам библиотеки.
-- Работает ли Seeker Connect на обычном устройстве с тестовым кошельком — не указано **[проверить]** в волне 0. От этого зависит, нужен ли второй путь через классический MWA.
-- Классический MWA: `com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.0.3`; `MobileWalletAdapter(ConnectionIdentity(...))`, `transact(sender) { ... }`, `signMessagesDetached`, `signAndSendTransactions`, `signIn(sender, SignInWithSolana.Payload(...))`.
+- Seeker Connect: `SeekerConnect(SeekerConnectConfig(identity, chain), MwaSeekerLink(app), SharedPreferencesAuthorizationCache(app), dialogs)`; методы `restore`, `connect(host)`, `signIn`, `signMessages`, `signTransactions`, `signAndSendTransactions`, `transact`, `disconnect`. Ошибки — `SeekerConnectException` с `code` (`NO_WALLET_FOUND`, `ASSOCIATION_FAILED`, `AUTHORIZATION_DECLINED`, `REQUEST_DECLINED`, `SESSION_CLOSED`, `CANCELLED`, `WALLET_ERROR`).
+- Сигнатуры (проверено по исходникам тега `v0.2.0` репозитория `solana-mobile/seeker-connect`, `android/seeker-connect-core/.../SeekerConnect.kt`; на эмуляторе вызваны `connect`, `signMessages`, `signTransactions`, `signAndSendTransactions`, `restore`; `signIn` не запускался):
+  - `suspend fun signIn(host: H, payload: SeekerSignInPayload = SeekerSignInPayload()): SeekerSignInResult` — `SeekerSignInResult(address, publicKey, signedMessage, signature)`;
+  - `suspend fun signMessages(host: H, addresses: List<String>, payloads: List<ByteArray>): List<ByteArray>` — возвращает **подписанный payload: сообщение + 64 байта подписи в конце**, а не голую подпись (проверено на эмуляторе, подпись сверена ed25519);
+  - `suspend fun signTransactions(host: H, payloads: List<ByteArray>): List<ByteArray>` — подписанные байты транзакций;
+  - `suspend fun signAndSendTransactions(host: H, payloads: List<ByteArray>, options: SeekerSignAndSendOptions? = null): List<ByteArray>` — сырые подписи;
+  - `suspend fun <T> transact(host: H, block: suspend SeekerWallet.(StoredAuthorization) -> T): T` — несколько запросов за один запуск кошелька;
+  - `H` на Android — `ComponentActivity`. `authorization: StateFlow<StoredAuthorization?>` пуст до вызова `restore()`. `StoredAuthorization.capabilities.features` содержит `"solana:signTransactions"`, если кошелёк его поддерживает.
+- `chain` для mainnet — ровно `"solana:mainnet"` (константа `DEFAULT_SEEKER_CHAIN`).
+- **Seeker Connect работает с mock-mwa-wallet на эмуляторе** (API 37, x86_64): connect, подпись сообщения, подпись транзакции, sign-and-send, восстановление сессии после перезапуска. Кошелёк не «сертифицированный», поэтому `walletAvailability()` = `OTHER`; при одном установленном кошельке он открывается без выбора. Второй путь через классический MWA **не нужен**; `mobile-wallet-adapter-clientlib-ktx` в проект не добавлен (Seeker Connect сам тянет `mobile-wallet-adapter-clientlib:2.1.1`). Диалог Seeker Connect пишет «Continue in your Seeker Wallet» и для не-Seeker кошельков.
+- **Путь покупки:** `/order` + `signTransactions` через Seeker Connect + `/execute`. mock-кошелёк объявляет `solana:signTransactions` и подписывает транзакцию, не меняя сообщение (подпись сверена ed25519).
+- Классический MWA: `com.solanamobile:mobile-wallet-adapter-clientlib-ktx` (последняя 2.2.1); `MobileWalletAdapter(ConnectionIdentity(...))`, `transact(sender) { ... }`, `signMessagesDetached`, `signAndSendTransactions`, `signIn(sender, SignInWithSolana.Payload(...))`. Запасной вариант, не используется.
 - После `SESSION_CLOSED` на sign-and-send не повторять автоматически: транзакция могла уйти.
-- Тестовый кошелёк: `github.com/solana-mobile/mock-mwa-wallet`, собирается из исходников. Ключ сбрасывается при выходе, если не задан `privateKey` в `local.properties`. Отправляет ли он транзакции в сеть — не указано **[проверить]**.
+- Тестовый кошелёк: `github.com/solana-mobile/mock-mwa-wallet`, собирается из исходников (Gradle 8.13, compileSdk 36). Перед сборкой нужен `local.properties` (без него сборка падает). Ключ сбрасывается при выходе, если не задан `privateKey` в `local.properties`. Кнопка «Authenticate» требует блокировку экрана: на эмуляторе `adb shell locksettings set-pin 1111`. **sign-and-send отправляет транзакцию в настоящую сеть**: для `solana:mainnet` — `https://api.mainnet-beta.solana.com` (проверено: запрос ушёл, RPC вернул -32002 на тестовой транзакции; приложение получило `WALLET_ERROR`).
 
 ### 3.4. Seeker-специфика
 
