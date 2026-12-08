@@ -1,0 +1,77 @@
+export type Severity = "danger" | "warn" | "ok" | "info";
+export type Level = "DANGER" | "CAUTION" | "NO_RED_FLAGS" | "UNKNOWN";
+export type Depth = "fast" | "full";
+
+export type SignalId =
+  | "mint_authority"
+  | "freeze_authority"
+  | "honeypot"
+  | "liquidity"
+  | "pool_age"
+  | "top10_share"
+  | "dev_share"
+  | "sell_pressure"
+  | "fdv_liquidity"
+  | "gt_score"
+  | "launchpad"
+  | "exit_cost"
+  | "unique_buyers"
+  | "holders_trend"
+  | "top_holders_labeled"
+  | "insider_pnl"
+  | "early_traders_exited"
+  | "large_sells"
+  | "liquidity_removed";
+
+export interface Signal {
+  id: SignalId;
+  severity: Severity;
+  title: string;
+  detail: string;
+  value: string | null;
+  source: string;
+}
+
+/** Signal plus the one-line headline used when it is the heaviest signal. Not serialized. */
+export interface RichSignal extends Signal {
+  headline: string;
+}
+
+export interface Community {
+  scam: number;
+  legit: number;
+  verifiedScam: number;
+  verifiedLegit: number;
+}
+
+export interface VerdictResponse {
+  mint: string;
+  resolvedFrom: "token" | "pool";
+  token: {
+    name: string;
+    symbol: string;
+    decimals: number;
+    imageUrl: string | null;
+    coingeckoCoinId: string | null;
+    gtVerified: boolean;
+  };
+  market: {
+    priceUsd: string | null;
+    fdvUsd: string | null;
+    liquidityUsd: string | null;
+    volume24hUsd: string | null;
+    priceChange: { m5: string | null; h1: string | null; h24: string | null };
+    mainPool: { address: string; dex: string; name: string; createdAt: string | null } | null;
+  };
+  verdict: { level: Level; score: number; headline: string; depth: Depth };
+  signals: Signal[];
+  exit: { impactPct100: string | null; impactPct1000: string | null };
+  community: Community;
+  attribution: { text: string; url: string };
+  asOf: string;
+  cacheTtlSec: number;
+}
+
+export const ATTRIBUTION = { text: "Data provided by CoinGecko", url: "https://www.coingecko.com" } as const;
+
+export const EMPTY_COMMUNITY: Community = { scam: 0, legit: 0, verifiedScam: 0, verifiedLegit: 0 };
