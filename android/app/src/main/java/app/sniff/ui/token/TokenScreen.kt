@@ -125,7 +125,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     val verdict = state.verdict.valueOrNull
     val open = sheet
     if (open != null && verdict != null) {
-        val actions = DefaultTradeActions(container.api, container.wallet, container.trade)
+        val actions = DefaultTradeActions(container.wallet, container.trade)
         val close = { sheet = null }
         ModalBottomSheet(
             onDismissRequest = close,

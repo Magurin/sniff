@@ -6,13 +6,14 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import app.sniff.appContainer
 import app.sniff.core.extract.TokenExtractor
 import app.sniff.core.model.CaptureSource
-import app.sniff.notify.VerdictNotifier
+import app.sniff.ui.sheet.VerdictOverlay
 import app.sniff.ui.theme.SniffTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -20,32 +21,36 @@ import kotlinx.coroutines.launch
 
 /**
  * Entry point for ACTION_SEND (`text/plain` and any image type) and ACTION_PROCESS_TEXT, and for
- * internal hand-offs from [CaptureIntents]. Translucent: shows the verdict bottom sheet over the
- * calling app. The shared text or image never leaves the device; only an extracted address does.
+ * internal hand-offs from [CaptureIntents]. Translucent: shows a bottom sheet over the calling app.
+ * [CaptureSheet] covers reading and picking an address; once one address is chosen the app's
+ * verdict sheet ([VerdictOverlay]) takes over, with details, buy and vote, and records history.
+ * The shared text or image never leaves the device; only an extracted address does.
  * Owner: stream C.
  */
 class ShareReceiverActivity : ComponentActivity() {
 
     private val state = mutableStateOf<CaptureUiState>(CaptureUiState.Reading)
+
+    /** Address handed to the verdict sheet, with the source it came from. */
+    private val checking = mutableStateOf<Pair<String, CaptureSource>?>(null)
     private var source: CaptureSource = CaptureSource.SHARE_TEXT
     private var job: Job? = null
-
-    private val tokenCheck by lazy { appContainer.let { TokenCheck(it.verdicts, it.history) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            SniffTheme {
-                CaptureSheet(
-                    state = state.value,
-                    onDismiss = ::finish,
-                    onPick = ::check,
-                    onRetry = ::check,
-                    onDetails = { mint ->
-                        startActivity(VerdictNotifier.openTokenIntent(this, mint))
-                        finish()
-                    },
-                )
+            val target = checking.value
+            if (target != null) {
+                key(target) { VerdictOverlay(address = target.first, onDismiss = ::finish, source = target.second) }
+            } else {
+                SniffTheme {
+                    CaptureSheet(
+                        state = state.value,
+                        onDismiss = ::finish,
+                        onPick = ::check,
+                        onRetry = ::check,
+                    )
+                }
             }
         }
         handle(intent)
@@ -59,6 +64,7 @@ class ShareReceiverActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         job?.cancel()
+        checking.value = null
         state.value = CaptureUiState.Reading
         job = lifecycleScope.launch {
             val ownWallet = appContainer.wallet.session.value?.address
@@ -102,15 +108,7 @@ class ShareReceiverActivity : ComponentActivity() {
     }
 
     private fun check(address: String) {
-        val currentSource = source
-        state.value = CaptureUiState.Loading(address)
-        job = lifecycleScope.launch {
-            state.value = when (val result = tokenCheck.check(address, currentSource)) {
-                is CheckResult.Found -> CaptureUiState.Loaded(result.verdict)
-                is CheckResult.NotFound -> CaptureUiState.NotFound(address)
-                is CheckResult.Failed -> CaptureUiState.Failed(address, result.message)
-            }
-        }
+        checking.value = address to source
     }
 
     private fun imageUri(intent: Intent): Uri? =

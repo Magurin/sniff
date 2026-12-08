@@ -6,7 +6,7 @@ package app.sniff.data
 internal object FixtureVerdictJson {
     const val DANGER = """
 {
-  "mint": "FixtureDanger1111111111111111111111111111pump",
+  "mint": "FixtureDanger111111111111111111111111111pump",
   "resolvedFrom": "token",
   "token": { "name": "Moon Frog", "symbol": "MFROG", "decimals": 6, "imageUrl": null, "coingeckoCoinId": null, "gtVerified": false },
   "market": {

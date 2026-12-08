@@ -15,7 +15,7 @@ The app ↔ backend contract is frozen in [`../contracts/api.md`](../contracts/a
 pnpm install
 cp .dev.vars.example .dev.vars      # put your keys here; the file is git-ignored
 pnpm db:migrate:local               # create the local D1 tables
-pnpm dev                            # http://127.0.0.1:8787 (emulator: http://10.0.2.2:8787)
+pnpm dev                            # http://127.0.0.1:8787 (emulator: adb reverse tcp:8787 tcp:8787)
 pnpm test                           # vitest on recorded CoinGecko fixtures
 pnpm typecheck
 ```

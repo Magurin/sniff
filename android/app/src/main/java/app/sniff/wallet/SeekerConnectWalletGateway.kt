@@ -129,7 +129,7 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
         const val CHAIN = "solana:mainnet"
 
         /** Shown by the wallet in its consent UI. TODO(W/S): our public site once it exists. */
-        const val IDENTITY_URI = "https://github.com"
+        const val IDENTITY_URI = "https://magurin.github.io/sniff"
 
         const val FEATURE_SIGN_TRANSACTIONS = "solana:signTransactions"
         private const val SIGNATURE_LEN = 64

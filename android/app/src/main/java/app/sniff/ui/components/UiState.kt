@@ -5,6 +5,8 @@ import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.WalletErrorKind
 import app.sniff.core.model.WalletException
+import app.sniff.trade.TradeErrorKind
+import app.sniff.trade.TradeException
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Async value for screens. */
@@ -64,6 +66,15 @@ fun Throwable.toUiError(): UiError = when (this) {
         WalletErrorKind.CANCELLED -> UiError(UiError.Kind.DECLINED, "Cancelled", "Nothing was signed.")
         WalletErrorKind.SESSION_CLOSED -> UiError(UiError.Kind.WALLET, "Wallet closed", "The wallet closed before answering. Check your wallet before retrying.")
         WalletErrorKind.FAILED -> UiError(UiError.Kind.WALLET, "Wallet error", message ?: "The wallet reported an error.")
+    }
+    is TradeException -> when (kind) {
+        TradeErrorKind.NOT_CONNECTED -> UiError(UiError.Kind.WALLET, "Connect a wallet", message ?: "Connect a wallet first.", retryable = false)
+        TradeErrorKind.CANT_SIGN_SWAPS -> UiError(UiError.Kind.WALLET, "This wallet can't buy", message ?: "This wallet can't sign swaps.", retryable = false)
+        TradeErrorKind.INSUFFICIENT_SOL -> UiError(UiError.Kind.INSUFFICIENT_SOL, "Not enough SOL", message ?: "Top up or pick a smaller amount.", retryable = false)
+        TradeErrorKind.DECLINED -> UiError(UiError.Kind.DECLINED, "Declined in wallet", message ?: "Nothing was sent.")
+        TradeErrorKind.OUTCOME_UNKNOWN -> UiError(UiError.Kind.UPSTREAM, "Outcome unknown", message ?: "Check your wallet before buying again.", retryable = false)
+        TradeErrorKind.RATE_LIMITED -> UiError(UiError.Kind.RATE_LIMITED, "Too many requests", message ?: "Wait a moment and try again.")
+        TradeErrorKind.FAILED -> UiError(UiError.Kind.OTHER, "Something went wrong", message ?: "Try again.")
     }
     is NotImplementedError -> UiError(UiError.Kind.NOT_READY, "Not available yet", "This action is not wired up in this build.", retryable = false)
     else -> UiError(UiError.Kind.OTHER, "Something went wrong", message ?: javaClass.simpleName)

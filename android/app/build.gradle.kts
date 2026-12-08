@@ -4,9 +4,14 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Release backend URL. Override with -Psniff.releaseApiBaseUrl=... or in gradle.properties.
+// Backend URLs. Override with -Psniff.releaseApiBaseUrl=... / -Psniff.debugApiBaseUrl=... or in
+// gradle.properties. Debug talks to the deployed Worker by default; for a local `wrangler dev`, pass
+// -Psniff.debugApiBaseUrl=http://127.0.0.1:8787 and run `adb reverse tcp:8787 tcp:8787`. (Android 17
+// blocks apps from 10.0.2.2 without the local-network permission; adb reverse avoids it.)
 val releaseApiBaseUrl: String =
-    providers.gradleProperty("sniff.releaseApiBaseUrl").getOrElse("https://sniff.workers.dev")
+    providers.gradleProperty("sniff.releaseApiBaseUrl").getOrElse("https://sniff-worker.sniff-worker.workers.dev")
+val debugApiBaseUrl: String =
+    providers.gradleProperty("sniff.debugApiBaseUrl").getOrElse(releaseApiBaseUrl)
 
 android {
     namespace = "app.sniff"
@@ -24,9 +29,8 @@ android {
 
     buildTypes {
         debug {
-            // Emulator loopback to `wrangler dev` on the host. Cleartext is allowed only in debug
-            // (see src/debug/res/xml/network_security_config.xml).
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8787\"")
+            // Cleartext to 127.0.0.1 is allowed only in debug (src/debug/res/xml/network_security_config.xml).
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiBaseUrl\"")
             ndk {
                 abiFilters += listOf("arm64-v8a", "x86_64")
             }

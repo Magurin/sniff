@@ -158,12 +158,12 @@ private fun VerdictSheetFlow(
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             when {
                 m == SheetMode.BUY && verdict != null -> {
-                    val actions = DefaultTradeActions(container.api, container.wallet, container.trade)
+                    val actions = DefaultTradeActions(container.wallet, container.trade)
                     val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions) }
                     BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
                 }
                 m == SheetMode.VOTE && verdict != null -> {
-                    val actions = DefaultTradeActions(container.api, container.wallet, container.trade)
+                    val actions = DefaultTradeActions(container.wallet, container.trade)
                     val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}") { VoteViewModel(verdict, actions) }
                     VotePanel(vote, onBack = { mode = SheetMode.VERDICT; vm.load(force = false) }, onDone = { mode = SheetMode.VERDICT; vm.load(force = true) })
                 }

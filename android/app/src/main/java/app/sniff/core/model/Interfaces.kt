@@ -86,6 +86,13 @@ data class Settings(
             "com.discord",
             "com.whatsapp",
             "org.thoughtcrime.securesms",
+            // Browsers: notifications from X/Telegram web, dex screeners, etc.
+            "com.android.chrome",
+            "org.mozilla.firefox",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.microsoft.emmx",
+            "com.sec.android.app.sbrowser",
         )
     }
 }
