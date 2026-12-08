@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Sniff</title>
+  <meta name="description" content="What data the Sniff Android app sends, what stays on your phone, and which third parties are involved.">
+  <link rel="icon" type="image/png" href="brand/icon-512.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="index.html"><img src="brand/icon-512.png" alt="">Sniff</a>
+      <nav>
+        <a href="index.html">Home</a>
+        <a href="privacy.html" aria-current="page">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap doc">
+    <h1>Privacy Policy</h1>
+    <!-- TODO: set the effective date when the app is released -->
+    <p class="updated">Effective date: TODO-date</p>
+
+    <p>Sniff is an Android app that turns a Solana token address on your phone into an explainable risk verdict built on CoinGecko data. This policy explains what leaves your device, what stays on it, and who else is involved. Sniff has no user accounts, no advertising and no analytics trackers.</p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li><strong>Only the token address leaves your phone.</strong> When Sniff finds a token address, it sends just that address to the Sniff server to get a verdict.</li>
+      <li><strong>Your messages and screenshots stay on your phone.</strong> The text of notifications, shared text and screenshots is read on the device to find a token address. It is never uploaded and never written to logs.</li>
+      <li><strong>Your wallet address is sent only when you act.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter.</li>
+      <li><strong>Your private keys never reach Sniff.</strong> Signing happens in your wallet app (for example Seed Vault on Seeker). Sniff only receives the signed result.</li>
+    </ul>
+
+    <h2>Data processed on your device only</h2>
+    <ul>
+      <li><strong>Notifications.</strong> If you grant notification access, Sniff reads incoming notifications from the apps you choose (for example a messenger) to look for token addresses. The notification text is processed in memory and discarded. You can turn this off in Sniff's settings or in Android's notification access settings at any time; the rest of the app works without it.</li>
+      <li><strong>Shared text and pasted text.</strong> Text you share to Sniff or paste into it is scanned on the device; only the extracted token address is sent.</li>
+      <!-- TODO: verify — screenshot OCR and QR scanning are planned (P1/P2); keep or remove after the final code check -->
+      <li><strong>Screenshots and QR codes.</strong> If you share a screenshot or scan a QR code, text recognition runs on the device. The image is not uploaded.</li>
+      <li><strong>History and settings.</strong> Your list of checked tokens and your settings are stored in the app's private storage on the phone. Uninstalling the app or clearing its data removes them.</li>
+      <li><strong>Wallet session.</strong> Sniff stores the wallet authorization it needs to reconnect to your wallet app. It does not store private keys or seed phrases.</li>
+    </ul>
+
+    <h2>Data sent to the Sniff server</h2>
+    <table>
+      <thead>
+        <tr><th>When</th><th>What is sent</th><th>Why</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>You check a token</td><td>The token or pool address</td><td>To build the verdict, chart, holders and activity views from CoinGecko data</td></tr>
+        <tr><td>You vote "scam" or "legit"</td><td>Token address, your vote, your public wallet address, the signed message and its signature</td><td>To verify the signature and count one vote per wallet per token</td></tr>
+        <tr><td>You buy a token</td><td>Token address, SOL amount, your public wallet address, then the transaction you signed</td><td>To request a swap order from Jupiter and submit your signed transaction to it</td></tr>
+      </tbody>
+    </table>
+    <p>Like any web server, the Sniff server sees the IP address of each request. It is used to limit request rates and protect the service from abuse; it is not linked to a profile.</p>
+
+    <h3>What the server keeps</h3>
+    <ul>
+      <li><strong>Verdict cache.</strong> Verdicts and market data are cached by token address for a few minutes. The cache contains no information about you.</li>
+      <li><strong>Votes.</strong> For each vote the server stores the token address, the vote, and the voting wallet address (or, for Seeker Genesis Token holders, the Genesis Token mint address) so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
+      <li><strong>Sign-in nonces.</strong> A one-time code issued before each vote expires after five minutes.</li>
+    </ul>
+    <!-- TODO: verify — retention period for votes and server logs after the backend is final -->
+
+    <h2>Third parties</h2>
+    <ul>
+      <li><strong>CoinGecko</strong> provides the market and on-chain data. The Sniff server, not your phone, calls CoinGecko, so CoinGecko receives the token address but not your IP address or wallet.</li>
+      <li><strong>Jupiter</strong> builds and executes token purchases. When you buy, Jupiter receives your public wallet address, the amount and your signed transaction (relayed by the Sniff server).</li>
+      <li><strong>Solana RPC provider.</strong> To check whether a voting wallet holds a Seeker Genesis Token, the Sniff server queries a Solana RPC node with your public wallet address.</li>
+      <li><strong>Cloudflare</strong> hosts the Sniff server.</li>
+      <li><strong>Your wallet app</strong> (for example Seed Vault on Seeker, or another Mobile Wallet Adapter wallet) shows you each request and signs it. Its own privacy policy applies.</li>
+      <li><strong>Token images</strong> shown in the app may be loaded from the image host listed in the token's CoinGecko data.</li>
+    </ul>
+    <p>Each of these services has its own privacy policy. Transactions you make are recorded permanently and publicly on the Solana blockchain.</p>
+
+    <h2>What we do not do</h2>
+    <ul>
+      <li>We do not sell or share your data for advertising.</li>
+      <li>We do not upload your notifications, messages, contacts or screenshots.</li>
+      <li>We do not ask for your name, email or phone number.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>Sniff is not intended for children and is meant for people old enough to use crypto-asset services where they live.</p>
+
+    <h2>Your choices</h2>
+    <ul>
+      <li>Turn off notification access at any time; you can still paste or share addresses.</li>
+      <li>Disconnect your wallet in Sniff's settings or revoke Sniff in your wallet app.</li>
+      <li>Clear the app's data or uninstall it to delete your local history.</li>
+      <li>To ask about votes linked to your wallet address, contact us below.</li>
+    </ul>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, the new version will be published on this page with a new effective date.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about privacy: <span>TODO-contact</span></p>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <span>Sniff. Data provided by <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a>.</span>
+      <span><a href="index.html">Home</a> · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></span>
+    </div>
+  </footer>
+</body>
+</html>
