@@ -22,8 +22,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * [WalletGateway] on Seeker Connect 0.2.0. Wave-0 baseline written by the lead and verified
- * against mock-mwa-wallet on the emulator (connect, signMessage). Owner from wave 1: stream W.
+ * [WalletGateway] on Seeker Connect 0.2.0 (verified against mock-mwa-wallet on the emulator).
+ * Every [WalletException] it throws carries a user-facing English message (see [WalletMessages]).
+ * Owner: stream W.
  */
 class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : WalletGateway {
 
@@ -52,42 +53,51 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
     override suspend fun restore(): WalletSession? = seekerConnect.restore()?.toSession()
 
     override suspend fun connect(host: ComponentActivity): WalletSession =
-        mapErrors { seekerConnect.connect(host).toSession() }
+        mapErrors(WalletOperation.CONNECT) { seekerConnect.connect(host).toSession() }
 
-    override suspend fun signMessage(host: ComponentActivity, message: ByteArray): ByteArray = mapErrors {
-        val address = session.value?.address
-            ?: throw WalletException(WalletErrorKind.FAILED, "Wallet not connected")
-        // MWA sign_messages returns the signed payload: message bytes followed by the 64-byte signature.
-        val signed = seekerConnect.signMessages(host, listOf(address), listOf(message)).single()
-        check(signed.size >= SIGNATURE_LEN) { "Signed payload too short: ${signed.size}" }
-        signed.copyOfRange(signed.size - SIGNATURE_LEN, signed.size)
+    override suspend fun signMessage(host: ComponentActivity, message: ByteArray): ByteArray {
+        val address = currentSession().address
+        return mapErrors(WalletOperation.SIGN_MESSAGE) {
+            // MWA sign_messages returns the signed payload: message bytes followed by the 64-byte signature.
+            val signed = seekerConnect.signMessages(host, listOf(address), listOf(message)).single()
+            if (signed.size < SIGNATURE_LEN) {
+                throw WalletException(WalletErrorKind.FAILED, "The wallet returned an invalid signature.")
+            }
+            signed.copyOfRange(signed.size - SIGNATURE_LEN, signed.size)
+        }
     }
 
-    override suspend fun signTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray =
-        mapErrors { seekerConnect.signTransactions(host, listOf(transaction)).single() }
+    override suspend fun signTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray {
+        if (!currentSession().supportsSignTransactions) {
+            throw WalletException(WalletErrorKind.FAILED, WalletMessages.CANT_SIGN_SWAPS)
+        }
+        return mapErrors(WalletOperation.SIGN_TRANSACTION) {
+            seekerConnect.signTransactions(host, listOf(transaction)).single()
+        }
+    }
 
     /**
-     * Fallback for the Jupiter `/build` path only: the wallet signs AND broadcasts. Never retry on
-     * [WalletErrorKind.SESSION_CLOSED]: the transaction may have landed. Returns the raw signature.
+     * Fallback for the Jupiter `/build` path only (not used: see PLAN 3.3): the wallet signs AND
+     * broadcasts. Never retry on [WalletErrorKind.SESSION_CLOSED]: the transaction may have landed.
+     * Returns the raw signature.
      */
-    suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray =
-        mapErrors { seekerConnect.signAndSendTransactions(host, listOf(transaction)).single() }
+    suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray {
+        currentSession()
+        return mapErrors(WalletOperation.SIGN_AND_SEND) {
+            seekerConnect.signAndSendTransactions(host, listOf(transaction)).single()
+        }
+    }
 
     override suspend fun disconnect() = seekerConnect.disconnect()
 
-    private inline fun <T> mapErrors(block: () -> T): T = try {
+    /** The live session, or the cached one if the startup restore has not finished yet. */
+    private suspend fun currentSession(): WalletSession =
+        session.value ?: restore() ?: throw WalletException(WalletErrorKind.FAILED, WalletMessages.NOT_CONNECTED)
+
+    private inline fun <T> mapErrors(operation: WalletOperation, block: () -> T): T = try {
         block()
     } catch (e: SeekerConnectException) {
-        val kind = when (e.code) {
-            SeekerConnectException.Code.NO_WALLET_FOUND -> WalletErrorKind.NO_WALLET
-            SeekerConnectException.Code.AUTHORIZATION_DECLINED,
-            SeekerConnectException.Code.REQUEST_DECLINED -> WalletErrorKind.DECLINED
-            SeekerConnectException.Code.SESSION_CLOSED -> WalletErrorKind.SESSION_CLOSED
-            SeekerConnectException.Code.CANCELLED -> WalletErrorKind.CANCELLED
-            SeekerConnectException.Code.ASSOCIATION_FAILED,
-            SeekerConnectException.Code.WALLET_ERROR -> WalletErrorKind.FAILED
-        }
-        throw WalletException(kind, e.message ?: e.code.name, e)
+        throw e.toWalletException(operation)
     }
 
     private fun StoredAuthorization.toSession(): WalletSession {
@@ -101,6 +111,20 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
     }
 
     companion object {
+        fun SeekerConnectException.toWalletException(operation: WalletOperation): WalletException {
+            val kind = when (code) {
+                SeekerConnectException.Code.NO_WALLET_FOUND -> WalletErrorKind.NO_WALLET
+                SeekerConnectException.Code.AUTHORIZATION_DECLINED,
+                SeekerConnectException.Code.REQUEST_DECLINED -> WalletErrorKind.DECLINED
+                SeekerConnectException.Code.SESSION_CLOSED -> WalletErrorKind.SESSION_CLOSED
+                SeekerConnectException.Code.CANCELLED -> WalletErrorKind.CANCELLED
+                SeekerConnectException.Code.ASSOCIATION_FAILED,
+                SeekerConnectException.Code.WALLET_ERROR -> WalletErrorKind.FAILED
+            }
+            return WalletException(kind, WalletMessages.forCode(code, operation, message), this)
+        }
+
+
         /** Exact chain id Seeker Connect expects (its DEFAULT_SEEKER_CHAIN). */
         const val CHAIN = "solana:mainnet"
 

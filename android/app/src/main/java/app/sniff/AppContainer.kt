@@ -13,6 +13,7 @@ import app.sniff.data.DataStoreHistoryStore
 import app.sniff.data.DataStoreSettingsStore
 import app.sniff.data.HttpSniffApi
 import app.sniff.notify.VerdictNotifier
+import app.sniff.trade.SolanaRpc
 import app.sniff.trade.TradeService
 import app.sniff.wallet.SeekerConnectWalletGateway
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,6 @@ class AppContainer(context: Context) {
     val seekerWallet: SeekerConnectWalletGateway by lazy { SeekerConnectWalletGateway(appContext, appScope) }
     val wallet: WalletGateway get() = seekerWallet
 
-    val trade: TradeService by lazy { TradeService(api, wallet) }
+    val trade: TradeService by lazy { TradeService(api, wallet, SolanaRpc(okHttp)) }
     val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
 }
