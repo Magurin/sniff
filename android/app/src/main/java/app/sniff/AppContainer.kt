@@ -7,6 +7,8 @@ import app.sniff.core.model.SniffApi
 import app.sniff.core.model.VerdictRepository
 import app.sniff.core.model.WalletGateway
 import app.sniff.data.CachingVerdictRepository
+import app.sniff.data.ConnectivityMonitor
+import app.sniff.data.FixtureSniffApi
 import app.sniff.data.DataStoreHistoryStore
 import app.sniff.data.DataStoreSettingsStore
 import app.sniff.data.HttpSniffApi
@@ -40,10 +42,22 @@ class AppContainer(context: Context) {
             .build()
     }
 
-    val api: SniffApi by lazy { HttpSniffApi(apiBaseUrl, okHttp) }
+    /**
+     * Debug builds answer the contract fixture addresses (`Fixture…`) locally so every screen
+     * can be exercised without a backend; all other addresses go to [apiBaseUrl].
+     */
+    val api: SniffApi by lazy {
+        val http = HttpSniffApi(apiBaseUrl, okHttp)
+        if (BuildConfig.DEBUG) FixtureSniffApi(http) else http
+    }
     val verdicts: VerdictRepository by lazy { CachingVerdictRepository(api) }
     val history: HistoryStore by lazy { DataStoreHistoryStore(appContext) }
-    val settings: SettingsStore by lazy { DataStoreSettingsStore(appContext) }
+
+    /** Concrete type exposed for the UI-only theme preference. */
+    val settingsStore: DataStoreSettingsStore by lazy { DataStoreSettingsStore(appContext) }
+    val settings: SettingsStore get() = settingsStore
+
+    val connectivity: ConnectivityMonitor by lazy { ConnectivityMonitor(appContext, appScope) }
 
     /** Concrete type exposed so the UI root can render its `dialogs`. */
     val seekerWallet: SeekerConnectWalletGateway by lazy { SeekerConnectWalletGateway(appContext, appScope) }

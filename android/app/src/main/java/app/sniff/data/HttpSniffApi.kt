@@ -1,6 +1,8 @@
 package app.sniff.data
 
 import app.sniff.core.model.ActivityResponse
+import app.sniff.core.model.ApiErrorBody
+import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.ChartResponse
 import app.sniff.core.model.ChartTimeframe
 import app.sniff.core.model.Depth
@@ -8,26 +10,158 @@ import app.sniff.core.model.FlagRequest
 import app.sniff.core.model.FlagResponse
 import app.sniff.core.model.HealthResponse
 import app.sniff.core.model.HoldersResponse
+import app.sniff.core.model.NonceRequest
 import app.sniff.core.model.NonceResponse
 import app.sniff.core.model.SniffApi
+import app.sniff.core.model.SniffApiException
+import app.sniff.core.model.SniffJson
 import app.sniff.core.model.SwapExecuteRequest
 import app.sniff.core.model.SwapExecuteResponse
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictResponse
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
-/** [SniffApi] over OkHttp + kotlinx.serialization (SniffJson). Stub; owner: stream U. */
+/**
+ * [SniffApi] over OkHttp + kotlinx.serialization ([SniffJson]). Every failure surfaces as
+ * [SniffApiException]: contract errors keep their code, transport and parse failures become
+ * [ApiErrorCode.NETWORK].
+ */
 class HttpSniffApi(
-    private val baseUrl: String,
+    baseUrl: String,
     private val client: OkHttpClient,
+    private val json: Json = SniffJson,
 ) : SniffApi {
-    override suspend fun health(): HealthResponse = TODO("Stream U")
-    override suspend fun verdict(address: String, depth: Depth): VerdictResponse = TODO("Stream U")
-    override suspend fun chart(mint: String, tf: ChartTimeframe): ChartResponse = TODO("Stream U")
-    override suspend fun holders(mint: String): HoldersResponse = TODO("Stream U")
-    override suspend fun activity(mint: String): ActivityResponse = TODO("Stream U")
-    override suspend fun nonce(wallet: String): NonceResponse = TODO("Stream U")
-    override suspend fun flag(request: FlagRequest): FlagResponse = TODO("Stream U")
-    override suspend fun swapOrder(mint: String, lamports: Long, taker: String): SwapOrderResponse = TODO("Stream U")
-    override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse = TODO("Stream U")
+
+    private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
+
+    override suspend fun health(): HealthResponse = get(url("v1", "health"))
+
+    override suspend fun verdict(address: String, depth: Depth): VerdictResponse =
+        get(url("v1", "token", address, "verdict") { addQueryParameter("depth", depth.wire) })
+
+    override suspend fun chart(mint: String, tf: ChartTimeframe): ChartResponse =
+        get(url("v1", "token", mint, "chart") { addQueryParameter("tf", tf.wire) })
+
+    override suspend fun holders(mint: String): HoldersResponse = get(url("v1", "token", mint, "holders"))
+
+    override suspend fun activity(mint: String): ActivityResponse = get(url("v1", "token", mint, "activity"))
+
+    override suspend fun nonce(wallet: String): NonceResponse = post(url("v1", "auth", "nonce"), NonceRequest(wallet))
+
+    override suspend fun flag(request: FlagRequest): FlagResponse = post(url("v1", "flags"), request)
+
+    override suspend fun swapOrder(mint: String, lamports: Long, taker: String): SwapOrderResponse =
+        get(
+            url("v1", "swap", "order") {
+                addQueryParameter("mint", mint)
+                addQueryParameter("lamports", lamports.toString())
+                addQueryParameter("taker", taker)
+            },
+        )
+
+    override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse =
+        post(url("v1", "swap", "execute"), request)
+
+    private fun url(vararg segments: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
+        base.newBuilder().apply {
+            segments.forEach { addPathSegment(it) }
+            query()
+        }.build()
+
+    private suspend inline fun <reified T> get(url: HttpUrl): T =
+        execute(Request.Builder().url(url).get().build(), serializer<T>())
+
+    private suspend inline fun <reified B, reified T> post(url: HttpUrl, body: B): T {
+        val payload = json.encodeToString(serializer<B>() as SerializationStrategy<B>, body)
+        val request = Request.Builder().url(url).post(payload.toRequestBody(JSON_MEDIA)).build()
+        return execute(request, serializer<T>())
+    }
+
+    private suspend fun <T> execute(request: Request, deserializer: DeserializationStrategy<T>): T {
+        val raw = try {
+            client.newCall(request).awaitRaw()
+        } catch (e: IOException) {
+            throw SniffApiException(ApiErrorCode.NETWORK, e.message ?: "Network error", cause = e)
+        }
+        if (raw.code !in 200..299) throw parseError(raw.code, raw.body, raw.retryAfter, json)
+        return try {
+            json.decodeFromString(deserializer, raw.body)
+        } catch (e: SerializationException) {
+            throw SniffApiException(ApiErrorCode.NETWORK, "Unexpected response from Sniff", raw.code, cause = e)
+        } catch (e: IllegalArgumentException) {
+            throw SniffApiException(ApiErrorCode.NETWORK, "Unexpected response from Sniff", raw.code, cause = e)
+        }
+    }
+
+    private class RawResponse(val code: Int, val body: String, val retryAfter: String?)
+
+    private suspend fun Call.awaitRaw(): RawResponse = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { cancel() }
+        enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val raw = try {
+                        response.use { RawResponse(it.code, it.body.string(), it.header("Retry-After")) }
+                    } catch (e: IOException) {
+                        cont.resumeWithException(e)
+                        return
+                    }
+                    cont.resume(raw)
+                }
+            },
+        )
+    }
+
+    companion object {
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        /**
+         * Maps a non-2xx response to [SniffApiException]. Uses the contract body when it parses;
+         * otherwise falls back to a code derived from the HTTP status.
+         */
+        internal fun parseError(status: Int, body: String, retryAfter: String?, json: Json = SniffJson): SniffApiException {
+            val detail = try {
+                json.decodeFromString(ApiErrorBody.serializer(), body).error
+            } catch (_: SerializationException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+            val code = detail?.code ?: when (status) {
+                400 -> ApiErrorCode.BAD_REQUEST
+                401 -> ApiErrorCode.INVALID_SIGNATURE
+                404 -> ApiErrorCode.NOT_FOUND
+                409 -> ApiErrorCode.INSUFFICIENT_SOL
+                429 -> ApiErrorCode.RATE_LIMITED
+                else -> ApiErrorCode.UPSTREAM
+            }
+            return SniffApiException(
+                code = code,
+                message = detail?.message ?: "HTTP $status",
+                httpStatus = status,
+                retryAfterSec = retryAfter?.trim()?.toLongOrNull(),
+            )
+        }
+    }
 }

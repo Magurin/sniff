@@ -1,15 +1,101 @@
 package app.sniff.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import app.sniff.core.model.CaptureSource
 import app.sniff.core.model.HistoryEntry
 import app.sniff.core.model.HistoryStore
+import app.sniff.core.model.SniffJson
+import app.sniff.core.model.VerdictResponse
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import java.io.IOException
 
-/** [HistoryStore] on DataStore. Stub; owner: stream U. */
-class DataStoreHistoryStore(private val context: Context) : HistoryStore {
-    override val entries: Flow<List<HistoryEntry>> = flowOf(emptyList())
-    override suspend fun record(entry: HistoryEntry) = TODO("Stream U")
-    override suspend fun remove(address: String) = TODO("Stream U")
-    override suspend fun clear() = TODO("Stream U")
+private val Context.historyDataStore: DataStore<Preferences> by preferencesDataStore(name = "history")
+
+/**
+ * [HistoryStore] on Preferences DataStore: the whole list is one JSON value, newest first,
+ * capped at [maxEntries]. Only the address and verdict summary are stored, never source text.
+ */
+class DataStoreHistoryStore(
+    private val store: DataStore<Preferences>,
+    private val json: Json = SniffJson,
+    private val maxEntries: Int = 200,
+) : HistoryStore {
+
+    constructor(context: Context) : this(context.applicationContext.historyDataStore)
+
+    private val listSerializer = ListSerializer(HistoryEntry.serializer())
+
+    override val entries: Flow<List<HistoryEntry>> = store.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { decode(it[KEY]) }
+
+    override suspend fun record(entry: HistoryEntry) {
+        store.edit { prefs ->
+            val rest = decode(prefs[KEY]).filterNot { it.address == entry.address }
+            prefs[KEY] = json.encodeToString(listSerializer, (listOf(entry) + rest).take(maxEntries))
+        }
+    }
+
+    override suspend fun remove(address: String) {
+        store.edit { prefs ->
+            prefs[KEY] = json.encodeToString(listSerializer, decode(prefs[KEY]).filterNot { it.address == address })
+        }
+    }
+
+    override suspend fun clear() {
+        store.edit { it.remove(KEY) }
+    }
+
+    private fun decode(raw: String?): List<HistoryEntry> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return try {
+            json.decodeFromString(listSerializer, raw)
+        } catch (_: SerializationException) {
+            emptyList()
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
+    }
+
+    private companion object {
+        val KEY = stringPreferencesKey("entries_v1")
+    }
+}
+
+/**
+ * Writes the verdict summary into the history entry for [address].
+ *
+ * Creates the entry only when [createAs] is given (an in-app capture). An existing entry is
+ * rewritten (and so moved to the top) only when its summary actually changed.
+ */
+suspend fun HistoryStore.recordVerdict(
+    address: String,
+    verdict: VerdictResponse,
+    createAs: CaptureSource? = null,
+    now: Long = System.currentTimeMillis(),
+) {
+    val existing = entries.first().firstOrNull { it.address == address }
+    val base = existing
+        ?: createAs?.let { HistoryEntry(address = address, source = it, capturedAtEpochMs = now) }
+        ?: return
+    val updated = base.copy(
+        mint = verdict.mint,
+        symbol = verdict.token.symbol,
+        name = verdict.token.name,
+        level = verdict.verdict.level,
+        headline = verdict.verdict.headline,
+    )
+    if (updated != existing) record(updated)
 }

@@ -1,0 +1,293 @@
+package app.sniff.ui.trade
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sniff.core.model.SwapOrderResponse
+import app.sniff.core.model.VerdictLevel
+import app.sniff.ui.components.ErrorPanel
+import app.sniff.ui.components.Format
+import app.sniff.ui.components.Load
+import app.sniff.ui.components.PrimaryButton
+import app.sniff.ui.components.SecondaryButton
+import app.sniff.ui.components.SkeletonBlock
+import app.sniff.ui.components.SniffCard
+import app.sniff.ui.components.SniffIcons
+import app.sniff.ui.components.UiError
+import app.sniff.ui.components.style
+import app.sniff.ui.theme.SniffTheme
+import app.sniff.ui.theme.SniffType
+
+/** Stateful buy panel; [viewModel] is keyed per token by the caller. */
+@Composable
+fun BuyPanel(viewModel: BuyViewModel, onBack: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val host = LocalActivity.current as? ComponentActivity
+    BuyPanelContent(
+        state = state,
+        onPreset = viewModel::selectPreset,
+        onCustom = viewModel::editCustom,
+        onConnect = { host?.let(viewModel::connect) },
+        onBuy = { host?.let(viewModel::buy) },
+        onRetryQuote = viewModel::retryQuote,
+        onEdit = viewModel::backToEditing,
+        onBack = onBack,
+        onDone = onDone,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun BuyPanelContent(
+    state: BuyUiState,
+    onPreset: (Long) -> Unit,
+    onCustom: (String) -> Unit,
+    onConnect: () -> Unit,
+    onBuy: () -> Unit,
+    onRetryQuote: () -> Unit,
+    onEdit: () -> Unit,
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val symbol = state.target.symbol
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
+        PanelHeader("Buy $symbol", onBack)
+        when (val stage = state.stage) {
+            is TxStage.Bought -> BoughtView(stage, symbol, onDone)
+            is TxStage.Failed -> {
+                ErrorPanel(stage.error, onRetry = null)
+                PrimaryButton("Back to amount", onEdit, Modifier.fillMaxWidth())
+            }
+            else -> BuyForm(state, onPreset, onCustom, onConnect, onBuy, onRetryQuote)
+        }
+    }
+}
+
+@Composable
+internal fun PanelHeader(title: String, onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp)) {
+            Icon(SniffIcons.Back, contentDescription = "Back")
+        }
+        Text(title, style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
+@Composable
+private fun BuyForm(
+    state: BuyUiState,
+    onPreset: (Long) -> Unit,
+    onCustom: (String) -> Unit,
+    onConnect: () -> Unit,
+    onBuy: () -> Unit,
+    onRetryQuote: () -> Unit,
+) {
+    val target = state.target
+    if (target.level == VerdictLevel.DANGER || target.level == VerdictLevel.CAUTION) {
+        val color = SniffTheme.colors.level(target.level)
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(color.copy(alpha = 0.12f)).padding(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(target.level.style().icon, null, Modifier.size(18.dp), tint = color)
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text("Sniff found red flags", style = MaterialTheme.typography.titleSmall, color = color)
+                Text(target.headline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+
+    Text("Amount", style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.muted)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.presets.forEach { lamports ->
+            AmountChip("${Format.sol(lamports)} SOL", state.preset == lamports, Modifier.weight(1f)) { onPreset(lamports) }
+        }
+        AmountChip("Custom", state.preset == null, Modifier.weight(1f)) { onCustom(state.customText) }
+    }
+    if (state.preset == null) {
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = state.customText,
+            onValueChange = onCustom,
+            modifier = Modifier.fillMaxWidth().testTag("customAmount"),
+            singleLine = true,
+            placeholder = { Text("0.25") },
+            suffix = { Text("SOL") },
+            isError = state.customText.isNotEmpty() && state.lamports == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = SniffTheme.colors.line),
+        )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    QuoteCard(state, onRetryQuote)
+    Spacer(Modifier.height(16.dp))
+
+    if (state.wallet == null) {
+        PrimaryButton("Connect wallet", onConnect, Modifier.fillMaxWidth(), icon = SniffIcons.Wallet, loading = state.connecting)
+        state.connectError?.let {
+            Text(it.title + ". " + it.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.padding(top = 8.dp))
+        }
+    } else {
+        val awaiting = state.stage == TxStage.AwaitingWallet
+        PrimaryButton(
+            text = if (awaiting) "Confirm in your wallet" else "Buy for ${state.lamports?.let(Format::sol) ?: "—"} SOL",
+            onClick = onBuy,
+            modifier = Modifier.fillMaxWidth().testTag("buyConfirm"),
+            enabled = state.canBuy,
+            loading = awaiting,
+            icon = SniffIcons.Bolt,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Swaps route through Jupiter. Your wallet signs the transaction; Sniff never holds your funds.",
+        style = MaterialTheme.typography.bodySmall,
+        color = SniffTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun AmountChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(
+        modifier = modifier.height(44.dp).clip(CircleShape).clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) accent else SniffTheme.colors.line),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(text, style = MaterialTheme.typography.labelLarge.merge(SniffType.numeric), color = if (selected) accent else MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun QuoteCard(state: BuyUiState, onRetry: () -> Unit) {
+    SniffCard {
+        when (val quote = state.quote) {
+            null -> Text(
+                if (state.wallet == null) "Connect a wallet to see how much ${state.target.symbol} you would receive." else "Enter an amount to get a quote.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SniffTheme.colors.muted,
+            )
+            Load.Loading -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(26.dp))
+                SkeletonBlock(Modifier.fillMaxWidth().height(16.dp))
+                SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(16.dp))
+            }
+            is Load.Failed -> QuoteError(quote.error, onRetry)
+            is Load.Ready -> QuoteDetails(quote.value, state.target.symbol)
+        }
+    }
+}
+
+@Composable
+private fun QuoteError(error: UiError, onRetry: () -> Unit) {
+    Column {
+        Text(error.title, style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.danger)
+        Text(error.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+        if (error.retryable) TextButton(onClick = onRetry, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Try again") }
+    }
+}
+
+@Composable
+private fun QuoteDetails(quote: SwapOrderResponse, symbol: String) {
+    Text("You receive about", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+    Text(
+        "${Format.amountCompact(quote.outAmountUi)} $symbol",
+        style = MaterialTheme.typography.headlineSmall.merge(SniffType.numeric),
+        modifier = Modifier.testTag("quoteOut"),
+    )
+    Spacer(Modifier.height(12.dp))
+    val impact = Format.toDouble(quote.priceImpactPct)
+    val impactColor = when {
+        impact == null -> SniffTheme.colors.muted
+        impact >= 15 -> SniffTheme.colors.danger
+        impact >= 5 -> SniffTheme.colors.caution
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    QuoteRow("Price impact", Format.percent(quote.priceImpactPct), impactColor)
+    QuoteRow("Route", quote.router.replaceFirstChar { it.uppercase() })
+    if (quote.feeBps > 0) QuoteRow("Fee", "${quote.feeBps / 100.0}%")
+}
+
+@Composable
+private fun QuoteRow(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium.merge(SniffType.numeric), color = color)
+    }
+}
+
+@Composable
+private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit) {
+    val uri = LocalUriHandler.current
+    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(64.dp).clip(CircleShape).background(SniffTheme.colors.noRedFlags.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(SniffIcons.Check, null, Modifier.size(34.dp), tint = SniffTheme.colors.noRedFlags)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("Swap executed", style = MaterialTheme.typography.headlineSmall)
+        if (stage.outAmountUi != null) {
+            Text("About ${Format.amountCompact(stage.outAmountUi)} $symbol", style = MaterialTheme.typography.bodyLarge, color = SniffTheme.colors.muted)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(Format.shortAddress(stage.signature, 8, 8), style = SniffType.mono, color = SniffTheme.colors.muted)
+        Spacer(Modifier.height(20.dp))
+        SecondaryButton(
+            "View on Solscan",
+            onClick = { runCatching { uri.openUri(solscanTx(stage.signature)) } },
+            modifier = Modifier.fillMaxWidth(),
+            icon = SniffIcons.OpenInNew,
+        )
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Done", onDone, Modifier.fillMaxWidth())
+    }
+}
+
+fun solscanTx(signature: String): String = "https://solscan.io/tx/$signature"

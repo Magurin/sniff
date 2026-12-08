@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Sniff" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Sniff" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sniff_ink</item>
+        <item name="android:colorBackground">@color/sniff_ink</item>
+    </style>
 
     <!-- For activities that draw a bottom sheet over the calling app. -->
     <style name="Theme.Sniff.Translucent" parent="android:Theme.Material.Light.NoActionBar">

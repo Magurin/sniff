@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand ink; window background before Compose draws, so cold start has no white flash. -->
+    <color name="sniff_ink">#FF0B0F14</color>
+</resources>
