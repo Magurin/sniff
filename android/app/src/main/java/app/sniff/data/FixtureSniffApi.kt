@@ -14,44 +14,55 @@ import app.sniff.core.model.Vote
 import kotlinx.coroutines.delay
 
 /**
- * Debug-only [SniffApi] decorator: the contract fixture addresses (`Fixture…`) are answered
- * locally with fixture data; everything else goes to [delegate]. Lets every screen run on the
- * emulator without a backend. Wired only when `BuildConfig.DEBUG`.
+ * Debug-only [SniffApi] decorator: addresses starting with `Fixture` (the contract fixtures'
+ * mints and pools) are answered locally with fixture data; everything else goes to [delegate].
+ * Lets every screen run on the emulator without a backend. Wired only when `BuildConfig.DEBUG`.
+ *
+ * The no-red-flags fixture carries the real BONK mint, so it is reached through its fixture
+ * pool address; detail calls for a mint are served locally only after its verdict was.
  */
 class FixtureSniffApi(
     private val delegate: SniffApi,
     private val latencyMs: Long = 450,
 ) : SniffApi by delegate {
 
-    private val votes = mutableMapOf<String, Community>()
+    private val votes = java.util.concurrent.ConcurrentHashMap<String, Community>()
+    private val servedMints = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun verdict(address: String, depth: Depth): VerdictResponse {
-        val fixture = Fixtures.verdictFor(address) ?: return delegate.verdict(address, depth)
+        if (!isFixture(address)) {
+            return delegate.verdict(address, depth).also { servedMints.remove(it.mint) }
+        }
+        val fixture = checkNotNull(Fixtures.verdictFor(address))
         delay(latencyMs)
+        servedMints += fixture.mint
         return fixture.copy(community = votes[fixture.mint] ?: fixture.community)
     }
 
+    private fun fixtureFor(mint: String): VerdictResponse? =
+        if (isFixture(mint) || mint in servedMints) Fixtures.verdictFor(mint) else null
+
     override suspend fun chart(mint: String, tf: ChartTimeframe): ChartResponse {
-        val fixture = Fixtures.verdictFor(mint) ?: return delegate.chart(mint, tf)
+        val fixture = fixtureFor(mint) ?: return delegate.chart(mint, tf)
         delay(latencyMs)
         return Fixtures.chart(fixture, tf)
     }
 
     override suspend fun holders(mint: String): HoldersResponse {
-        val fixture = Fixtures.verdictFor(mint) ?: return delegate.holders(mint)
+        val fixture = fixtureFor(mint) ?: return delegate.holders(mint)
         delay(latencyMs)
         return Fixtures.holders(fixture)
     }
 
     override suspend fun activity(mint: String): ActivityResponse {
-        val fixture = Fixtures.verdictFor(mint) ?: return delegate.activity(mint)
+        val fixture = fixtureFor(mint) ?: return delegate.activity(mint)
         delay(latencyMs)
         return Fixtures.activity(fixture)
     }
 
     /** Fixture mints are not real tokens: the backend would reject the vote, so count it locally. */
     override suspend fun flag(request: FlagRequest): FlagResponse {
-        val fixture = Fixtures.verdictFor(request.mint) ?: return delegate.flag(request)
+        val fixture = fixtureFor(request.mint) ?: return delegate.flag(request)
         delay(latencyMs)
         val current = votes[fixture.mint] ?: fixture.community
         val updated = when (request.vote) {
@@ -63,6 +74,7 @@ class FixtureSniffApi(
     }
 
     companion object {
-        fun isFixture(address: String): Boolean = Fixtures.verdictFor(address) != null
+        fun isFixture(address: String): Boolean =
+            address.startsWith("Fixture") && Fixtures.verdictFor(address) != null
     }
 }

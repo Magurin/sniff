@@ -1,0 +1,419 @@
+package app.sniff.ui.home
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sniff.BuildConfig
+import app.sniff.appContainer
+import app.sniff.core.model.CaptureSource
+import app.sniff.core.model.HistoryEntry
+import app.sniff.core.model.WalletSession
+import app.sniff.ui.components.Format
+import app.sniff.ui.components.LevelBadge
+import app.sniff.ui.components.OfflineBanner
+import app.sniff.ui.components.PrimaryButton
+import app.sniff.ui.components.SectionLabel
+import app.sniff.ui.components.SniffCard
+import app.sniff.ui.components.SniffIcons
+import app.sniff.ui.components.SniffMark
+import app.sniff.ui.components.TokenAvatar
+import app.sniff.ui.components.toUiError
+import app.sniff.ui.settings.KnownApps
+import app.sniff.ui.sheet.VerdictBottomSheet
+import app.sniff.ui.theme.SniffTheme
+import app.sniff.ui.theme.SniffType
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+data class HomeUiState(
+    val history: List<HistoryEntry> = emptyList(),
+    val online: Boolean = true,
+    val wallet: WalletSession? = null,
+    val showDemo: Boolean = false,
+)
+
+/** Route entry: paste field, history feed, verdict sheet for pasted addresses. */
+@Composable
+fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit) {
+    val container = LocalContext.current.appContainer
+    val history by container.history.entries.collectAsStateWithLifecycle(emptyList())
+    val online by container.connectivity.online.collectAsStateWithLifecycle()
+    val wallet by container.wallet.session.collectAsStateWithLifecycle()
+    val host = LocalActivity.current as? ComponentActivity
+    val scope = rememberCoroutineScope()
+    var sheetAddress by rememberSaveable { mutableStateOf<String?>(null) }
+    var walletError by remember { mutableStateOf<String?>(null) }
+
+    HomeContent(
+        state = HomeUiState(history, online, wallet, showDemo = BuildConfig.DEBUG),
+        onCheck = { address -> sheetAddress = address },
+        onOpenEntry = { entry -> onOpenToken(entry.mint ?: entry.address) },
+        onRemove = { entry -> scope.launch { container.history.remove(entry.address) } },
+        onClearHistory = { scope.launch { container.history.clear() } },
+        onConnect = {
+            if (host != null) {
+                scope.launch {
+                    walletError = try {
+                        container.wallet.connect(host)
+                        null
+                    } catch (e: Exception) {
+                        e.toUiError().title
+                    }
+                }
+            }
+        },
+        onOpenSettings = onOpenSettings,
+        walletError = walletError,
+    )
+
+    sheetAddress?.let { address ->
+        VerdictBottomSheet(
+            address = address,
+            onDismiss = { sheetAddress = null },
+            onOpenDetails = { mint ->
+                sheetAddress = null
+                onOpenToken(mint)
+            },
+            createAs = CaptureSource.PASTE,
+        )
+    }
+}
+
+@Composable
+fun HomeContent(
+    state: HomeUiState,
+    onCheck: (String) -> Unit,
+    onOpenEntry: (HistoryEntry) -> Unit,
+    onRemove: (HistoryEntry) -> Unit,
+    onClearHistory: () -> Unit,
+    onConnect: () -> Unit,
+    onOpenSettings: () -> Unit,
+    walletError: String? = null,
+    now: Instant = Instant.now(),
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .background(Brush.verticalGradient(0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), 0.3f to Color.Transparent)),
+    ) {
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding().testTag("homeList"),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item("top") { TopRow(state.wallet, onConnect, onOpenSettings, walletError) }
+            item("check") { CheckCard(onCheck) }
+            if (!state.online) item("offline") { OfflineBanner() }
+            if (state.history.isEmpty()) {
+                item("empty") { EmptyState(state.showDemo, onCheck) }
+            } else {
+                item("historyLabel") {
+                    SectionLabel("Recent · ${state.history.size}", Modifier.padding(top = 8.dp)) {
+                        TextButton(onClick = onClearHistory) { Text("Clear", style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+                items(state.history, key = { it.address }) { entry ->
+                    HistoryRow(entry, now, onClick = { onOpenEntry(entry) }, onRemove = { onRemove(entry) })
+                }
+                if (state.showDemo) item("demo") { SampleChips(true, onCheck, Modifier.padding(top = 12.dp)) }
+            }
+            item("bottom") { Spacer(Modifier.navigationBarsPadding()) }
+        }
+    }
+}
+
+@Composable
+private fun TopRow(wallet: WalletSession?, onConnect: () -> Unit, onOpenSettings: () -> Unit, walletError: String?) {
+    Column {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SniffMark(30.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Sniff", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            WalletChip(wallet, onConnect)
+            IconButton(onClick = onOpenSettings) { Icon(SniffIcons.Settings, contentDescription = "Settings", tint = SniffTheme.colors.muted) }
+        }
+        if (walletError != null) {
+            Text(walletError, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.align(Alignment.End))
+        }
+    }
+}
+
+@Composable
+private fun WalletChip(wallet: WalletSession?, onConnect: () -> Unit) {
+    val connected = wallet != null
+    Surface(
+        shape = CircleShape,
+        color = if (connected) SniffTheme.colors.raised else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, if (connected) SniffTheme.colors.line else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        modifier = Modifier.clip(CircleShape).clickable(enabled = !connected, onClick = onConnect).testTag("walletChip"),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (connected) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                Spacer(Modifier.width(7.dp))
+                Text(Format.shortAddress(wallet!!.address), style = SniffType.mono)
+            } else {
+                Icon(SniffIcons.Wallet, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(6.dp))
+                Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckCard(onCheck: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun submit(value: String = text) {
+        val address = AddressInput.extract(value)
+        if (address == null) {
+            error = AddressInput.problem(value) ?: "Paste a token address or link first."
+        } else {
+            error = null
+            text = address
+            onCheck(address)
+        }
+    }
+    SniffCard(padding = PaddingValues(18.dp)) {
+        Text("Sniff a token before you ape in", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Paste a mint, a pool or a pump.fun link. The verdict comes from CoinGecko on-chain data.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SniffTheme.colors.muted,
+        )
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                error = null
+            },
+            modifier = Modifier.fillMaxWidth().testTag("addressField"),
+            placeholder = { Text("Token address or link", style = SniffType.mono) },
+            textStyle = SniffType.mono.copy(color = MaterialTheme.colorScheme.onSurface),
+            singleLine = true,
+            isError = error != null,
+            supportingText = error?.let { { Text(it) } },
+            trailingIcon = {
+                IconButton(
+                    onClick = {
+                        val pasted = clipboard.getText()?.text.orEmpty()
+                        if (pasted.isNotBlank()) {
+                            text = pasted.trim()
+                            submit(pasted)
+                        } else {
+                            error = "Your clipboard is empty."
+                        }
+                    },
+                    modifier = Modifier.testTag("pasteButton"),
+                ) { Icon(SniffIcons.Paste, contentDescription = "Paste and check", tint = MaterialTheme.colorScheme.primary) }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = SniffTheme.colors.line),
+        )
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton("Sniff it", { submit() }, Modifier.fillMaxWidth().testTag("checkButton"), icon = SniffIcons.Search)
+    }
+}
+
+@Composable
+private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, onRemove: () -> Unit) {
+    val dismiss = rememberSwipeToDismissBoxState()
+    LaunchedEffect(dismiss.currentValue) {
+        if (dismiss.currentValue != SwipeToDismissBoxValue.Settled) onRemove()
+    }
+    SwipeToDismissBox(
+        state = dismiss,
+        backgroundContent = {
+            Box(
+                Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(SniffTheme.colors.danger.copy(alpha = 0.18f)).padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { Icon(SniffIcons.Delete, contentDescription = "Remove", tint = SniffTheme.colors.danger) }
+        },
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = MaterialTheme.shapes.large,
+            color = SniffTheme.colors.raised,
+            border = BorderStroke(1.dp, SniffTheme.colors.line),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                TokenAvatar(null, entry.symbol ?: "?", SniffTheme.colors.level(entry.level), size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            entry.symbol ?: Format.shortAddress(entry.address),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                        )
+                        if (entry.name != null) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(entry.name!!, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        }
+                    }
+                    Text(
+                        entry.headline ?: "Tap to check",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SniffTheme.colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(sourceIcon(entry.source), null, Modifier.size(12.dp), tint = SniffTheme.colors.muted)
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            sourceLabel(entry) + " · " + Format.ago(Instant.ofEpochMilli(entry.capturedAtEpochMs), now),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SniffTheme.colors.muted,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                if (entry.level != null) LevelBadge(entry.level)
+            }
+        }
+    }
+}
+
+private fun sourceIcon(source: CaptureSource): ImageVector = when (source) {
+    CaptureSource.NOTIFICATION -> SniffIcons.Bell
+    CaptureSource.SHARE_TEXT, CaptureSource.SHARE_IMAGE, CaptureSource.PROCESS_TEXT -> SniffIcons.Share
+    CaptureSource.PASTE, CaptureSource.TILE -> SniffIcons.Paste
+    CaptureSource.QR -> SniffIcons.Search
+}
+
+internal fun sourceLabel(entry: HistoryEntry): String = when (entry.source) {
+    CaptureSource.NOTIFICATION -> entry.sourcePackage?.let { KnownApps.label(it) } ?: "Notification"
+    CaptureSource.SHARE_TEXT -> "Shared"
+    CaptureSource.SHARE_IMAGE -> "Screenshot"
+    CaptureSource.PASTE -> "Pasted"
+    CaptureSource.PROCESS_TEXT -> "Selected text"
+    CaptureSource.QR -> "QR code"
+    CaptureSource.TILE -> "Clipboard"
+}
+
+@Composable
+private fun EmptyState(showDemo: Boolean, onCheck: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        SniffMark(56.dp, Modifier.padding(vertical = 8.dp))
+        Text("Nothing sniffed yet", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Every token you check shows up here.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SniffTheme.colors.muted,
+        )
+        Spacer(Modifier.height(18.dp))
+        SniffCard {
+            WayRow(SniffIcons.Paste, "Paste", "Drop an address or link in the box above.")
+            WayRow(SniffIcons.Share, "Share", "In Telegram or X, share a message or link to Sniff.")
+            WayRow(SniffIcons.Bell, "Alerts", "Turn on chat alerts and Sniff checks addresses as they arrive.")
+        }
+        Spacer(Modifier.height(16.dp))
+        SampleChips(showDemo, onCheck)
+    }
+}
+
+@Composable
+private fun WayRow(icon: ImageVector, title: String, text: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SampleChips(showDemo: Boolean, onCheck: (String) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        SectionLabel("Try one")
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SampleTokens.live.forEach { SampleChip(it, onCheck) }
+            if (showDemo) SampleTokens.demo.forEach { SampleChip(it, onCheck) }
+        }
+    }
+}
+
+@Composable
+private fun SampleChip(sample: SampleToken, onCheck: (String) -> Unit) {
+    val color = sample.level?.let { SniffTheme.colors.level(it) } ?: MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = { onCheck(sample.address) },
+        shape = CircleShape,
+        color = SniffTheme.colors.raised,
+        border = BorderStroke(1.dp, if (sample.level != null) color.copy(alpha = 0.5f) else SniffTheme.colors.line),
+        modifier = Modifier.testTag("sample:${sample.label}"),
+    ) {
+        Text(sample.label, style = MaterialTheme.typography.labelLarge, color = color, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+    }
+}

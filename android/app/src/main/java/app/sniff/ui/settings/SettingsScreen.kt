@@ -1,0 +1,326 @@
+package app.sniff.ui.settings
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sniff.BuildConfig
+import app.sniff.appContainer
+import app.sniff.core.model.Settings
+import app.sniff.core.model.WalletSession
+import app.sniff.data.ThemeMode
+import app.sniff.ui.components.CoinGeckoAttribution
+import app.sniff.ui.components.Format
+import app.sniff.ui.components.Pill
+import app.sniff.ui.components.SecondaryButton
+import app.sniff.ui.components.SectionLabel
+import app.sniff.ui.components.SniffCard
+import app.sniff.ui.components.SniffIcons
+import app.sniff.ui.theme.SniffTheme
+import app.sniff.ui.theme.SniffType
+import com.solanamobile.seekerconnect.compose.SeekerConnectButton
+import kotlinx.coroutines.launch
+
+data class SettingsUiState(
+    val settings: Settings,
+    val theme: ThemeMode,
+    val wallet: WalletSession?,
+    val listenerEnabled: Boolean,
+    val canPostNotifications: Boolean,
+    val apiBaseUrl: String = "",
+    val versionName: String = "",
+)
+
+class SettingsActions(
+    val onBack: () -> Unit,
+    val onCaptureEnabled: (Boolean) -> Unit,
+    val onAppAllowed: (String, Boolean) -> Unit,
+    val onTheme: (ThemeMode) -> Unit,
+    val onConnect: () -> Unit,
+    val onDisconnect: () -> Unit,
+    val onOpenListenerSettings: () -> Unit,
+    val onRequestNotifications: () -> Unit,
+    val onClearHistory: () -> Unit,
+)
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit) {
+    val container = LocalContext.current.appContainer
+    val settings by container.settings.settings.collectAsStateWithLifecycle(Settings())
+    val theme by container.settingsStore.themeMode.collectAsStateWithLifecycle(ThemeMode.DARK)
+    val wallet by container.wallet.session.collectAsStateWithLifecycle()
+    val access = rememberAccessState()
+    val host = LocalActivity.current as? ComponentActivity
+    val scope = rememberCoroutineScope()
+
+    SettingsContent(
+        state = SettingsUiState(
+            settings = settings,
+            theme = theme,
+            wallet = wallet,
+            listenerEnabled = access.listenerEnabled,
+            canPostNotifications = access.canPostNotifications,
+            apiBaseUrl = container.apiBaseUrl,
+            versionName = BuildConfig.VERSION_NAME,
+        ),
+        actions = SettingsActions(
+            onBack = onBack,
+            onCaptureEnabled = { on -> scope.launch { container.settings.update { it.copy(notificationCaptureEnabled = on) } } },
+            onAppAllowed = { pkg, on ->
+                scope.launch {
+                    container.settings.update { it.copy(allowedPackages = if (on) it.allowedPackages + pkg else it.allowedPackages - pkg) }
+                }
+            },
+            onTheme = { mode -> scope.launch { container.settingsStore.setThemeMode(mode) } },
+            onConnect = { host?.let { h -> scope.launch { runCatching { container.wallet.connect(h) } } } },
+            onDisconnect = { scope.launch { container.wallet.disconnect() } },
+            onOpenListenerSettings = access.openListenerSettings,
+            onRequestNotifications = access.requestPostNotifications,
+            onClearHistory = { scope.launch { container.history.clear() } },
+        ),
+    )
+}
+
+@Composable
+fun SettingsContent(state: SettingsUiState, actions: SettingsActions) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = actions.onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
+            Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        }
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WalletCard(state.wallet, actions)
+            CaptureCard(state, actions)
+            AppsCard(state.settings, actions)
+            AppearanceCard(state.theme, actions.onTheme)
+            PrivacyCard(actions.onClearHistory)
+            AboutCard(state)
+        }
+    }
+}
+
+@Composable
+private fun WalletCard(wallet: WalletSession?, actions: SettingsActions) {
+    SniffCard {
+        SectionLabel("Wallet")
+        Spacer(Modifier.height(12.dp))
+        if (wallet == null) {
+            Text("Connect a wallet to flag tokens and buy. Sniff never sees your keys.", style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+            Spacer(Modifier.height(12.dp))
+            SeekerConnectButton(onClick = actions.onConnect, modifier = Modifier.fillMaxWidth())
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                    Icon(SniffIcons.Wallet, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(wallet.label ?: "Connected wallet", style = MaterialTheme.typography.titleSmall)
+                    Text(Format.shortAddress(wallet.address, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton("Disconnect", actions.onDisconnect, Modifier.fillMaxWidth().testTag("disconnect"), contentColor = SniffTheme.colors.danger)
+        }
+    }
+}
+
+@Composable
+private fun CaptureCard(state: SettingsUiState, actions: SettingsActions) {
+    SniffCard {
+        SectionLabel("Chat alerts")
+        Spacer(Modifier.height(8.dp))
+        ToggleRow(
+            title = "Check addresses in notifications",
+            subtitle = "Sniff reads new notifications from the apps below and checks any token address it finds.",
+            checked = state.settings.notificationCaptureEnabled,
+            onChange = actions.onCaptureEnabled,
+            tag = "captureSwitch",
+        )
+        HorizontalDivider(color = SniffTheme.colors.line, modifier = Modifier.padding(vertical = 8.dp))
+        AccessRow(
+            title = "Notification access",
+            granted = state.listenerEnabled,
+            action = if (state.listenerEnabled) "Manage" else "Allow",
+            onAction = actions.onOpenListenerSettings,
+        )
+        AccessRow(
+            title = "Verdict alerts",
+            granted = state.canPostNotifications,
+            action = if (state.canPostNotifications) null else "Allow",
+            onAction = actions.onRequestNotifications,
+        )
+    }
+}
+
+@Composable
+private fun AccessRow(title: String, granted: Boolean, action: String?, onAction: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Pill(if (granted) "On" else "Off", if (granted) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown)
+        if (action != null) {
+            TextButton(onClick = onAction) { Text(action) }
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, tag: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onChange(!checked) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                uncheckedTrackColor = SniffTheme.colors.high,
+                uncheckedBorderColor = SniffTheme.colors.line,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun AppsCard(settings: Settings, actions: SettingsActions) {
+    SniffCard {
+        SectionLabel("Apps to watch")
+        Spacer(Modifier.height(4.dp))
+        Text("Only notifications from these apps are read.", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+        Spacer(Modifier.height(6.dp))
+        KnownApps.listed(settings.allowedPackages).forEach { pkg ->
+            ToggleRow(
+                title = KnownApps.label(pkg),
+                subtitle = pkg,
+                checked = pkg in settings.allowedPackages,
+                onChange = { on -> actions.onAppAllowed(pkg, on) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppearanceCard(theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
+    SniffCard {
+        SectionLabel("Appearance")
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(CircleShape).background(SniffTheme.colors.high).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light", ThemeMode.SYSTEM to "System").forEach { (mode, label) ->
+                val on = mode == theme
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(if (on) SniffTheme.colors.raised else Color.Transparent)
+                        .clickable { onTheme(mode) }
+                        .padding(vertical = 10.dp)
+                        .testTag("theme:$label"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyCard(onClearHistory: () -> Unit) {
+    SniffCard {
+        SectionLabel("Privacy")
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(SniffIcons.Lock, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Only the token address leaves your phone. Message text and screenshots are read on the device and never uploaded or logged. History stays on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SniffTheme.colors.muted,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        SecondaryButton("Clear history", onClearHistory, Modifier.fillMaxWidth(), icon = SniffIcons.Delete)
+    }
+}
+
+@Composable
+private fun AboutCard(state: SettingsUiState) {
+    SniffCard(padding = PaddingValues(16.dp)) {
+        SectionLabel("About")
+        Spacer(Modifier.height(10.dp))
+        AboutRow("Version", state.versionName)
+        AboutRow("Network", "Solana mainnet")
+        if (BuildConfig.DEBUG) AboutRow("Backend", state.apiBaseUrl)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Verdicts describe observable on-chain facts. They are not financial advice.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SniffTheme.colors.muted,
+        )
+        Spacer(Modifier.height(6.dp))
+        CoinGeckoAttribution(null)
+    }
+}
+
+@Composable
+private fun AboutRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
