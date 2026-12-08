@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# --- Sniff ---
+# kotlinx.serialization ships its own consumer rules; DTOs in core.model need nothing extra.
+# Keep line numbers for crash reports from judges' devices.
+-keepattributes SourceFile,LineNumberTable

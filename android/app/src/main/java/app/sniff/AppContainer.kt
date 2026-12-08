@@ -1,0 +1,54 @@
+package app.sniff
+
+import android.content.Context
+import app.sniff.core.model.HistoryStore
+import app.sniff.core.model.SettingsStore
+import app.sniff.core.model.SniffApi
+import app.sniff.core.model.VerdictRepository
+import app.sniff.core.model.WalletGateway
+import app.sniff.data.CachingVerdictRepository
+import app.sniff.data.DataStoreHistoryStore
+import app.sniff.data.DataStoreSettingsStore
+import app.sniff.data.HttpSniffApi
+import app.sniff.notify.VerdictNotifier
+import app.sniff.trade.TradeService
+import app.sniff.wallet.SeekerConnectWalletGateway
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/**
+ * Manual DI: one instance per process, created in [SniffApp]. Everything is lazy so a
+ * component that is not used yet (or still a stub) costs nothing at startup.
+ * Get it anywhere with `(context.applicationContext as SniffApp).container`.
+ */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    /** Process-wide scope for work that must outlive a screen. */
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val apiBaseUrl: String = BuildConfig.API_BASE_URL
+
+    val okHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val api: SniffApi by lazy { HttpSniffApi(apiBaseUrl, okHttp) }
+    val verdicts: VerdictRepository by lazy { CachingVerdictRepository(api) }
+    val history: HistoryStore by lazy { DataStoreHistoryStore(appContext) }
+    val settings: SettingsStore by lazy { DataStoreSettingsStore(appContext) }
+
+    /** Concrete type exposed so the UI root can render its `dialogs`. */
+    val seekerWallet: SeekerConnectWalletGateway by lazy { SeekerConnectWalletGateway(appContext, appScope) }
+    val wallet: WalletGateway get() = seekerWallet
+
+    val trade: TradeService by lazy { TradeService(api, wallet) }
+    val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
+}
