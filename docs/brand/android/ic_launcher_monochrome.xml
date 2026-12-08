@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sniff launcher icon layer. Generated from docs/brand/icon.svg geometry. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="18.734"
+        android:translateY="18.734"
+        android:scaleX="0.13830"
+        android:scaleY="0.13830">
+        <path
+            android:pathData="M228,110 A118,118 0 1,1 227.99,110 Z"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="1"
+            android:strokeWidth="36"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M318,318 L398,398"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="1"
+            android:strokeWidth="46"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,192 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="0.6"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,228 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="1"
+            android:strokeWidth="18"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,264 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeAlpha="0.6"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+    </group>
+</vector>
