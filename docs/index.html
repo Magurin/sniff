@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sniff — check any Solana token address the moment it hits your phone</title>
+  <meta name="description" content="Sniff is an Android app for Solana Seeker. A token address from a notification, a share or a paste becomes an explainable verdict built on CoinGecko data in seconds.">
+  <meta property="og:title" content="Sniff">
+  <meta property="og:description" content="Check any Solana token address the moment it hits your phone. Data provided by CoinGecko.">
+  <meta property="og:image" content="brand/banner-1200x600.png">
+  <link rel="icon" type="image/png" href="brand/icon-512.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site">
+    <div class="wrap">
+      <a class="brand" href="index.html"><img src="brand/icon-512.png" alt="">Sniff</a>
+      <nav>
+        <a href="#how">How it works</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Check a token address the moment it hits your phone.</h1>
+      <p class="lead">Sniff is an Android app for Solana Seeker. A token address that lands on your phone from a chat notification, a share or a paste turns into an explainable verdict built on CoinGecko data in a second or two.</p>
+      <div class="cta">
+        <!-- TODO: replace with the GitHub Release APK link -->
+        <a class="button" href="TODO-release-url">Download APK</a>
+        <a class="button secondary" href="#how">How it works</a>
+      </div>
+    </section>
+
+    <h2>Who it is for</h2>
+    <p>Traders who get Solana token addresses in Telegram, X and Discord all day. Today that means copying each address into a bot or a website. Sniff does it in place, without leaving the chat.</p>
+
+    <h2 id="how">How it works</h2>
+    <ol class="steps">
+      <li><strong>An address reaches your phone.</strong> A message notification, the Android share menu, or a paste into the app.</li>
+      <li><strong>Sniff extracts the token address on the device.</strong> Only that address is sent to the Sniff server. Message text never leaves the phone.</li>
+      <li><strong>The server reads CoinGecko on-chain data</strong> and turns it into a verdict with the facts behind it.</li>
+      <li><strong>You see the verdict</strong> as a notification, a sheet on top of the app you are in, or a full token screen.</li>
+      <li><strong>Act on it</strong> with your wallet: vote, or buy with SOL through Jupiter.</li>
+    </ol>
+
+    <h2>Ways to capture an address</h2>
+    <div class="grid">
+      <div class="card"><h3>Notifications</h3><p>Optional. Sniff reads notifications from the messengers you choose and checks any token address in them.</p></div>
+      <div class="card"><h3>Share</h3><p>Share a message or a link (pump.fun, DEX screeners, explorers) to Sniff from any app.</p></div>
+      <div class="card"><h3>Paste</h3><p>Paste an address or a link into the app.</p></div>
+      <!-- TODO: verify — screenshot OCR is P1; remove this card if it does not ship -->
+      <div class="card"><h3>Screenshots</h3><p>Share a screenshot; text recognition runs on the phone.</p></div>
+    </div>
+
+    <h2>A verdict you can explain</h2>
+    <p>Every verdict is a list of observed facts, each with the CoinGecko data it came from. Sniff never calls a token "safe".</p>
+    <ul class="levels">
+      <li><span class="pill danger">DANGER</span><span>At least one serious red flag, for example an active mint authority or very thin liquidity.</span></li>
+      <li><span class="pill caution">CAUTION</span><span>Several warning signs worth a closer look.</span></li>
+      <li><span class="pill ok">NO RED FLAGS</span><span>None of the checks fired. It is not a guarantee.</span></li>
+      <li><span class="pill unknown">UNKNOWN</span><span>Not enough data, for example no pools found.</span></li>
+    </ul>
+    <p class="muted">Checks include token authorities, honeypot flag, liquidity and pool age, holder concentration, developer holdings, sell pressure, FDV to liquidity, the cost to exit a position, and more.</p>
+
+    <h2>Wallet on the phone</h2>
+    <div class="grid">
+      <div class="card"><h3>Connect</h3><p>Seeker Connect or Mobile Wallet Adapter. Your keys stay in your wallet.</p></div>
+      <div class="card"><h3>Vote</h3><p>Mark a token "scam" or "legit" by signing a message. Free, works with an empty wallet. Seeker Genesis Token holders are counted separately: one device, one vote.</p></div>
+      <div class="card"><h3>Buy</h3><p>Buy with SOL through Jupiter. You review and sign the transaction in your wallet.</p></div>
+    </div>
+
+    <h2>Privacy</h2>
+    <p>Only the extracted token address leaves your phone when you check a token. Notification text and screenshots stay on the device. Your public wallet address is sent only when you vote or buy. Read the full <a href="privacy.html">Privacy Policy</a>.</p>
+
+    <h2>Data</h2>
+    <p>Market and on-chain data provided by <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a>. Swaps by Jupiter. Sniff is an independent app, not affiliated with or endorsed by CoinGecko, Solana Mobile or Jupiter.</p>
+    <p class="note">Sniff provides information, not investment advice. Crypto-assets are highly risky. See the <a href="terms.html">Terms of Use</a>.</p>
+  </main>
+
+  <footer class="site">
+    <div class="wrap">
+      <span>Sniff. Data provided by <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a>.</span>
+      <span><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · Contact: TODO-contact</span>
+    </div>
+  </footer>
+</body>
+</html>
