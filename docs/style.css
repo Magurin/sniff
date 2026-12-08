@@ -68,7 +68,7 @@ ol.steps li { margin: 8px 0; }
 
 .levels { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; }
 .levels li { display: flex; gap: 12px; align-items: baseline; }
-.pill { display: inline-block; min-width: 132px; text-align: center; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
+.pill { display: inline-block; white-space: nowrap; min-width: 132px; text-align: center; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
 .pill.danger { background: rgba(255, 90, 95, 0.16); color: var(--danger); }
 .pill.caution { background: rgba(255, 176, 32, 0.16); color: var(--caution); }
 .pill.ok { background: rgba(53, 224, 161, 0.16); color: var(--accent); }

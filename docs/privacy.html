@@ -62,7 +62,7 @@
     <ul>
       <li><strong>Verdict cache.</strong> Verdicts and market data are cached by token address for a few minutes. The cache contains no information about you.</li>
       <li><strong>Votes.</strong> For each vote the server stores the token address, the vote, and the voting wallet address (or, for Seeker Genesis Token holders, the Genesis Token mint address) so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
-      <li><strong>Sign-in nonces.</strong> A one-time code issued before each vote expires after five minutes.</li>
+      <li><strong>Vote nonces.</strong> The one-time code issued before each vote is tied to your wallet address and expires after five minutes.</li>
     </ul>
     <!-- TODO: verify — retention period for votes and server logs after the backend is final -->
 
