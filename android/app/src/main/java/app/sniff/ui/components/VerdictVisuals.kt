@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -170,7 +173,35 @@ fun SignalRow(signal: Signal, modifier: Modifier = Modifier, expanded: Boolean =
             } else {
                 Text(signal.detail, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 2)
             }
+            signal.why?.trim()?.takeIf { it.isNotEmpty() }?.let { why ->
+                Spacer(Modifier.height(if (expanded) 4.dp else 2.dp))
+                SignalWhy(why, maxLines = if (expanded) Int.MAX_VALUE else 2)
+            }
         }
+    }
+}
+
+/** v1.1 `why`: why the fact matters to a buyer. Quieter than the detail line above it. */
+@Composable
+private fun SignalWhy(why: String, maxLines: Int) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .padding(top = 3.dp)
+                .width(2.dp)
+                .height(12.dp)
+                .clip(CircleShape)
+                .background(SniffTheme.colors.muted.copy(alpha = 0.4f)),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            why,
+            style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
+            color = SniffTheme.colors.muted.copy(alpha = 0.85f),
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.testTag("signalWhy"),
+        )
     }
 }
 
