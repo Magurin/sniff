@@ -21,6 +21,8 @@ const ORDER_OK = {
   outputMint: MINTS.bonk,
   inAmount: "10000000",
   outAmount: "98765432100",
+  otherAmountThreshold: "98271604939",
+  slippageBps: 50,
   priceImpact: -0.0123,
   feeBps: 10,
   router: "metis",
@@ -45,6 +47,12 @@ describe("GET /v1/swap/order", () => {
       priceImpactPct: "0.0123",
       feeBps: 10,
       router: "metis",
+      inputMint: "So11111111111111111111111111111111111111112",
+      outputMint: MINTS.bonk,
+      inAmount: "10000000",
+      minOutAmount: "98271604939",
+      minOutAmountUi: "982716.04939",
+      slippageBps: 50,
     });
     const call = j.calls[0]!;
     expect(call.url.origin + call.url.pathname).toBe("https://api.jup.ag/swap/v2/order");
@@ -86,6 +94,94 @@ describe("GET /v1/swap/order", () => {
   ])("bad params %s -> 400", async (qs) => {
     const r = await harness({ jupiter: jupiter(() => ({ body: ORDER_OK })).fetchFn }).get(`/v1/swap/order?${qs}`);
     expect(r.status).toBe(400);
+  });
+});
+
+describe("GET /v1/swap/order v1.1 fields", () => {
+  it("missing otherAmountThreshold/slippageBps -> null, never invented", async () => {
+    const { otherAmountThreshold: _o, slippageBps: _s, inputMint: _i, outputMint: _m, ...bare } = ORDER_OK;
+    const j = jupiter(() => ({ body: bare }));
+    const body = (await (await harness({ jupiter: j.fetchFn }).get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`)).json()) as any;
+    expect(body).toMatchObject({ inputMint: "So11111111111111111111111111111111111111112", outputMint: MINTS.bonk, inAmount: "10000000", minOutAmount: null, minOutAmountUi: null, slippageBps: null });
+  });
+});
+
+describe("GET /v1/swap/sell", () => {
+  const SELL_OK = {
+    mode: "ultra",
+    inputMint: MINTS.bonk,
+    outputMint: "So11111111111111111111111111111111111111112",
+    inAmount: "98765432100",
+    outAmount: "9876543",
+    otherAmountThreshold: "9827160",
+    slippageBps: 50,
+    priceImpact: -0.02,
+    feeBps: 10,
+    router: "metis",
+    transaction: "AQAAAA==",
+    lastValidBlockHeight: 312345679,
+    requestId: "req-sell",
+  };
+
+  it("proxies Jupiter /order with wSOL output and reports SOL amounts", async () => {
+    const j = jupiter(() => ({ body: SELL_OK }));
+    const h = harness({ jupiter: j.fetchFn });
+    const r = await h.get(`/v1/swap/sell?mint=${MINTS.bonk}&amount=98765432100&taker=${TAKER}`);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      requestId: "req-sell",
+      transaction: "AQAAAA==",
+      lastValidBlockHeight: "312345679",
+      inLamports: "0",
+      outAmount: "9876543",
+      outAmountUi: "0.009876543",
+      priceImpactPct: "0.02",
+      feeBps: 10,
+      router: "metis",
+      inputMint: MINTS.bonk,
+      outputMint: "So11111111111111111111111111111111111111112",
+      inAmount: "98765432100",
+      minOutAmount: "9827160",
+      minOutAmountUi: "0.00982716",
+      slippageBps: 50,
+    });
+    expect(Object.fromEntries(j.calls[0]!.url.searchParams)).toEqual({ inputMint: MINTS.bonk, outputMint: "So11111111111111111111111111111111111111112", amount: "98765432100", taker: TAKER });
+    // Output is SOL: no CoinGecko decimals lookup needed.
+    expect(h.cg.calls).toEqual([]);
+  });
+
+  it.each([
+    [1, "metis", 409, "INSUFFICIENT_SOL", /token/],
+    [2, "metis", 409, "INSUFFICIENT_SOL", /SOL to pay network fees/],
+    [1, "jupiterz", 409, "INSUFFICIENT_SOL", /token/],
+    [2, "jupiterz", 502, "UPSTREAM", /code 2/],
+    [3, "metis", 502, "UPSTREAM", /code 3/],
+  ])("errorCode %s from %s -> %s %s", async (code, router, status, err, msg) => {
+    const j = jupiter(() => ({ body: { ...SELL_OK, transaction: "", router, errorCode: code, errorMessage: "Insufficient funds" } }));
+    const r = await harness({ jupiter: j.fetchFn }).get(`/v1/swap/sell?mint=${MINTS.bonk}&amount=1000&taker=${TAKER}`);
+    expect(r.status).toBe(status);
+    const e = ((await r.json()) as any).error;
+    expect(e.code).toBe(err);
+    expect(e.message).toMatch(msg);
+  });
+
+  it.each([
+    [`mint=x&amount=1000&taker=${TAKER}`],
+    [`mint=${MINTS.bonk}&amount=0&taker=${TAKER}`],
+    [`mint=${MINTS.bonk}&amount=1.5&taker=${TAKER}`],
+    [`mint=${MINTS.bonk}&amount=18446744073709551616&taker=${TAKER}`],
+    [`mint=So11111111111111111111111111111111111111112&amount=1000&taker=${TAKER}`],
+    [`mint=${MINTS.bonk}&amount=1000`],
+  ])("bad params %s -> 400", async (qs) => {
+    const r = await harness({ jupiter: jupiter(() => ({ body: SELL_OK })).fetchFn }).get(`/v1/swap/sell?${qs}`);
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as any).error.code).toBe("BAD_REQUEST");
+  });
+
+  it("accepts the u64 maximum", async () => {
+    const j = jupiter(() => ({ body: SELL_OK }));
+    const r = await harness({ jupiter: j.fetchFn }).get(`/v1/swap/sell?mint=${MINTS.bonk}&amount=18446744073709551615&taker=${TAKER}`);
+    expect(r.status).toBe(200);
   });
 });
 
