@@ -13,6 +13,7 @@
     "db:migrate:remote": "wrangler d1 migrations apply sniff-votes --remote"
   },
   "dependencies": {
+    "@solana-mobile/skr-domain": "^1.1.1",
     "@solana-mobile/skr-genesis-token": "^1.0.1",
     "@solana/kit": "^8.6.0",
     "hono": "4.13.23"
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261205.1",
     "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.171.1"

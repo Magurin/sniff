@@ -1,0 +1,54 @@
+{
+ "data": {
+  "id": "solana_CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo",
+  "type": "token",
+  "attributes": {
+   "address": "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo",
+   "name": "BonkEarn",
+   "symbol": "BERN",
+   "decimals": 5,
+   "image_url": "https://coin-images.coingecko.com/coins/images/32946/large/bonkearn.jpeg?1699927347",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/32946/thumb/bonkearn.jpeg?1699927347",
+    "small": "https://coin-images.coingecko.com/coins/images/32946/small/bonkearn.jpeg?1699927347",
+    "large": "https://coin-images.coingecko.com/coins/images/32946/large/bonkearn.jpeg?1699927347"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "bonkearn",
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "BonkEarn",
+   "description": "",
+   "gt_score": 70.9090909090909,
+   "gt_score_details": {
+    "pool": 77.143,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 87.5
+   },
+   "gt_verified": true,
+   "categories": [],
+   "gt_category_ids": [],
+   "holders": {
+    "count": 57985,
+    "distribution_percentage": {
+     "top_10": "46.057",
+     "11_20": "8.2108",
+     "21_40": "6.4147",
+     "rest": "39.3175"
+    },
+    "last_updated": "2026-12-09T23:32:19Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "FZVdsFTRTWwZEy6XC5GCtHNWdcAwiQtAeJ2NSpH6cQNz",
+   "developer_holding_percentage": "0.0"
+  }
+ }
+}

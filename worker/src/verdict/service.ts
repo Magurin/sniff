@@ -60,6 +60,13 @@ function notFound(): ApiError {
 }
 
 export async function getVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
+  const v = await getCachedVerdict(s, address, depth);
+  // Votes change faster than market data, so community counts are always read fresh.
+  return { ...v, community: await s.votes.community(v.mint) };
+}
+
+/** Verdict from the shared cache (or computed and cached), without community counts. */
+export async function getCachedVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
   const key = `verdict:${depth}:${address}`;
   let v = await s.cache.get<VerdictResponse>(key);
   if (!v) {
@@ -72,8 +79,7 @@ export async function getVerdict(s: Services, address: string, depth: Depth): Pr
         : Promise.resolve(),
     ]);
   }
-  // Votes change faster than market data, so community counts are always read fresh.
-  return { ...v, community: await s.votes.community(v.mint) };
+  return v;
 }
 
 export async function computeVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {

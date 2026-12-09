@@ -3,9 +3,11 @@ import type {
   HoldersChartResponse,
   LiquidityEventsResponse,
   OhlcvResponse,
+  PoolListResponse,
   PoolResponse,
   TokenInfoResponse,
   TokenResponse,
+  TokensMultiResponse,
   TopHoldersResponse,
   TopTradersResponse,
   TradesResponse,
@@ -137,6 +139,25 @@ export class CoinGeckoClient {
     });
   }
 
+  trendingPools() {
+    return this.get<PoolListResponse>(`${NET}/trending_pools`, { include: "base_token", page: 1 });
+  }
+
+  newPools() {
+    return this.get<PoolListResponse>(`${NET}/new_pools`, { include: "base_token", page: 1 });
+  }
+
+  /** `/onchain/search/pools` is not under /networks; the network goes in the query. */
+  searchPools(query: string) {
+    return this.get<PoolListResponse>(`/search/pools`, { query, network: "solana", include: "base_token", page: 1 });
+  }
+
+  /** Up to 30 addresses per call. Unknown addresses are simply absent from `data`. */
+  tokensMulti(addresses: string[]) {
+    if (addresses.length > MULTI_MAX) throw new Error(`tokensMulti takes at most ${MULTI_MAX} addresses`);
+    return this.get<TokensMultiResponse>(`${NET}/tokens/multi/${addresses.join(",")}`, { include: "top_pools", include_composition: true });
+  }
+
   // ---- Analyst plan ----
 
   topHolders(mint: string) {
@@ -162,6 +183,9 @@ export class CoinGeckoClient {
     return this.get<LiquidityEventsResponse>(`${NET}/pools/${pool}/liquidity_events`, { per_page: 50 });
   }
 }
+
+/** CoinGecko's limit for /tokens/multi. */
+export const MULTI_MAX = 30;
 
 /** DEXes for which CoinGecko serves /liquidity_events (others return 400). */
 export const LIQUIDITY_EVENT_DEXES = new Set(["pumpswap", "meteora-damm-v2"]);

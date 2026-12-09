@@ -3,6 +3,7 @@ import { analystEnabled, VERSION, type Env } from "./env";
 import { ApiError, errorBody, errorResponse } from "./lib/errors";
 import { rateLimit } from "./lib/ratelimit";
 import { flagRoutes } from "./routes/flags";
+import { listRoutes } from "./routes/lists";
 import { swapRoutes } from "./routes/swap";
 import { tokenRoutes } from "./routes/token";
 import { makeServices, type ServiceOverrides, type Services } from "./services";
@@ -34,6 +35,7 @@ export function createApp(overrides: ServiceOverrides = {}) {
   app.route("/v1/token", tokenRoutes);
   app.route("/v1", flagRoutes);
   app.route("/v1/swap", swapRoutes);
+  app.route("/v1", listRoutes);
 
   app.notFound((c) => c.json(errorBody("NOT_FOUND", "No such endpoint."), 404));
   app.onError((err, c) => {

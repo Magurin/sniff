@@ -1,0 +1,60 @@
+{
+ "data": {
+  "id": "solana_CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk",
+  "type": "token",
+  "attributes": {
+   "address": "CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk",
+   "name": "Let's BONK",
+   "symbol": "LetsBONK",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/55364/large/bonk.jpg?1745661673",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/55364/thumb/bonk.jpg?1745661673",
+    "small": "https://coin-images.coingecko.com/coins/images/55364/small/bonk.jpg?1745661673",
+    "large": "https://coin-images.coingecko.com/coins/images/55364/large/bonk.jpg?1745661673"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "lets-bonk",
+   "websites": [
+    "https://letsbonk.fun"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "bonk_fun",
+   "description": "",
+   "gt_score": 66.23376623376623,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 86.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Bonk Flippers"
+   ],
+   "gt_category_ids": [
+    "bonk-flippers"
+   ],
+   "holders": {
+    "count": 8454,
+    "distribution_percentage": {
+     "top_10": "54.8675",
+     "11_20": "9.2042",
+     "21_40": "9.2517",
+     "rest": "26.6766"
+    },
+    "last_updated": "2026-12-09T23:32:19Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "BmzDgHABrmhzRpx9BSh6qiG6AY99nBsxePzZB3XRdGJW",
+   "developer_holding_percentage": "0.0"
+  }
+ }
+}

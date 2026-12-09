@@ -7,6 +7,10 @@ export const TTL = {
   notFound: 30,
   mainPool: 300,
   decimals: 7 * 24 * 3600,
+  discover: 120,
+  search: 300,
+  walletTokens: 60,
+  name: 24 * 3600,
 } as const;
 
 interface Envelope<T> {

@@ -1,0 +1,57 @@
+{
+ "data": {
+  "id": "solana_7JA5eZdCzztSfQbJvS8aVVxMFfd81Rs9VvwnocV1mKHu",
+  "type": "token",
+  "attributes": {
+   "address": "7JA5eZdCzztSfQbJvS8aVVxMFfd81Rs9VvwnocV1mKHu",
+   "name": "Geodnet Token",
+   "symbol": "GEOD(SOL)",
+   "decimals": 9,
+   "image_url": "https://coin-images.coingecko.com/coins/images/31608/large/Circular_White.png?1696530424",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/31608/thumb/Circular_White.png?1696530424",
+    "small": "https://coin-images.coingecko.com/coins/images/31608/small/Circular_White.png?1696530424",
+    "large": "https://coin-images.coingecko.com/coins/images/31608/large/Circular_White.png?1696530424"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "geodnet",
+   "websites": [
+    "https://geodnet.com",
+    "https://console.geodnet.com"
+   ],
+   "discord_url": "https://discord.gg/geodnet",
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "geodnet",
+   "twitter_handle": "GEODNET",
+   "description": "The Global Earth Observation Decentralized Network (GEODNET) is a decentralized network of Space Weather mining stations that report the real-time influence of the Sun’s solar winds on the Global Navigation Satellite System (GNSS) signals.  This data is commonly used to accurately correct GNSS (GPS and other navigation satellite) signals to provide centimeter level positioning accuracy and improve absolute time accuracy to nano-second level. ",
+   "gt_score": 32.9655974025974,
+   "gt_score_details": {
+    "pool": 34.286,
+    "transaction": 64,
+    "creation": 100,
+    "info": 100,
+    "holders": 68.75
+   },
+   "gt_verified": true,
+   "categories": [],
+   "gt_category_ids": [],
+   "holders": {
+    "count": 47367,
+    "distribution_percentage": {
+     "top_10": "48.8074",
+     "11_20": "13.0721",
+     "21_40": "9.4941",
+     "rest": "28.6264"
+    },
+    "last_updated": "2026-12-09T23:34:57Z"
+   },
+   "mint_authority": "yes",
+   "freeze_authority": "yes",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

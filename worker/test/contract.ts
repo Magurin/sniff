@@ -80,3 +80,43 @@ export function verdictErrors(v: unknown, opts: { checkOrder?: boolean; requireW
   if (/\b(safe|guarantee)/i.test(JSON.stringify(v))) errs.push("$: contains a forbidden word (safe/guaranteed)");
   return errs;
 }
+
+// ---------------------------------------------------------------- v1.1 list shapes
+
+const LEVELS = ["DANGER", "CAUTION", "NO_RED_FLAGS", "UNKNOWN"];
+const ATTR = obj({ text: oneOf("Data provided by CoinGecko"), url: oneOf("https://www.coingecko.com") });
+const rawInt: Check = (v, p, e) => void (typeof v !== "string" || !/^\d+$/.test(v) ? e.push(`${p}: expected raw integer string`) : 0);
+
+const itemShape = {
+  mint: str,
+  name: str,
+  symbol: str,
+  imageUrl: nullable(str),
+  poolAddress: nullable(str),
+  dex: nullable(str),
+  poolCreatedAt: nullable(iso),
+  priceUsd: nullable(decStr),
+  priceChangeH24: nullable(decStr),
+  liquidityUsd: nullable(decStr),
+  volume24hUsd: nullable(decStr),
+  level: nullable(oneOf(...LEVELS)),
+  headline: nullable(str),
+};
+
+const tokenListItem = obj(itemShape);
+const walletItem = obj({ ...itemShape, amountUi: decStr, amountRaw: rawInt, decimals: int, valueUsd: nullable(decStr) });
+
+const SHAPES = {
+  discover: obj({ list: oneOf("trending", "new"), items: arr(tokenListItem), attribution: ATTR, asOf: iso }),
+  search: obj({ q: str, items: arr(tokenListItem), attribution: ATTR }),
+  wallet: obj({ wallet: str, items: arr(walletItem), truncated: bool, attribution: ATTR }),
+  name: obj({ address: str, skr: nullable(str) }),
+};
+
+/** Contract violations of a v1.1 list/name response (empty = valid). */
+export function shapeErrors(kind: keyof typeof SHAPES, v: unknown): string[] {
+  const errs: string[] = [];
+  SHAPES[kind](v, "$", errs);
+  if (/\b(safe|guarantee)/i.test(JSON.stringify(v))) errs.push("$: contains a forbidden word (safe/guaranteed)");
+  return errs;
+}
