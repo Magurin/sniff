@@ -170,7 +170,7 @@ private fun VerdictSheetFlow(
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             when {
                 m == SheetMode.BUY && verdict != null -> {
-                    val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions) }
+                    val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { container.watchlist.watch(verdict) }) }
                     BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
                 }
                 m == SheetMode.SELL && verdict != null -> {

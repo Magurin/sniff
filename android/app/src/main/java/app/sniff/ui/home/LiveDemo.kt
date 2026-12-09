@@ -41,7 +41,8 @@ class LiveDemo(
             ownWallet = { null },
             check = check,
             gate = RepeatGate(),
-            alert = { verdict ->
+            // The demo "app" is not a real package, so the alert gets no Mute action.
+            alert = { verdict, _ ->
                 alerted = verdict
                 alert(verdict)
             },

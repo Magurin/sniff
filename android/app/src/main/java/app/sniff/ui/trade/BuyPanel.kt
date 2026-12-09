@@ -304,7 +304,15 @@ internal fun QuoteRow(label: String, value: String, color: Color = MaterialTheme
 
 @Composable
 private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit) =
-    DoneView(stage.signature, stage.outAmountUi?.let { "About ${Format.amountCompact(it)} $symbol" }, onDone)
+    DoneView(
+        stage.signature,
+        listOfNotNull(
+            stage.outAmountUi?.let { "About ${Format.amountCompact(it)} $symbol" },
+            "Added to your watchlist: Sniff re-checks it in the background",
+        ).joinToString("
+"),
+        onDone,
+    )
 
 /** Success: check mark, what was received, signature and a Solscan link. */
 @Composable

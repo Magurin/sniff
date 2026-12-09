@@ -147,7 +147,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
                 Column(Modifier.navigationBarsPadding()) {
                     when (open) {
                         TokenSheet.BUY -> {
-                            val buy: BuyViewModel = viewModel { BuyViewModel(BuyTarget.of(verdict), actions) }
+                            val buy: BuyViewModel = viewModel { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { container.watchlist.watch(verdict) }) }
                             BuyPanel(buy, onBack = close, onDone = close)
                         }
                         TokenSheet.SELL -> {

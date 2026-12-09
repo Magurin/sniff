@@ -73,6 +73,8 @@ class BuyViewModel(
     target: BuyTarget,
     private val actions: TradeActions,
     defaultLamports: Long = BuyUiState.PRESETS.first(),
+    /** Called once after a successful buy, e.g. to add the token to the watchlist. Failures are ignored. */
+    private val onBought: suspend (BuyTarget) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         BuyUiState(target = target, preset = defaultLamports.takeIf { it in BuyUiState.PRESETS } ?: BuyUiState.PRESETS.first()),
@@ -135,6 +137,7 @@ class BuyViewModel(
         viewModelScope.launch {
             val stage = try {
                 val r = actions.buy(host, s.target.mint, lamports)
+                runCatching { onBought(s.target) }
                 TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi)
             } catch (e: Throwable) {
                 TxStage.Failed(e.toTradeUiError())
