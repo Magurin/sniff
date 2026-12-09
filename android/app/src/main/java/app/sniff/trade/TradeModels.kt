@@ -2,6 +2,7 @@ package app.sniff.trade
 
 import app.sniff.core.model.SwapOrderResponse
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 
 /** Why a vote or buy did not complete. [TradeException.message] is always user-facing English. */
@@ -27,12 +28,20 @@ enum class TradeErrorKind {
     /** Backend asked us to slow down. */
     RATE_LIMITED,
 
-    /** Anything else; safe to retry. */
+    /** Anything else; nothing was sent, so trying again is fine. */
     FAILED,
 }
 
-class TradeException(val kind: TradeErrorKind, message: String, cause: Throwable? = null) :
-    Exception(message, cause)
+/**
+ * @property title Optional short heading for the UI (e.g. "Stopped before signing"); when null the
+ *   screen picks one from [kind].
+ */
+class TradeException(
+    val kind: TradeErrorKind,
+    message: String,
+    cause: Throwable? = null,
+    val title: String? = null,
+) : Exception(message, cause)
 
 /** A buy quote, ready to show before the wallet opens. */
 data class BuyQuote(
@@ -42,9 +51,14 @@ data class BuyQuote(
     /** SOL balance read before the order, or null if the RPC was unreachable. */
     val balanceLamports: Long?,
     val quotedAtMs: Long,
+    /** What the pre-sign check confirmed; null only in tests that build a quote by hand. */
+    val check: TxCheck? = null,
 ) {
     /** Whole tokens received, as a decimal string from the backend. */
     val outAmountUi: String get() = order.outAmountUi
+
+    /** Whole tokens received at the slippage limit, or null when the order doesn't say. */
+    val minOutAmountUi: String? get() = worstCaseOutUi(order)
     val amountSolText: String get() = formatSol(lamports)
     val priceImpactText: String? get() = order.priceImpactPct?.let(::formatPercent)
     val feeText: String get() = formatPercent(BigDecimal(order.feeBps).movePointLeft(2).toPlainString())
@@ -56,6 +70,77 @@ data class BuyQuote(
         const val QUOTE_TTL_MS = 30_000L
     }
 }
+
+/** A sell quote: [amountRaw] units of [mint] for SOL. */
+data class SellQuote(
+    val mint: String,
+    val amountRaw: BigInteger,
+    val order: SwapOrderResponse,
+    val quotedAtMs: Long,
+    val check: TxCheck,
+) {
+    /** SOL received, as a decimal string. */
+    val outSolUi: String get() = order.outAmountUi
+
+    /** SOL received at the slippage limit, or null when the order doesn't say. */
+    val minOutSolUi: String? get() = worstCaseOutUi(order)
+
+    val priceImpactText: String? get() = order.priceImpactPct?.let(::formatPercent)
+
+    fun isStale(nowMs: Long): Boolean = nowMs - quotedAtMs > BuyQuote.QUOTE_TTL_MS
+}
+
+/** A completed sell. */
+data class SellResult(
+    val mint: String,
+    val signature: String,
+    /** What the quote promised, in SOL. */
+    val quotedOutSolUi: String,
+    /** Lamports actually received, when Jupiter reports it. */
+    val outLamportsRaw: String?,
+) {
+    val explorerUrl: String get() = solscanTxUrl(signature)
+}
+
+/** What the connected wallet holds of one mint. [decimals] is null when it has no account for it. */
+data class TokenBalance(val mint: String, val amountRaw: BigInteger, val decimals: Int?) {
+    val isEmpty: Boolean get() = amountRaw.signum() <= 0
+
+    /** Whole tokens as a plain decimal string. */
+    val amountUi: String get() = rawToUi(amountRaw, decimals ?: 0)
+}
+
+/**
+ * The least the swap may return, in whole units: the order's `minOutAmountUi`, else `outAmountUi`
+ * reduced by `slippageBps` (exact decimal), else null (the UI hides the line).
+ */
+fun worstCaseOutUi(order: SwapOrderResponse): String? {
+    order.minOutAmountUi?.takeIf { it.toBigDecimalOrNull() != null }?.let { return it }
+    val bps = order.slippageBps ?: return null
+    if (bps !in 0..10_000) return null
+    val out = order.outAmountUi.toBigDecimalOrNull() ?: return null
+    return plain(out.multiply(BigDecimal(10_000 - bps)).movePointLeft(4))
+}
+
+/** 1_500_000 raw with 6 decimals → "1.5". */
+fun rawToUi(raw: BigInteger, decimals: Int): String = plain(BigDecimal(raw, decimals))
+
+/** "1.5" with 6 decimals → 1_500_000; null unless a positive amount with at most [decimals] decimals. */
+fun uiToRaw(text: String, decimals: Int): BigInteger? {
+    val value = text.trim().replace(',', '.').toBigDecimalOrNull() ?: return null
+    if (value.signum() <= 0) return null
+    return try {
+        value.movePointRight(decimals).toBigIntegerExact()
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
+
+/** [percent] of [raw], rounded down; 100 returns [raw] exactly. */
+fun percentOf(raw: BigInteger, percent: Int): BigInteger =
+    if (percent >= 100) raw else raw.multiply(BigInteger.valueOf(percent.toLong())).divide(BigInteger.valueOf(100))
+
+private fun plain(v: BigDecimal): String = v.stripTrailingZeros().let { if (it.signum() == 0) "0" else it.toPlainString() }
 
 /** A completed buy. */
 data class BuyResult(
