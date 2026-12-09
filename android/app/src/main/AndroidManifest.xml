@@ -60,6 +60,29 @@
             </intent-filter>
         </activity>
 
+        <!-- Internal entry into the share sheet ("Flag" on a verdict alert). Not exported: internal
+             actions are honored only through this alias, never through the exported share target. -->
+        <activity-alias
+            android:name=".capture.InternalCaptureActivity"
+            android:exported="false"
+            android:targetActivity=".capture.ShareReceiverActivity" />
+
+        <!-- "Mute <app>" on a verdict alert. Explicit intents from Sniff's own PendingIntents only. -->
+        <receiver
+            android:name=".notify.AlertActionReceiver"
+            android:exported="false" />
+
+        <!-- Rendered verdict cards (cache/share/) for the system share sheet. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
+
         <!-- Reads the clipboard for the Quick Settings tile (needs window focus). Owner: stream C. -->
         <activity
             android:name=".capture.ClipboardCheckActivity"

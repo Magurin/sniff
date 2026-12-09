@@ -14,15 +14,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.sniff.MainActivity
 import app.sniff.R
+import app.sniff.capture.CaptureIntents
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
+import app.sniff.ui.settings.KnownApps
 
 /**
  * Notification channels per verdict level and the verdict notification itself, with the
  * CoinGecko attribution line. Owner: stream C.
  *
- * "Open" starts [MainActivity] with action [ACTION_OPEN_TOKEN] and the mint in [EXTRA_MINT]
- * (also as the data URI `sniff://token/<mint>`). The UI routes it to the token screen.
+ * Tapping the alert or "Details" starts [MainActivity] with action [ACTION_OPEN_TOKEN] and the mint
+ * in [EXTRA_MINT] (also as the data URI `sniff://token/<mint>`). The UI routes it to the token screen.
+ * "Flag" opens the verdict sheet over the current app, straight on the vote panel
+ * ([CaptureIntents.flagFromAlert]). "Mute <app>" stops reading that app ([AlertActionReceiver]).
  */
 class VerdictNotifier(private val context: Context) {
 
@@ -57,14 +61,23 @@ class VerdictNotifier(private val context: Context) {
         return manager.areNotificationsEnabled()
     }
 
-    /** Posts (or replaces) the alert for this token. Silently does nothing without permission. */
-    fun show(verdict: VerdictResponse) {
+    /**
+     * Posts (or replaces) the alert for this token. Silently does nothing without permission.
+     * [sourcePackage] is the app whose notification carried the address: the alert offers to mute it.
+     */
+    fun show(verdict: VerdictResponse, sourcePackage: String? = null) {
         ensureChannels()
         if (!canNotify()) return
         val content = VerdictNotificationContent.of(verdict)
         val spec = specOf(verdict.verdict.level)
         val id = notificationId(verdict.mint)
         val open = openTokenIntent(context, verdict.mint, id)
+        val flag = PendingIntent.getActivity(
+            context,
+            id,
+            CaptureIntents.flagFromAlert(context, verdict.mint, id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
 
         val notification = NotificationCompat.Builder(context, spec.channelId)
             .setSmallIcon(R.drawable.ic_tile_sniff)
@@ -76,7 +89,20 @@ class VerdictNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setPriority(spec.priority)
             .setContentIntent(open)
-            .addAction(0, "Open", open)
+            .addAction(0, "Details", open)
+            .addAction(0, "Flag", flag)
+            .apply {
+                if (sourcePackage != null) {
+                    val label = KnownApps.label(context, sourcePackage)
+                    val mute = PendingIntent.getBroadcast(
+                        context,
+                        id,
+                        AlertActionReceiver.muteIntent(context, sourcePackage, label, id),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                    addAction(0, VerdictNotificationContent.muteLabel(label), mute)
+                }
+            }
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
@@ -120,6 +146,11 @@ class VerdictNotifier(private val context: Context) {
         const val EXTRA_MINT = "mint"
 
         fun notificationId(mint: String): Int = mint.hashCode()
+
+        /** Removes the alert with this [id] (after Flag or Mute). */
+        fun cancel(context: Context, id: Int) {
+            NotificationManagerCompat.from(context).cancel(id)
+        }
 
         /** The "Open" target: [MainActivity] with [EXTRA_MINT]. Also used by the capture sheet's "Details". */
         fun openTokenIntent(context: Context, mint: String): Intent =

@@ -37,9 +37,23 @@ class SniffNotificationListener : NotificationListenerService() {
             ownWallet = { container.wallet.session.value?.address },
             check = TokenCheck(container.verdicts, container.history),
             gate = gate,
-            alert = { verdict -> container.notifier.show(verdict) },
-            // `adb shell cmd notification post` posts as the shell: lets debug builds be tested by hand.
-            extraAllowedPackages = if (BuildConfig.DEBUG) setOf(SHELL_PACKAGE) else emptySet(),
+            alert = { verdict, sourcePackage -> container.notifier.show(verdict, sourcePackage) },
+            // `adb shell cmd notification post` posts as the shell: lets debug builds be tested by hand
+            // (until the shell is muted from an alert).
+            extraAllowedPackages = {
+                if (!BuildConfig.DEBUG) {
+                    emptySet()
+                } else {
+                    val muted = try {
+                        container.settingsStore.mutedPackages.first()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        emptySet()
+                    }
+                    setOf(SHELL_PACKAGE) - muted
+                }
+            },
         )
     }
 
