@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -261,7 +262,7 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
     }
 }
 
-/** Token logo from CoinGecko, or a monogram on a level-tinted disc. */
+/** Token logo from CoinGecko, with a monogram on a level-tinted disc while loading or without one. */
 @Composable
 fun TokenAvatar(imageUrl: String?, symbol: String, tint: Color, size: Dp = 44.dp, modifier: Modifier = Modifier) {
     val monogram: @Composable () -> Unit = {
@@ -282,6 +283,7 @@ fun TokenAvatar(imageUrl: String?, symbol: String, tint: Color, size: Dp = 44.dp
     } else {
         SubcomposeAsyncImage(
             model = imageUrl,
+            imageLoader = TokenImages.loader(LocalContext.current),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier.size(size).clip(CircleShape),
