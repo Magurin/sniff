@@ -94,6 +94,7 @@ import app.sniff.ui.trade.BuyViewModel
 import app.sniff.ui.trade.DefaultTradeActions
 import app.sniff.ui.trade.VotePanel
 import app.sniff.ui.trade.VoteViewModel
+import app.sniff.ui.watch.WatchToggleButton
 import java.time.Instant
 
 private enum class TokenSheet { BUY, VOTE }
@@ -217,6 +218,7 @@ private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Uni
             Spinner(Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
+        WatchToggleButton(v)
         IconButton(onClick = onRefresh) { Icon(SniffIcons.Refresh, contentDescription = "Refresh") }
         val pool = v?.market?.mainPool?.address
         if (pool != null) {

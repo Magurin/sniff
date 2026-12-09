@@ -1,20 +1,416 @@
 package app.sniff.ui.wallet
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.sniff.appContainer
+import app.sniff.core.model.Attribution
+import app.sniff.core.model.VerdictResponse
+import app.sniff.core.model.WalletToken
+import app.sniff.core.model.WalletTokensResponse
+import app.sniff.data.Fixtures
+import app.sniff.ui.components.CoinGeckoAttribution
+import app.sniff.ui.components.ErrorPanel
+import app.sniff.ui.components.Format
+import app.sniff.ui.components.LevelBadge
+import app.sniff.ui.components.Load
+import app.sniff.ui.components.PrimaryButton
+import app.sniff.ui.components.SecondaryButton
+import app.sniff.ui.components.SkeletonBlock
+import app.sniff.ui.components.SniffCard
+import app.sniff.ui.components.SniffIcons
+import app.sniff.ui.components.Spinner
+import app.sniff.ui.components.TokenAvatar
+import app.sniff.ui.components.UiError
+import app.sniff.ui.theme.SniffTheme
+import app.sniff.ui.theme.SniffType
+import app.sniff.ui.watch.WatchIcons
+import app.sniff.wallet.WalletUiState
+import app.sniff.wallet.WalletViewModel
+import com.solanamobile.seekerconnect.compose.SeekerConnectButton
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
-/** My wallet screen. Placeholder from the lead; owner: stream WATCH. */
+/** Callbacks of [WalletContent]. */
+class WalletActions(
+    val onBack: () -> Unit = {},
+    val onConnect: () -> Unit = {},
+    val onRefresh: () -> Unit = {},
+    val onOpenToken: (String) -> Unit = {},
+    val onWatchRisky: () -> Unit = {},
+)
+
+/** Route entry: the connected wallet's tokens, risky ones first, each with a Sniff verdict level. */
 @Composable
 fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(24.dp)) {
-        TextButton(onClick = onBack) { Text("Back") }
-        Text("My wallet", style = MaterialTheme.typography.headlineMedium)
+    val container = LocalContext.current.appContainer
+    val walletVm: WalletViewModel = viewModel(factory = WalletViewModel.factory(container))
+    val holdingsVm: WalletHoldingsViewModel = viewModel { WalletHoldingsViewModel(container.api, container.wallet.session, container.watchlist) }
+    val wallet by walletVm.state.collectAsStateWithLifecycle()
+    val holdings by holdingsVm.state.collectAsStateWithLifecycle()
+    val watchedFlow = remember(container) { container.watchlist.items.map { list -> list.mapTo(HashSet()) { it.mint } } }
+    val watched by watchedFlow.collectAsStateWithLifecycle(initialValue = emptySet())
+    val host = LocalActivity.current as? ComponentActivity
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    WalletContent(
+        wallet = wallet,
+        holdings = holdings,
+        watched = watched,
+        snackbar = snackbar,
+        actions = WalletActions(
+            onBack = onBack,
+            onConnect = { host?.let(walletVm::connect) },
+            onRefresh = holdingsVm::refresh,
+            onOpenToken = onOpenToken,
+            onWatchRisky = {
+                scope.launch {
+                    val added = holdingsVm.watchRisky()
+                    snackbar.showSnackbar(
+                        when (added) {
+                            0 -> "Already watching every risky token"
+                            1 -> "Watching 1 token. Sniff alerts you if it gets worse."
+                            else -> "Watching $added tokens. Sniff alerts you if one gets worse."
+                        },
+                    )
+                }
+            },
+        ),
+    )
+}
+
+@Composable
+fun WalletContent(
+    wallet: WalletUiState,
+    holdings: HoldingsState,
+    watched: Set<String>,
+    actions: WalletActions,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbar, Modifier.navigationBarsPadding()) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = actions.onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
+                Text("My wallet", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (wallet.connected) {
+                    if (holdings.refreshing) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Spinner(Modifier.size(20.dp)) }
+                    } else {
+                        IconButton(onClick = actions.onRefresh) { Icon(SniffIcons.Refresh, contentDescription = "Refresh") }
+                    }
+                }
+            }
+            when {
+                wallet.restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(Modifier.size(28.dp)) }
+                !wallet.connected -> ConnectPrompt(wallet, actions.onConnect)
+                else -> Holdings(wallet, holdings, watched, actions)
+            }
+        }
     }
+}
+
+@Composable
+private fun ConnectPrompt(wallet: WalletUiState, onConnect: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        SniffCard {
+            Box(
+                Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(SniffIcons.Wallet, null, Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary) }
+            Spacer(Modifier.height(14.dp))
+            Text("Check what you hold", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Connect your wallet to see every token in it with a Sniff verdict from CoinGecko onchain data, " +
+                    "risky ones first. Sniff reads only your public address and never sees your keys.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SniffTheme.colors.muted,
+            )
+            Spacer(Modifier.height(16.dp))
+            if (wallet.busy) {
+                Box(Modifier.fillMaxWidth().height(52.dp), contentAlignment = Alignment.Center) { Spinner(Modifier.size(24.dp)) }
+            } else {
+                SeekerConnectButton(onClick = onConnect, modifier = Modifier.fillMaxWidth().testTag("walletConnect"))
+            }
+            wallet.error?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Holdings(wallet: WalletUiState, holdings: HoldingsState, watched: Set<String>, actions: WalletActions) {
+    val items = holdings.items
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("walletList"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item("header") { Header(wallet, holdings, watched, actions.onWatchRisky) }
+        when (val tokens = holdings.tokens) {
+            Load.Loading -> items(4, key = { "skeleton$it" }) { SkeletonBlock(Modifier.fillMaxWidth().height(72.dp), MaterialTheme.shapes.large) }
+            is Load.Failed -> item("error") { ErrorPanel(tokens.error, actions.onRefresh) }
+            is Load.Ready -> {
+                if (items.isEmpty()) {
+                    item("empty") {
+                        ErrorPanel(
+                            UiError(UiError.Kind.NOT_FOUND, "No tokens to show", "This wallet holds no priced tokens. Dust under $0.01 is hidden.", retryable = false),
+                            onRetry = null,
+                        )
+                    }
+                } else {
+                    items(items, key = { it.mint }) { token ->
+                        TokenRow(token, token.mint in watched) { actions.onOpenToken(token.mint) }
+                    }
+                    if (tokens.value.truncated) {
+                        item("truncated") {
+                            Text(
+                                "Showing the ${items.size} largest holdings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SniffTheme.colors.muted,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                item("attribution") {
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                        CoinGeckoAttribution(tokens.value.attribution)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(wallet: WalletUiState, holdings: HoldingsState, watched: Set<String>, onWatchRisky: () -> Unit) {
+    val address = wallet.address.orEmpty()
+    val items = holdings.items
+    val risky = WalletHoldings.risky(items)
+    SniffCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(SniffIcons.Wallet, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    holdings.skrName ?: Format.shortAddress(address),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("walletName"),
+                )
+                Text(Format.shortAddress(address, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
+            }
+        }
+        val response = holdings.tokens.valueOrNull
+        if (response != null) {
+            Spacer(Modifier.height(16.dp))
+            Text("Total value", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+            Text(
+                Format.usdCompact(WalletHoldings.totalUsd(response.items)),
+                style = MaterialTheme.typography.headlineMedium.merge(SniffType.numeric),
+            )
+            Text(
+                buildString {
+                    append(if (items.size == 1) "1 token" else "${items.size} tokens")
+                    if (risky.isNotEmpty()) append(" · ${risky.size} risky")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (risky.isNotEmpty()) SniffTheme.colors.caution else SniffTheme.colors.muted,
+            )
+            if (risky.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                val allWatched = risky.all { it.mint in watched }
+                if (allWatched) {
+                    SecondaryButton("Risky tokens are on your watchlist", {}, Modifier.fillMaxWidth(), enabled = false, icon = WatchIcons.Bell)
+                } else {
+                    PrimaryButton("Watch all risky (${risky.size})", onWatchRisky, Modifier.fillMaxWidth().testTag("watchRisky"), icon = WatchIcons.BellOutline)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TokenRow(token: WalletToken, watched: Boolean, onClick: () -> Unit) {
+    val levelColor = SniffTheme.colors.level(token.level)
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = SniffTheme.colors.raised,
+        border = BorderStroke(1.dp, if (WalletHoldings.isRisky(token.level)) levelColor.copy(alpha = 0.45f) else SniffTheme.colors.line),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            TokenAvatar(token.imageUrl, token.symbol, levelColor, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(token.symbol.ifBlank { Format.shortAddress(token.mint) }, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    if (watched) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(WatchIcons.Bell, contentDescription = "Watched", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Text(
+                    Format.amountCompact(token.amountUi) + " " + token.symbol,
+                    style = MaterialTheme.typography.bodySmall.merge(SniffType.numeric),
+                    color = SniffTheme.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(Format.usdCompact(token.valueUsd), style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric))
+                if (token.level != null) {
+                    Spacer(Modifier.height(4.dp))
+                    LevelBadge(token.level)
+                }
+            }
+        }
+    }
+}
+
+// --- Previews ---
+
+internal object WalletPreviewData {
+    private fun item(v: VerdictResponse, amount: String, value: String?) = WalletToken(
+        mint = v.mint,
+        name = v.token.name,
+        symbol = v.token.symbol,
+        imageUrl = v.token.imageUrl,
+        priceUsd = v.market.priceUsd,
+        level = v.verdict.level,
+        headline = v.verdict.headline,
+        amountUi = amount,
+        amountRaw = "0",
+        decimals = v.token.decimals,
+        valueUsd = value,
+    )
+
+    val response = WalletTokensResponse(
+        wallet = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        items = listOf(
+            item(Fixtures.noRedFlags, "12500000", "301.25"),
+            item(Fixtures.caution, "2358.4", "41.2"),
+            item(Fixtures.danger, "236800.12", "5.4"),
+            item(Fixtures.unknown, "1000", null).copy(level = null, symbol = "NEWT", name = "Newt"),
+        ),
+        attribution = Attribution("Data provided by CoinGecko", "https://www.coingecko.com"),
+    )
+
+    val wallet = WalletUiState(
+        restoring = false,
+        session = app.sniff.core.model.WalletSession(
+            address = response.wallet,
+            publicKey = ByteArray(32),
+            label = "Seed Vault",
+            supportsSignTransactions = true,
+        ),
+    )
+}
+
+@Preview(name = "Wallet", widthDp = 400, heightDp = 900)
+@Composable
+private fun WalletPreview() = SniffTheme(darkTheme = true) {
+    WalletContent(
+        WalletPreviewData.wallet,
+        HoldingsState(WalletPreviewData.response.wallet, skrName = "sniffer.skr", tokens = Load.Ready(WalletPreviewData.response)),
+        watched = setOf(Fixtures.danger.mint),
+        actions = WalletActions(),
+    )
+}
+
+@Preview(name = "Wallet light, no name", widthDp = 400, heightDp = 900)
+@Composable
+private fun WalletLightPreview() = SniffTheme(darkTheme = false) {
+    WalletContent(
+        WalletPreviewData.wallet,
+        HoldingsState(WalletPreviewData.response.wallet, tokens = Load.Ready(WalletPreviewData.response)),
+        watched = setOf(Fixtures.danger.mint, Fixtures.caution.mint),
+        actions = WalletActions(),
+    )
+}
+
+@Preview(name = "Wallet loading", widthDp = 400, heightDp = 700)
+@Composable
+private fun WalletLoadingPreview() = SniffTheme(darkTheme = true) {
+    WalletContent(WalletPreviewData.wallet, HoldingsState(WalletPreviewData.response.wallet), emptySet(), WalletActions())
+}
+
+@Preview(name = "Wallet error", widthDp = 400, heightDp = 700)
+@Composable
+private fun WalletErrorPreview() = SniffTheme(darkTheme = true) {
+    WalletContent(
+        WalletPreviewData.wallet,
+        HoldingsState(
+            WalletPreviewData.response.wallet,
+            tokens = Load.Failed(UiError(UiError.Kind.NOT_READY, "Wallet view isn't available yet", "Sniff's server can't list wallet tokens right now. Try again later.")),
+        ),
+        emptySet(),
+        WalletActions(),
+    )
+}
+
+@Preview(name = "Wallet not connected", widthDp = 400, heightDp = 700)
+@Composable
+private fun WalletConnectPreview() = SniffTheme(darkTheme = true) {
+    WalletContent(WalletUiState(restoring = false), HoldingsState(), emptySet(), WalletActions())
 }
