@@ -53,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import app.sniff.capture.QrScanActivity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -222,6 +224,7 @@ private fun WalletChip(wallet: WalletSession?, onConnect: () -> Unit) {
 @Composable
 private fun CheckCard(onCheck: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var text by rememberSaveable { mutableStateOf("") }
@@ -261,18 +264,24 @@ private fun CheckCard(onCheck: (String) -> Unit) {
             isError = error != null,
             supportingText = error?.let { { Text(it) } },
             trailingIcon = {
-                IconButton(
-                    onClick = {
-                        val pasted = clipboard.getText()?.text.orEmpty()
-                        if (pasted.isNotBlank()) {
-                            text = pasted.trim()
-                            submit(pasted)
-                        } else {
-                            error = "Your clipboard is empty."
-                        }
-                    },
-                    modifier = Modifier.testTag("pasteButton"),
-                ) { Icon(SniffIcons.Paste, contentDescription = "Paste and check", tint = MaterialTheme.colorScheme.primary) }
+                Row {
+                    IconButton(
+                        onClick = { context.startActivity(Intent(context, QrScanActivity::class.java)) },
+                        modifier = Modifier.testTag("qrButton"),
+                    ) { Icon(SniffIcons.QrScan, contentDescription = "Scan a QR code", tint = MaterialTheme.colorScheme.primary) }
+                    IconButton(
+                        onClick = {
+                            val pasted = clipboard.getText()?.text.orEmpty()
+                            if (pasted.isNotBlank()) {
+                                text = pasted.trim()
+                                submit(pasted)
+                            } else {
+                                error = "Your clipboard is empty."
+                            }
+                        },
+                        modifier = Modifier.testTag("pasteButton"),
+                    ) { Icon(SniffIcons.Paste, contentDescription = "Paste and check", tint = MaterialTheme.colorScheme.primary) }
+                }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),

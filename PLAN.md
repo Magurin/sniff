@@ -430,7 +430,7 @@ Nonce одноразовый, живёт 5 минут. Один голос на 
 Команды для шагов 5 и 6 на эмуляторе:
 
 ```
-adb shell am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT "check https://pump.fun/coin/<mint>"
+adb shell "am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'check https://pump.fun/coin/<mint>' -p app.sniff"
 adb shell cmd notification post -S bigtext -t "Alpha Calls" sniff_test "ape now <mint>"
 ```
 
