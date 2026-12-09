@@ -52,6 +52,47 @@ export const T = {
   topHolderSample: 10,
 } as const;
 
+/** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
+export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
+
+/** CoinGecko lists it (coin id) or GeckoTerminal verified it. */
+export function isListed(f: Facts): boolean {
+  return f.info?.gt_verified === true || !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+}
+
+/**
+ * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint and freeze authority on
+ * purpose. Only tokens that CoinGecko both lists and GeckoTerminal verifies count: a coin id alone is too
+ * easy for a scam to obtain to excuse a live mint authority.
+ */
+export function isIssuerBacked(f: Facts): boolean {
+  return f.info?.gt_verified === true && !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+}
+
+/** Contract v1.1: CoinGecko-listed, or `gtVerified`, or a main pool older than 180 days holding at least $1M. */
+export function isEstablished(f: Facts): boolean {
+  if (isListed(f)) return true;
+  const p = f.mainPool;
+  const created = p?.createdAt ? Date.parse(p.createdAt) : NaN;
+  return (
+    !!p &&
+    Number.isFinite(created) &&
+    f.now - created >= ESTABLISHED_POOL.minAgeDays * 86_400_000 &&
+    p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd
+  );
+}
+
+/**
+ * Liquidity of an established token spread across many pools: the total reserve when it is at least
+ * twice the main pool's. Swaps route across all pools, so the main pool alone understates the exit.
+ * Only for established tokens: an unlisted token's total can include fake-reserve pools.
+ */
+export function spreadLiquidityUsd(f: Facts): number | null {
+  if (!f.mainPool || !isEstablished(f)) return null;
+  const total = num(f.token.total_reserve_in_usd);
+  return total !== null && total >= 2 * f.mainPool.reserveUsd ? total : null;
+}
+
 const SRC = {
   info: "tokens/{mint}/info",
   token: "tokens/{mint}",
@@ -146,6 +187,10 @@ export function liquidity(f: Facts): RichSignal | null {
     if (f.pools.length === 0 || total === null) return null;
     // Only lopsided pools are listed; fall back to the token's total reserve.
     return grade(total, `Its pools hold ${usdShort(total)} of this token in total.`, "its pools");
+  }
+  const spread = spreadLiquidityUsd(f);
+  if (spread !== null) {
+    return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.reserveUsd)}.`, "its pools");
   }
   const impact = sellImpactPct(p.tokenLiqUsd, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
@@ -278,6 +323,13 @@ export function exitCost(f: Facts): RichSignal | null {
   if (i1000 === null || i100 === null) return null;
   const v = pctShort(i1000);
   const detail = `Selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}.`;
+  if (spreadLiquidityUsd(f) !== null && i1000 > T.exitImpact1000Pct.warn) {
+    // Measured on one pool of a token whose liquidity is spread over many: an upper bound, never a scam sign.
+    return {
+      ...sig("exit_cost", "warn", "Noticeable exit cost", `${detail} That is for the largest pool alone; swaps split across its other pools usually cost less.`, v, SRC.topPools, `Selling $1,000 could move the price up to ~${v}`),
+      why: "Price impact is what you give up when you sell; a listed token's liquidity is split across pools, so this is an upper bound.",
+    };
+  }
   if (i1000 > T.exitImpact1000Pct.danger) return sig("exit_cost", "danger", "Costly to sell", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
   if (i1000 > T.exitImpact1000Pct.warn) return sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
   return sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools);

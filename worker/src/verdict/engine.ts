@@ -1,6 +1,8 @@
 import { fixed, num, pctShort, sig as sigDigits } from "../lib/num";
 import { sellImpactPct } from "./pools";
-import { adjustedTop10, FAST_SIGNALS, FULL_SIGNALS, T, type Facts } from "./signals";
+import { adjustedTop10, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, T, type Facts } from "./signals";
+
+export { ESTABLISHED_POOL, isEstablished, isIssuerBacked, isListed } from "./signals";
 import type { Depth, Level, RichSignal, Severity, Signal, SignalId, VerdictResponse } from "./types";
 import { ATTRIBUTION, EMPTY_COMMUNITY } from "./types";
 
@@ -29,9 +31,6 @@ const HEADLINE_PRIORITY: SignalId[] = [
   "early_traders_exited",
   "launchpad",
 ];
-
-/** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
-export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
 
 /**
  * Established tokens (contract v1.1) are not penalised for holder concentration or valuation vs onchain
@@ -69,27 +68,6 @@ export const ISSUER_CAP: Partial<Record<SignalId, { max: Severity; why: string }
     why: "Issuer-backed tokens such as stablecoins keep freeze authority for compliance; you rely on the issuer.",
   },
 };
-
-export function isListed(f: Facts): boolean {
-  return f.info?.gt_verified === true || !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
-}
-
-export function isIssuerBacked(f: Facts): boolean {
-  return f.info?.gt_verified === true && !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
-}
-
-/** Contract v1.1: CoinGecko-listed, or `gtVerified`, or a main pool older than 180 days holding at least $1M. */
-export function isEstablished(f: Facts): boolean {
-  if (isListed(f)) return true;
-  const p = f.mainPool;
-  const created = p?.createdAt ? Date.parse(p.createdAt) : NaN;
-  return (
-    !!p &&
-    Number.isFinite(created) &&
-    f.now - created >= ESTABLISHED_POOL.minAgeDays * 86_400_000 &&
-    p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd
-  );
-}
 
 function cap(s: RichSignal, rule: { max: Severity; why: string } | undefined): RichSignal {
   if (!rule || RANK[s.severity] <= RANK[rule.max]) return s;

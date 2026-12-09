@@ -270,6 +270,22 @@ describe("combination rules", () => {
     }
   });
 
+  it("established token with liquidity spread over many pools: graded on the total, exit cost capped at warn", () => {
+    // Main pool $7k (token side $1.7k), $117k across all pools: like DRIFT, whose real $1,000 sell cost ~6.7% on Jupiter.
+    const thin = { reserve_in_usd: "7000", base_token_liquidity_usd: "1700", quote_token_liquidity_usd: "5300" };
+    const listed = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "117000" }, info: { coingecko_coin_id: "drift-protocol" } }), "fast");
+    expect(listed.find((x) => x.id === "liquidity")).toMatchObject({ severity: "ok", detail: expect.stringMatching(/\$117k in total/) });
+    expect(listed.find((x) => x.id === "exit_cost")).toMatchObject({ severity: "warn", why: expect.stringMatching(/upper bound/) });
+    // Unlisted: the total may include fake-reserve pools, so the main pool decides.
+    const unlisted = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "117000" } }), "fast");
+    expect(unlisted.find((x) => x.id === "liquidity")!.severity).toBe("danger");
+    expect(unlisted.find((x) => x.id === "exit_cost")!.severity).toBe("danger");
+    // Listed but the main pool is nearly all of it: no excuse, still danger.
+    const single = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "9000" }, info: { coingecko_coin_id: "x" } }), "fast");
+    expect(single.find((x) => x.id === "liquidity")!.severity).toBe("danger");
+    expect(single.find((x) => x.id === "exit_cost")!.severity).toBe("danger");
+  });
+
   it("every signal carries a why without forbidden words", () => {
     const f = facts({ info: { mint_authority: "yes", launchpad_details: { completed: false, graduation_percentage: 10 } }, pool: { transactions: { h1: { buys: 5, sells: 30 }, h24: { buys: 1000, buyers: 10 } } } });
     const out = computeSignals(f, "full");
