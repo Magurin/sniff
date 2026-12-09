@@ -50,4 +50,19 @@ class VerdictNotificationContentTest {
         val c = VerdictNotificationContent.of(base.copy(verdict = base.verdict.copy(headline = "Unknown")))
         assertEquals("Unknown", c.title)
     }
+
+    @Test fun muteLabelNamesTheAppAndStaysShort() {
+        assertEquals("Mute Telegram", VerdictNotificationContent.muteLabel("Telegram"))
+        assertEquals("Mute app", VerdictNotificationContent.muteLabel("  "))
+        val long = VerdictNotificationContent.muteLabel("A very long messenger name indeed")
+        assertTrue(long, long.length <= "Mute ".length + 16)
+        assertTrue(long.endsWith("…"))
+    }
+
+    @Test fun mutedToastSaysHowToUndo() {
+        val toast = VerdictNotificationContent.mutedToast("Discord")
+        assertTrue(toast.contains("Discord"))
+        assertTrue(toast.contains("Settings"))
+        assertFalse("safe" in toast.lowercase())
+    }
 }

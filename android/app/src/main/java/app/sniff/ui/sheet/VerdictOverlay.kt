@@ -26,9 +26,10 @@ import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
  * @param source when set, the capture is recorded in history under it (and enriched with the
  *   verdict). Pass null if the caller already called `HistoryStore.record`; the verdict then
  *   only updates that existing entry.
+ * @param openVote start on the vote panel (the "Flag" action of a verdict alert)
  */
 @Composable
-fun VerdictOverlay(address: String, onDismiss: () -> Unit, source: CaptureSource? = null) {
+fun VerdictOverlay(address: String, onDismiss: () -> Unit, source: CaptureSource? = null, openVote: Boolean = false) {
     val context = LocalContext.current
     val container = context.appContainer
     val mode by container.settingsStore.themeMode.collectAsStateWithLifecycle(ThemeMode.DARK)
@@ -41,6 +42,7 @@ fun VerdictOverlay(address: String, onDismiss: () -> Unit, source: CaptureSource
                 onDismiss()
             },
             createAs = source,
+            openVote = openVote,
         )
         SeekerConnectDialogs(container.seekerWallet.dialogs)
     }

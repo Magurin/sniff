@@ -22,6 +22,7 @@ import app.sniff.watch.WatchlistStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -63,8 +64,10 @@ class AppContainer(context: Context) {
 
     val connectivity: ConnectivityMonitor by lazy { ConnectivityMonitor(appContext, appScope) }
 
+    private val seekerWalletLazy = lazy { SeekerConnectWalletGateway(appContext, appScope) }
+
     /** Concrete type exposed so the UI root can render its `dialogs`. */
-    val seekerWallet: SeekerConnectWalletGateway by lazy { SeekerConnectWalletGateway(appContext, appScope) }
+    val seekerWallet: SeekerConnectWalletGateway by seekerWalletLazy
     val wallet: WalletGateway get() = seekerWallet
 
     val trade: TradeService by lazy {
@@ -77,4 +80,26 @@ class AppContainer(context: Context) {
     val watchlist: WatchlistStore by lazy { WatchlistStore(appContext) }
     val watchNotifier: WatchNotifier by lazy { WatchNotifier(appContext) }
     val watchChecker: WatchChecker by lazy { WatchChecker(watchlist, verdicts, watchNotifier) }
+
+    /** The wallet if something already built it; never builds it (for paths that must not wait). */
+    fun walletIfReady(): WalletGateway? = if (seekerWalletLazy.isInitialized()) seekerWallet else null
+
+    @Volatile
+    private var prewarmed = false
+
+    /**
+     * Builds what the verdict sheet needs (OkHttp with its TLS setup, the verdict cache, both
+     * DataStores, the wallet) on a background thread, so an overlay started on a cold process
+     * draws its first frame while this runs. Idempotent and cheap to call from `onCreate`.
+     */
+    fun prewarm() {
+        if (prewarmed) return
+        prewarmed = true
+        appScope.launch(Dispatchers.IO) {
+            runCatching { verdicts }
+            runCatching { settingsStore }
+            runCatching { history }
+            runCatching { seekerWallet }
+        }
+    }
 }

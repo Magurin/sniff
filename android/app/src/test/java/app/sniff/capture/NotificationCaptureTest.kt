@@ -1,5 +1,6 @@
 package app.sniff.capture
 
+import app.sniff.core.model.AlertFilter
 import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.CaptureSource
 import app.sniff.core.model.Depth
@@ -7,8 +8,10 @@ import app.sniff.core.model.Settings
 import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
+import app.sniff.notify.allows
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +27,7 @@ class NotificationCaptureTest {
     private val clock = FakeClock()
     private val history = FakeHistory()
     private val alerts = mutableListOf<VerdictResponse>()
+    private val alertSources = mutableListOf<String>()
     private var settings = Settings()
     private var own: String? = null
 
@@ -36,8 +40,8 @@ class NotificationCaptureTest {
         ownWallet = { own },
         check = TokenCheck(verdicts, history, clock),
         gate = RepeatGate(clock = clock),
-        alert = { alerts += it },
-        extraAllowedPackages = extra,
+        alert = { v, pkg -> alerts += v; alertSources += pkg },
+        extraAllowedPackages = { extra },
     )
 
     private fun verdicts(vararg mints: String) =
@@ -155,7 +159,7 @@ class NotificationCaptureTest {
             ownWallet = { null },
             check = TokenCheck(verdicts(), history, clock),
             gate = RepeatGate(clock = clock),
-            alert = {},
+            alert = { _, _ -> },
         )
         c.onPosted(telegram, "gm")
         assertTrue(!read)
@@ -168,9 +172,74 @@ class NotificationCaptureTest {
             ownWallet = { null },
             check = TokenCheck(verdicts(mintA), FakeHistory(failing = true), clock),
             gate = RepeatGate(clock = clock),
-            alert = { alerts += it },
+            alert = { v, pkg -> alerts += v; alertSources += pkg },
         )
         c.onPosted(telegram, mintA)
         assertEquals(1, alerts.size)
+    }
+
+    @Test fun alertKnowsWhichAppItCameFrom() = runTest {
+        settings = Settings(allowedPackages = setOf(telegram, "com.discord"))
+        val c = capture(verdicts(mintA, mintB))
+        c.onPosted(telegram, mintA)
+        c.onPosted("com.discord", mintB)
+        assertEquals(listOf(telegram, "com.discord"), alertSources)
+    }
+
+    private fun levelVerdicts() = FakeVerdicts(
+        mapOf(
+            mintA to { Fixtures.verdictFor(mintA, "danger") },
+            mintB to { Fixtures.verdictFor(mintB, "caution") },
+            pool to { Fixtures.verdictFor(pool, "no-red-flags") },
+            wallet to { Fixtures.verdictFor(wallet, "unknown") },
+        ),
+    )
+
+    @Test fun riskyOnlyAlertsOnDangerAndCautionButRecordsEveryLevel() = runTest {
+        settings = Settings(alertFilter = AlertFilter.RISKY_ONLY)
+        val c = capture(levelVerdicts())
+        c.onPosted(telegram, "$mintA $mintB")
+        c.onPosted(telegram, "$pool $wallet")
+        assertEquals(listOf(mintA, mintB), alerts.map { it.mint })
+        assertEquals(listOf(mintA, mintB, pool, wallet), history.recorded.map { it.address })
+        assertEquals(
+            listOf(VerdictLevel.DANGER, VerdictLevel.CAUTION, VerdictLevel.NO_RED_FLAGS, VerdictLevel.UNKNOWN),
+            history.recorded.map { it.level },
+        )
+    }
+
+    @Test fun allFilterAlertsOnEveryLevel() = runTest {
+        settings = Settings(alertFilter = AlertFilter.ALL)
+        val c = capture(levelVerdicts())
+        c.onPosted(telegram, "$mintA $mintB")
+        c.onPosted(telegram, "$pool $wallet")
+        assertEquals(4, alerts.size)
+    }
+
+    @Test fun filteredLevelStillPausesTheMint() = runTest {
+        settings = Settings(alertFilter = AlertFilter.RISKY_ONLY)
+        val v = levelVerdicts()
+        val c = capture(v)
+        c.onPosted(telegram, pool)
+        c.onPosted(telegram, "again $pool")
+        assertEquals(1, v.calls.size)
+        assertTrue(alerts.isEmpty())
+    }
+
+    @Test fun filterIsReadPerNotification() = runTest {
+        val c = capture(levelVerdicts())
+        settings = Settings(alertFilter = AlertFilter.RISKY_ONLY)
+        c.onPosted(telegram, pool)
+        settings = Settings(alertFilter = AlertFilter.ALL)
+        c.onPosted(telegram, wallet)
+        assertEquals(listOf(wallet), alerts.map { it.mint })
+    }
+
+    @Test fun alertPolicy() {
+        VerdictLevel.entries.forEach { assertTrue(AlertFilter.ALL.allows(it)) }
+        assertTrue(AlertFilter.RISKY_ONLY.allows(VerdictLevel.DANGER))
+        assertTrue(AlertFilter.RISKY_ONLY.allows(VerdictLevel.CAUTION))
+        assertFalse(AlertFilter.RISKY_ONLY.allows(VerdictLevel.NO_RED_FLAGS))
+        assertFalse(AlertFilter.RISKY_ONLY.allows(VerdictLevel.UNKNOWN))
     }
 }

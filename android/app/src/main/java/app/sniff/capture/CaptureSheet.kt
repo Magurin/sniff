@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,6 +27,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.sniff.notify.VerdictNotificationContent
+import app.sniff.ui.components.SheetHandle
+import app.sniff.ui.components.SkeletonBlock
+import app.sniff.ui.theme.SniffTheme
 
 /** What the capture sheet shows. */
 sealed interface CaptureUiState {
@@ -56,7 +61,13 @@ fun CaptureSheet(
     onRetry: (String) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    // Same container and handle as the verdict sheet that usually follows, so the hand-over is calm.
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { SheetHandle() },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -67,8 +78,8 @@ fun CaptureSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (state) {
-                CaptureUiState.Reading -> Progress("Looking for a token address…")
-                is CaptureUiState.Loading -> Progress("Checking ${VerdictNotificationContent.shortAddress(state.address)}…")
+                CaptureUiState.Reading -> Skeleton("Looking for a token address…")
+                is CaptureUiState.Loading -> Skeleton("Checking ${VerdictNotificationContent.shortAddress(state.address)}…")
                 is CaptureUiState.Choose -> {
                     Text("Several addresses found", style = MaterialTheme.typography.titleMedium)
                     state.addresses.forEach { address ->
@@ -106,13 +117,24 @@ fun CaptureSheet(
     }
 }
 
+/** Placeholder shaped like the verdict sheet, drawn in the first frame while OCR or extraction runs. */
 @Composable
-private fun Progress(label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
+private fun Skeleton(label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SkeletonBlock(Modifier.size(44.dp), CircleShape)
+        Spacer(Modifier.width(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SkeletonBlock(Modifier.width(160.dp).height(18.dp))
+            SkeletonBlock(Modifier.width(110.dp).height(14.dp))
+        }
     }
-    Spacer(Modifier.height(24.dp))
+    SkeletonBlock(Modifier.fillMaxWidth().height(104.dp), MaterialTheme.shapes.extraLarge)
+    repeat(2) { SkeletonBlock(Modifier.fillMaxWidth().height(40.dp)) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable

@@ -99,12 +99,30 @@ object KnownApps {
         "com.discord" to "Discord",
         "com.whatsapp" to "WhatsApp",
         "org.thoughtcrime.securesms" to "Signal",
+        "com.android.chrome" to "Chrome",
+        "org.mozilla.firefox" to "Firefox",
+        "com.brave.browser" to "Brave",
+        "com.opera.browser" to "Opera",
+        "com.microsoft.emmx" to "Edge",
+        "com.sec.android.app.sbrowser" to "Samsung Internet",
     )
 
     /** `adb shell cmd notification post` posts as the shell; offered only in debug builds for testing. */
     const val ADB_SHELL = "com.android.shell"
 
     fun label(pkg: String): String = names[pkg] ?: if (pkg == ADB_SHELL) "ADB shell" else pkg
+
+    /** Known name, else the installed app's label (when visible to Sniff), else the package name. */
+    fun label(context: Context, pkg: String): String {
+        names[pkg]?.let { return it }
+        if (pkg == ADB_SHELL) return "ADB shell"
+        return try {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().ifBlank { pkg }
+        } catch (e: PackageManager.NameNotFoundException) {
+            pkg
+        }
+    }
 
     /** Known apps plus any extra packages already allowed. */
     fun listed(allowed: Set<String>): List<String> =

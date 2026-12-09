@@ -66,6 +66,7 @@ import app.sniff.ui.components.VerdictHero
 import app.sniff.ui.components.toUiError
 import app.sniff.ui.components.topSignals
 import app.sniff.ui.theme.SniffTheme
+import app.sniff.ui.share.VerdictShareButton
 import app.sniff.ui.theme.SniffType
 import app.sniff.ui.trade.BuyPanel
 import app.sniff.ui.trade.BuyTarget
@@ -122,6 +123,7 @@ private enum class SheetMode { VERDICT, BUY, SELL, VOTE }
  * @param address captured mint or pool address
  * @param onOpenDetails opens the token screen for the resolved mint
  * @param createAs when set, the capture is added to history under this source
+ * @param openVote start on the vote panel once the verdict is in ("Flag" on an alert)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,6 +132,7 @@ fun VerdictBottomSheet(
     onDismiss: () -> Unit,
     onOpenDetails: (mint: String) -> Unit,
     createAs: CaptureSource? = null,
+    openVote: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -139,7 +142,7 @@ fun VerdictBottomSheet(
         dragHandle = { SheetHandle() },
     ) {
         ScopedViewModels(address) {
-            VerdictSheetFlow(address, createAs, onDismiss, onOpenDetails)
+            VerdictSheetFlow(address, createAs, onDismiss, onOpenDetails, openVote)
         }
     }
 }
@@ -150,13 +153,15 @@ private fun VerdictSheetFlow(
     createAs: CaptureSource?,
     onDismiss: () -> Unit,
     onOpenDetails: (String) -> Unit,
+    openVote: Boolean = false,
 ) {
     val container = LocalContext.current.appContainer
     val vm: VerdictSheetViewModel = viewModel(key = "verdict:$address") {
         VerdictSheetViewModel(address, container.verdicts, container.history, createAs)
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    var mode by rememberSaveable { mutableStateOf(SheetMode.VERDICT) }
+    // VOTE before the verdict is in still shows the verdict skeleton, then the vote panel.
+    var mode by rememberSaveable { mutableStateOf(if (openVote) SheetMode.VOTE else SheetMode.VERDICT) }
     val verdict = state.valueOrNull
     val actions = rememberTradeActions()
     val sellButton = rememberSellButtonState(verdict?.mint, actions, refreshKey = mode)
@@ -237,6 +242,7 @@ private fun SheetHeader(address: String, v: VerdictResponse?, failed: Boolean, o
                 maxLines = 1,
             )
         }
+        if (v != null) VerdictShareButton(v, tint = SniffTheme.colors.muted)
         IconButton(onClick = onClose) { Icon(SniffIcons.Close, contentDescription = "Close", tint = SniffTheme.colors.muted) }
     }
 }

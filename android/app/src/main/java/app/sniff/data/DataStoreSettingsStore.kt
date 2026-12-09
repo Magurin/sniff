@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.sniff.core.model.AlertFilter
 import app.sniff.core.model.Settings
 import app.sniff.core.model.SettingsStore
 import kotlinx.coroutines.flow.Flow
@@ -38,8 +39,30 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
         .map { p -> p[THEME]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.DARK }
         .distinctUntilChanged()
 
+    /**
+     * Apps muted from an alert's "Mute" action. UI-only, like [themeMode]: lets the debug build's
+     * always-allowed `com.android.shell` be muted too. Allowing an app again in [update] unmutes it.
+     */
+    val mutedPackages: Flow<Set<String>> = prefs.map { it[MUTED] ?: emptySet() }.distinctUntilChanged()
+
     override suspend fun update(transform: (Settings) -> Settings) {
-        store.edit { p -> write(p, transform(read(p))) }
+        store.edit { p ->
+            val before = read(p)
+            val after = transform(before)
+            write(p, after)
+            val reallowed = after.allowedPackages - before.allowedPackages
+            val muted = p[MUTED]
+            if (muted != null && reallowed.isNotEmpty()) p[MUTED] = muted - reallowed
+        }
+    }
+
+    /** Stops reading [pkg]'s notifications: removes it from the allow-list and remembers the mute. */
+    suspend fun muteApp(pkg: String) {
+        store.edit { p ->
+            val current = read(p)
+            write(p, current.copy(allowedPackages = current.allowedPackages - pkg))
+            p[MUTED] = (p[MUTED] ?: emptySet()) + pkg
+        }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
@@ -53,6 +76,8 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
             allowedPackages = p[PACKAGES] ?: defaults.allowedPackages,
             onboardingDone = p[ONBOARDING] ?: defaults.onboardingDone,
             defaultBuyLamports = p[BUY_LAMPORTS] ?: defaults.defaultBuyLamports,
+            alertFilter = p[ALERT_FILTER]?.let { name -> AlertFilter.entries.firstOrNull { it.name == name } }
+                ?: defaults.alertFilter,
         )
     }
 
@@ -61,6 +86,7 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
         p[PACKAGES] = s.allowedPackages
         p[ONBOARDING] = s.onboardingDone
         p[BUY_LAMPORTS] = s.defaultBuyLamports
+        p[ALERT_FILTER] = s.alertFilter.name
     }
 
     private companion object {
@@ -69,5 +95,7 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
         val BUY_LAMPORTS = longPreferencesKey("default_buy_lamports")
         val THEME = stringPreferencesKey("theme_mode")
+        val ALERT_FILTER = stringPreferencesKey("alert_filter")
+        val MUTED = stringSetPreferencesKey("muted_packages")
     }
 }

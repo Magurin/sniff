@@ -48,6 +48,18 @@ data class VerdictNotificationContent(
             return VerdictNotificationContent(title, tokenLine, big)
         }
 
+        /** Label of the "Mute" action, kept short for the action row: "Mute Telegram". */
+        fun muteLabel(appLabel: String): String {
+            val name = appLabel.trim().ifEmpty { "app" }
+            return "Mute " + if (name.length > MAX_APP_LABEL) name.take(MAX_APP_LABEL - 1) + "…" else name
+        }
+
+        private const val MAX_APP_LABEL = 16
+
+        /** Toast after muting: what changed and how to undo it. */
+        fun mutedToast(appLabel: String): String =
+            "Sniff stopped reading ${appLabel.trim().ifEmpty { "this app" }}. Turn it back on in Settings."
+
         fun shortAddress(address: String): String =
             if (address.length <= 10) address else address.take(4) + "…" + address.takeLast(4)
     }
