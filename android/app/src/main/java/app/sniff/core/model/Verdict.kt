@@ -96,6 +96,8 @@ data class Signal(
     val value: String? = null,
     /** CoinGecko endpoint path template the fact came from, e.g. `tokens/{mint}/info`. */
     val source: String,
+    /** v1.1: one plain-English line on why this fact matters to a buyer. */
+    val why: String? = null,
 )
 
 /** Wire order of [VerdictResponse.signals]: danger, warn, info, ok. */

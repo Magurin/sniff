@@ -21,6 +21,14 @@ interface SniffApi {
     suspend fun flag(request: FlagRequest): FlagResponse
     suspend fun swapOrder(mint: String, lamports: Long, taker: String): SwapOrderResponse
     suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse
+
+    // v1.1 (contracts/api.md). Defaults throw so test fakes keep compiling.
+    suspend fun discover(list: DiscoverList): TokenListResponse = throw NotImplementedError("discover")
+    suspend fun search(query: String): TokenListResponse = throw NotImplementedError("search")
+    suspend fun walletTokens(wallet: String): WalletTokensResponse = throw NotImplementedError("walletTokens")
+    suspend fun skrName(wallet: String): NameResponse = throw NotImplementedError("skrName")
+    suspend fun swapSell(mint: String, amountRaw: String, taker: String): SwapOrderResponse =
+        throw NotImplementedError("swapSell")
 }
 
 /**
@@ -76,6 +84,8 @@ data class Settings(
     val onboardingDone: Boolean = false,
     /** Preset buy amount in lamports (0.01 SOL). */
     val defaultBuyLamports: Long = 10_000_000L,
+    /** v1.1: which verdict levels raise a chat-notification alert. */
+    val alertFilter: AlertFilter = AlertFilter.ALL,
 ) {
     companion object {
         val DEFAULT_ALLOWED_PACKAGES: Set<String> = setOf(
@@ -95,6 +105,16 @@ data class Settings(
             "com.sec.android.app.sbrowser",
         )
     }
+}
+
+/** Which captured verdicts raise an alert notification. */
+@Serializable
+enum class AlertFilter {
+    /** Every level, including NO_RED_FLAGS and UNKNOWN. */
+    ALL,
+
+    /** Only DANGER and CAUTION. */
+    RISKY_ONLY,
 }
 
 /** User settings on DataStore. Owner: stream U (`data/`). */

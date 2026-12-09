@@ -1,4 +1,4 @@
-# Sniff API contract v1 (frozen)
+# Sniff API contract v1.1
 
 Owner: lead. Streams must not change this file; request changes in your report.
 
@@ -60,7 +60,8 @@ Any non-2xx response has this body:
       "title": "short English title",
       "detail": "one sentence explaining the fact",
       "value": "string|null",
-      "source": "CoinGecko endpoint path template, e.g. tokens/{mint}/info"
+      "source": "CoinGecko endpoint path template, e.g. tokens/{mint}/info",
+      "why": "string|null — v1.1: one plain-English line on why this fact matters to a buyer"
     }
   ],
   "exit": { "impactPct100": "string|null", "impactPct1000": "string|null" },
@@ -114,7 +115,9 @@ Server checks: signature valid for `wallet`; message fields equal body fields; n
 ## GET /v1/swap/order?mint=&lamports=&taker=
 
 Buys `mint` with `lamports` of SOL for wallet `taker`. Proxies Jupiter `GET /swap/v2/order` (inputMint = wSOL).
-`200 { "requestId": "", "transaction": "base64 unsigned v0 tx", "lastValidBlockHeight": "string", "inLamports": "", "outAmount": "raw units string", "outAmountUi": "decimal string", "priceImpactPct": "string|null", "feeBps": 0, "router": "string" }`
+`200 { "requestId": "", "transaction": "base64 unsigned v0 tx", "lastValidBlockHeight": "string", "inLamports": "", "outAmount": "raw units string", "outAmountUi": "decimal string", "priceImpactPct": "string|null", "feeBps": 0, "router": "string", "inputMint": "string", "outputMint": "string", "inAmount": "raw units string", "minOutAmount": "raw units string|null", "minOutAmountUi": "decimal string|null", "slippageBps": 0|null }`
+
+v1.1 adds `inputMint`, `outputMint`, `inAmount`, `minOutAmount`, `minOutAmountUi`, `slippageBps` (Jupiter `otherAmountThreshold` / `slippageBps`). Clients treat them as optional.
 Errors: `INSUFFICIENT_SOL` (Jupiter errorCode 1/2), `UPSTREAM`.
 
 ## POST /v1/swap/execute
@@ -123,6 +126,54 @@ Body `{ "requestId": "", "signedTransaction": "base64" }` → proxies Jupiter `P
 `200 { "status": "Success", "signature": "base58", "outAmount": "string|null" }`; `502 SWAP_FAILED` with Jupiter's error in `message`.
 The client signs with `signTransactions` (NOT sign-and-send); Jupiter broadcasts.
 
+## v1.1 additions
+
+All additive. Every response that shows CoinGecko data carries `"attribution": {...}` as above.
+
+### Verdict wording (v1.1)
+
+- `NO_RED_FLAGS` headlines are positive summaries of what was checked (e.g. "No red flags in 9 checks"), never a warning; the most notable caveat goes into a signal instead.
+- Each signal may carry `why` (see verdict schema).
+- Established tokens (CoinGecko-listed `coingeckoCoinId != null`, or `gtVerified`, or main pool older than 180 days with liquidity ≥ $1M) are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries.
+
+### Token list item (shared shape)
+
+```json
+{
+  "mint": "string", "name": "string", "symbol": "string", "imageUrl": "string|null",
+  "poolAddress": "string|null", "dex": "string|null", "poolCreatedAt": "ISO|null",
+  "priceUsd": "string|null", "priceChangeH24": "string|null",
+  "liquidityUsd": "string|null", "volume24hUsd": "string|null",
+  "level": "DANGER|CAUTION|NO_RED_FLAGS|UNKNOWN|null",
+  "headline": "string|null"
+}
+```
+`level`/`headline` come from a `fast` verdict when available (server may leave them `null` to stay within rate limits; the client then shows no badge).
+
+### GET /v1/discover?list=trending|new
+
+Solana trending pools (`networks/solana/trending_pools`) or new pools (`networks/solana/new_pools`), de-duplicated by base token, ≤ 20 items, top 10 with `fast` verdict levels.
+`200 { "list": "trending|new", "items": [TokenListItem], "attribution": {...}, "asOf": "ISO" }`. Cache 120 s.
+
+### GET /v1/search?q=
+
+`q`: 2–64 chars (ticker, name, or address). Uses `search/pools?network=solana`, de-duplicated by base token, ≤ 20 items; levels for the top 5.
+`200 { "q": "", "items": [TokenListItem], "attribution": {...} }`. Cache 300 s. `BAD_REQUEST` if `q` is out of range.
+
+### GET /v1/wallet/{address}/tokens
+
+Fungible SPL / Token-2022 balances of a wallet (Solana RPC `getTokenAccountsByOwner`), priced with CoinGecko `networks/solana/tokens/multi/{addresses}`, sorted by USD value desc, dust (< $0.01 or unpriced and zero) dropped, ≤ 50 items, `fast` verdict levels for the top 20.
+`200 { "wallet": "", "items": [ TokenListItem + { "amountUi": "decimal string", "amountRaw": "string", "decimals": 6, "valueUsd": "string|null" } ], "truncated": false, "attribution": {...} }`. Cache 60 s.
+
+### GET /v1/name/{address}
+
+`.skr` domain of a wallet (via `@solana-mobile/skr-domain` reverse lookup). `200 { "address": "", "skr": "name.skr|null" }`. Cache 1 day.
+
+### GET /v1/swap/sell?mint=&amount=&taker=
+
+Sells `amount` raw units of `mint` for SOL. Proxies Jupiter `/swap/v2/order` (outputMint = wSOL). Same response shape as `/swap/order`, with `inLamports: "0"`, `inputMint = mint`, `outputMint = wSOL`, `inAmount = amount`, `outAmount`/`outAmountUi` in lamports / SOL. Execute with `POST /v1/swap/execute`.
+Errors: `BAD_REQUEST`, `UPSTREAM`; Jupiter "insufficient balance" maps to `INSUFFICIENT_SOL` (message says which asset).
+
 ## Caching (server side)
 
-verdict 60 s, chart 300 s, holders 300 s, activity 60 s, NOT_FOUND 30 s.
+verdict 60 s, chart 300 s, holders 300 s, activity 60 s, NOT_FOUND 30 s, discover 120 s, search 300 s, wallet tokens 60 s, name 1 day.

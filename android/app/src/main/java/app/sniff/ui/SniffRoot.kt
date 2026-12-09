@@ -28,6 +28,9 @@ import app.sniff.ui.token.TokenScreen
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
+import app.sniff.ui.search.SearchScreen
+import app.sniff.ui.wallet.WalletScreen
+import app.sniff.ui.watch.WatchlistScreen
 
 /** Navigation routes. Open the token screen from outside with [SniffIntents.openToken]. */
 object Routes {
@@ -35,6 +38,9 @@ object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
     const val TOKEN = "token/{address}"
+    const val SEARCH = "search"
+    const val WATCHLIST = "watchlist"
+    const val WALLET = "wallet"
 
     fun token(address: String) = "token/" + Uri.encode(address)
 }
@@ -87,7 +93,17 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
             HomeScreen(
                 onOpenToken = { nav.navigate(Routes.token(it)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
+                onOpenRoute = { nav.navigate(it) { launchSingleTop = true } },
             )
+        }
+        composable(Routes.SEARCH) {
+            SearchScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
+        }
+        composable(Routes.WATCHLIST) {
+            WatchlistScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
+        }
+        composable(Routes.WALLET) {
+            WalletScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { nav.popBackStack() })

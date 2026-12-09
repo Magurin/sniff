@@ -75,6 +75,15 @@ data class SwapOrderResponse(
     val priceImpactPct: String? = null,
     val feeBps: Int,
     val router: String,
+    // v1.1, optional: what is swapped for what, and the worst case Jupiter will accept.
+    val inputMint: String? = null,
+    val outputMint: String? = null,
+    /** Raw units of [inputMint]. */
+    val inAmount: String? = null,
+    /** Raw units of [outputMint] at the slippage limit (Jupiter `otherAmountThreshold`). */
+    val minOutAmount: String? = null,
+    val minOutAmountUi: String? = null,
+    val slippageBps: Int? = null,
 )
 
 @Serializable

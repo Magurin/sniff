@@ -6,11 +6,13 @@ import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.ChartResponse
 import app.sniff.core.model.ChartTimeframe
 import app.sniff.core.model.Depth
+import app.sniff.core.model.DiscoverList
 import app.sniff.core.model.FlagRequest
 import app.sniff.core.model.FlagResponse
 import app.sniff.core.model.HealthResponse
 import app.sniff.core.model.HoldersResponse
 import app.sniff.core.model.NonceRequest
+import app.sniff.core.model.NameResponse
 import app.sniff.core.model.NonceResponse
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.SniffApiException
@@ -18,7 +20,9 @@ import app.sniff.core.model.SniffJson
 import app.sniff.core.model.SwapExecuteRequest
 import app.sniff.core.model.SwapExecuteResponse
 import app.sniff.core.model.SwapOrderResponse
+import app.sniff.core.model.TokenListResponse
 import app.sniff.core.model.VerdictResponse
+import app.sniff.core.model.WalletTokensResponse
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
@@ -78,6 +82,26 @@ class HttpSniffApi(
 
     override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse =
         post(url("v1", "swap", "execute"), request)
+
+    override suspend fun discover(list: DiscoverList): TokenListResponse =
+        get(url("v1", "discover") { addQueryParameter("list", list.wire) })
+
+    override suspend fun search(query: String): TokenListResponse =
+        get(url("v1", "search") { addQueryParameter("q", query) })
+
+    override suspend fun walletTokens(wallet: String): WalletTokensResponse =
+        get(url("v1", "wallet", wallet, "tokens"))
+
+    override suspend fun skrName(wallet: String): NameResponse = get(url("v1", "name", wallet))
+
+    override suspend fun swapSell(mint: String, amountRaw: String, taker: String): SwapOrderResponse =
+        get(
+            url("v1", "swap", "sell") {
+                addQueryParameter("mint", mint)
+                addQueryParameter("amount", amountRaw)
+                addQueryParameter("taker", taker)
+            },
+        )
 
     private fun url(vararg segments: String, query: HttpUrl.Builder.() -> Unit = {}): HttpUrl =
         base.newBuilder().apply {

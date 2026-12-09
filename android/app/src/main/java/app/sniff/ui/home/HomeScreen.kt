@@ -91,9 +91,14 @@ data class HomeUiState(
     val showDemo: Boolean = false,
 )
 
-/** Route entry: paste field, history feed, verdict sheet for pasted addresses. */
+/**
+ * Route entry: paste field, history feed, verdict sheet for pasted addresses.
+ *
+ * @param onOpenRoute opens another top-level route, e.g. [app.sniff.ui.Routes.SEARCH],
+ *   [app.sniff.ui.Routes.WATCHLIST], [app.sniff.ui.Routes.WALLET] (entry points: stream HOME)
+ */
 @Composable
-fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit) {
+fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit, onOpenRoute: (String) -> Unit = {}) {
     val container = LocalContext.current.appContainer
     val history by container.history.entries.collectAsStateWithLifecycle(emptyList())
     val online by container.connectivity.online.collectAsStateWithLifecycle()
