@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import app.sniff.core.model.AlertFilter
 import app.sniff.core.model.CaptureSource
 import app.sniff.core.model.HistoryEntry
 import app.sniff.core.model.Settings
@@ -117,6 +118,40 @@ class DataStoreStoresTest {
 
         settings.setThemeMode(ThemeMode.LIGHT)
         assertEquals(ThemeMode.LIGHT, settings.themeMode.first())
+    }
+
+    @Test
+    fun alertFilterPersists() = runBlocking {
+        val store = newStore()
+        val settings = DataStoreSettingsStore(store)
+        assertEquals(AlertFilter.ALL, settings.settings.first().alertFilter)
+        settings.update { it.copy(alertFilter = AlertFilter.RISKY_ONLY) }
+        assertEquals(AlertFilter.RISKY_ONLY, DataStoreSettingsStore(store).settings.first().alertFilter)
+        settings.update { it.copy(onboardingDone = true) }
+        assertEquals("other updates keep the filter", AlertFilter.RISKY_ONLY, settings.settings.first().alertFilter)
+    }
+
+    @Test
+    fun unknownAlertFilterFallsBackToDefault() = runBlocking {
+        val store = newStore()
+        store.edit { it[androidx.datastore.preferences.core.stringPreferencesKey("alert_filter")] = "SOMETHING_NEW" }
+        assertEquals(AlertFilter.ALL, DataStoreSettingsStore(store).settings.first().alertFilter)
+    }
+
+    @Test
+    fun muteRemovesFromAllowListAndAllowingAgainUnmutes() = runBlocking {
+        val settings = DataStoreSettingsStore(newStore())
+        assertTrue(settings.mutedPackages.first().isEmpty())
+        settings.muteApp("com.discord")
+        settings.muteApp("com.android.shell")
+        assertFalse("com.discord" in settings.settings.first().allowedPackages)
+        assertTrue("org.telegram.messenger" in settings.settings.first().allowedPackages)
+        assertEquals(setOf("com.discord", "com.android.shell"), settings.mutedPackages.first())
+
+        settings.update { it.copy(allowedPackages = it.allowedPackages + "com.discord") }
+        assertEquals(setOf("com.android.shell"), settings.mutedPackages.first())
+        settings.update { it.copy(onboardingDone = true) }
+        assertEquals("unrelated updates keep mutes", setOf("com.android.shell"), settings.mutedPackages.first())
     }
 
     @Test

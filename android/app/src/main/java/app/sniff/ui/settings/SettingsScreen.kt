@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.BuildConfig
 import app.sniff.appContainer
+import app.sniff.core.model.AlertFilter
 import app.sniff.core.model.Settings
 import app.sniff.core.model.WalletSession
 import app.sniff.data.ThemeMode
@@ -77,6 +78,7 @@ class SettingsActions(
     val onOpenListenerSettings: () -> Unit,
     val onRequestNotifications: () -> Unit,
     val onClearHistory: () -> Unit,
+    val onAlertFilter: (AlertFilter) -> Unit = {},
 )
 
 @Composable
@@ -113,6 +115,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             onOpenListenerSettings = access.openListenerSettings,
             onRequestNotifications = access.requestPostNotifications,
             onClearHistory = { scope.launch { container.history.clear() } },
+            onAlertFilter = { filter -> scope.launch { container.settings.update { it.copy(alertFilter = filter) } } },
         ),
     )
 }
@@ -180,6 +183,13 @@ private fun CaptureCard(state: SettingsUiState, actions: SettingsActions) {
             checked = state.settings.notificationCaptureEnabled,
             onChange = actions.onCaptureEnabled,
             tag = "captureSwitch",
+        )
+        ToggleRow(
+            title = "Alert only on Danger and Caution",
+            subtitle = "No alert for tokens without red flags or with too little data. History still lists every check.",
+            checked = state.settings.alertFilter == AlertFilter.RISKY_ONLY,
+            onChange = { on -> actions.onAlertFilter(if (on) AlertFilter.RISKY_ONLY else AlertFilter.ALL) },
+            tag = "riskyOnlySwitch",
         )
         HorizontalDivider(color = SniffTheme.colors.line, modifier = Modifier.padding(vertical = 8.dp))
         AccessRow(
