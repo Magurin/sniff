@@ -16,6 +16,9 @@ import app.sniff.notify.VerdictNotifier
 import app.sniff.trade.SolanaRpc
 import app.sniff.trade.TradeService
 import app.sniff.wallet.SeekerConnectWalletGateway
+import app.sniff.watch.WatchChecker
+import app.sniff.watch.WatchNotifier
+import app.sniff.watch.WatchlistStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,4 +69,9 @@ class AppContainer(context: Context) {
 
     val trade: TradeService by lazy { TradeService(api, wallet, SolanaRpc(okHttp)) }
     val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
+
+    /** Watched tokens. Add one after a buy with `watchlist.watch(verdict)`. */
+    val watchlist: WatchlistStore by lazy { WatchlistStore(appContext) }
+    val watchNotifier: WatchNotifier by lazy { WatchNotifier(appContext) }
+    val watchChecker: WatchChecker by lazy { WatchChecker(watchlist, verdicts, watchNotifier) }
 }
