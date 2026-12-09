@@ -309,8 +309,7 @@ private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit
         listOfNotNull(
             stage.outAmountUi?.let { "About ${Format.amountCompact(it)} $symbol" },
             "Added to your watchlist: Sniff re-checks it in the background",
-        ).joinToString("
-"),
+        ).joinToString(separator = "\n"),
         onDone,
     )
 
