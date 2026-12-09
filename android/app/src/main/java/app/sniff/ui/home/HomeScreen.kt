@@ -1,6 +1,21 @@
 package app.sniff.ui.home
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.sniff.core.model.DiscoverList
+import app.sniff.ui.Routes
+import app.sniff.ui.components.Load
+import app.sniff.ui.components.TokenLogos
+import app.sniff.ui.components.UiError
+import app.sniff.ui.settings.SystemAccess
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -88,8 +103,26 @@ data class HomeUiState(
     val history: List<HistoryEntry> = emptyList(),
     val online: Boolean = true,
     val wallet: WalletSession? = null,
+    /** Debug builds: offer the contract fixtures as samples. */
     val showDemo: Boolean = false,
+    /** Default: hidden (as after a failed load), so previews without data show no section. */
+    val discover: DiscoverUiState = DiscoverUiState(lists = mapOf(DiscoverList.TRENDING to Load.Failed(UiError(UiError.Kind.OTHER, "", "")))),
+    val demo: DemoUiState = DemoUiState.Idle,
 )
+
+/** Home callbacks added in v1.1 (search, shortcuts, discover, live demo). */
+data class HomeActions(
+    val onOpenRoute: (String) -> Unit = {},
+    val onOpenToken: (String) -> Unit = {},
+    val onSelectDiscover: (DiscoverList) -> Unit = {},
+    val onRefreshDiscover: () -> Unit = {},
+    val onStartDemo: () -> Unit = {},
+    val onDismissDemo: () -> Unit = {},
+    val onAllowNotifications: () -> Unit = {},
+)
+
+/** History rows shown before "Show all", so the discover lists below stay in reach. */
+private const val HISTORY_PREVIEW = 5
 
 /**
  * Route entry: paste field, history feed, verdict sheet for pasted addresses.
@@ -107,9 +140,30 @@ fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit, onOpen
     val scope = rememberCoroutineScope()
     var sheetAddress by rememberSaveable { mutableStateOf<String?>(null) }
     var walletError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val vm: HomeViewModel = viewModel {
+        HomeViewModel.create(container, context.packageName, NotificationManagerCompat.from(context.applicationContext))
+    }
+    val discover by vm.discover.state.collectAsStateWithLifecycle()
+    val demo by vm.demo.state.collectAsStateWithLifecycle()
+    remember { TokenLogos.init(context) }
+    RememberLogos(history, discover, demo, sheetAddress)
+
+    // The demo posts a real notification: ask for the permission first, then run either way
+    // (the card says how to turn notifications on if they stay off).
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.demo.start() }
+    val startDemo = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            vm.demo.start()
+        }
+    }
 
     HomeContent(
-        state = HomeUiState(history, online, wallet, showDemo = BuildConfig.DEBUG),
+        state = HomeUiState(history, online, wallet, showDemo = BuildConfig.DEBUG, discover = discover, demo = demo),
         onCheck = { address -> sheetAddress = address },
         onOpenEntry = { entry -> onOpenToken(entry.mint ?: entry.address) },
         onRemove = { entry -> scope.launch { container.history.remove(entry.address) } },
@@ -128,6 +182,17 @@ fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit, onOpen
         },
         onOpenSettings = onOpenSettings,
         walletError = walletError,
+        actions = HomeActions(
+            onOpenRoute = onOpenRoute,
+            onOpenToken = onOpenToken,
+            onSelectDiscover = vm.discover::select,
+            onRefreshDiscover = vm.discover::refresh,
+            onStartDemo = startDemo,
+            onDismissDemo = vm.demo::dismiss,
+            onAllowNotifications = {
+                runCatching { context.startActivity(SystemAccess.appNotificationSettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            },
+        ),
     )
 
     sheetAddress?.let { address ->
@@ -143,6 +208,7 @@ fun HomeScreen(onOpenToken: (String) -> Unit, onOpenSettings: () -> Unit, onOpen
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeContent(
     state: HomeUiState,
@@ -154,9 +220,17 @@ fun HomeContent(
     onOpenSettings: () -> Unit,
     walletError: String? = null,
     now: Instant = Instant.now(),
+    actions: HomeActions = HomeActions(),
 ) {
-    Box(
-        Modifier
+    var showAllHistory by rememberSaveable { mutableStateOf(false) }
+    val empty = state.history.isEmpty()
+    val demoSection: @Composable (Boolean) -> Unit = { prominent ->
+        LiveDemoSection(state.demo, prominent, actions.onStartDemo, actions.onDismissDemo, actions.onOpenToken, actions.onAllowNotifications)
+    }
+    PullToRefreshBox(
+        isRefreshing = state.discover.refreshing,
+        onRefresh = actions.onRefreshDiscover,
+        modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .background(Brush.verticalGradient(0f to MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), 0.3f to Color.Transparent)),
@@ -166,34 +240,80 @@ fun HomeContent(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item("top") { TopRow(state.wallet, onConnect, onOpenSettings, walletError) }
+            item("top") { TopRow(state.wallet, onConnect, onOpenSettings, { actions.onOpenRoute(Routes.SEARCH) }, walletError) }
             item("check") { CheckCard(onCheck) }
+            item("shortcuts") { Shortcuts({ actions.onOpenRoute(Routes.WATCHLIST) }, { actions.onOpenRoute(Routes.WALLET) }) }
             if (!state.online) item("offline") { OfflineBanner() }
-            if (state.history.isEmpty()) {
-                item("empty") { EmptyState(state.showDemo, onCheck) }
-            } else {
+            // Empty history: the demo pitch comes first. Otherwise a running demo sits above the history.
+            if (empty || state.demo != DemoUiState.Idle) item("liveDemo") { demoSection(empty) }
+            if (!empty) {
                 item("historyLabel") {
                     SectionLabel("Recent · ${state.history.size}", Modifier.padding(top = 8.dp)) {
                         TextButton(onClick = onClearHistory) { Text("Clear", style = MaterialTheme.typography.labelMedium) }
                     }
                 }
-                items(state.history, key = { it.address }) { entry ->
+                val shown = if (showAllHistory) state.history else state.history.take(HISTORY_PREVIEW)
+                items(shown, key = { it.address }) { entry ->
                     HistoryRow(entry, now, onClick = { onOpenEntry(entry) }, onRemove = { onRemove(entry) })
                 }
-                if (state.showDemo) item("demo") { SampleChips(true, onCheck, Modifier.padding(top = 12.dp)) }
+                if (state.history.size > HISTORY_PREVIEW) {
+                    item("historyMore") {
+                        TextButton(onClick = { showAllHistory = !showAllHistory }, modifier = Modifier.fillMaxWidth().testTag("historyMore")) {
+                            Text(if (showAllHistory) "Show less" else "Show all ${state.history.size}", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                if (state.demo == DemoUiState.Idle) item("demoLink") { demoSection(false) }
+            }
+            if (state.discover.visible) {
+                item("discover") {
+                    Box(Modifier.padding(top = 8.dp)) {
+                        DiscoverSection(state.discover, actions.onSelectDiscover, actions.onRefreshDiscover, actions.onOpenToken)
+                    }
+                }
+            }
+            if (empty) {
+                item("empty") { EmptyState(state.showDemo, onCheck) }
+            } else if (state.showDemo) {
+                item("samples") { SampleChips(true, onCheck, Modifier.padding(top = 12.dp)) }
             }
             item("bottom") { Spacer(Modifier.navigationBarsPadding()) }
         }
     }
 }
 
+/**
+ * History entries carry no logo URL: learn them from the discover lists, the demo, and verdicts
+ * still in the cache (a capture fetched one moments ago), so history rows can show logos.
+ */
 @Composable
-private fun TopRow(wallet: WalletSession?, onConnect: () -> Unit, onOpenSettings: () -> Unit, walletError: String?) {
+private fun RememberLogos(history: List<HistoryEntry>, discover: DiscoverUiState, demo: DemoUiState, sheetAddress: String?) {
+    val container = LocalContext.current.appContainer
+    LaunchedEffect(discover.lists) {
+        discover.lists.values.forEach { load -> load.valueOrNull?.items?.forEach { TokenLogos.put(it.mint, it.imageUrl) } }
+    }
+    LaunchedEffect(demo) {
+        ((demo as? DemoUiState.Done)?.outcome as? DemoOutcome.Alerted)?.verdict?.let { TokenLogos.put(it.mint, it.token.imageUrl) }
+    }
+    LaunchedEffect(history, sheetAddress) {
+        history.forEach { entry ->
+            if (TokenLogos.get(entry.mint ?: entry.address) != null) return@forEach
+            val cached = container.verdicts.cached(entry.address) ?: entry.mint?.let { container.verdicts.cached(it) }
+            cached?.let { TokenLogos.put(entry.mint ?: entry.address, it.token.imageUrl) }
+        }
+    }
+}
+
+@Composable
+private fun TopRow(wallet: WalletSession?, onConnect: () -> Unit, onOpenSettings: () -> Unit, onSearch: () -> Unit, walletError: String?) {
     Column {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             SniffMark(30.dp)
             Spacer(Modifier.width(10.dp))
             Text("Sniff", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            IconButton(onClick = onSearch, modifier = Modifier.testTag("searchButton")) {
+                Icon(SniffIcons.Search, contentDescription = "Search tokens", tint = SniffTheme.colors.muted)
+            }
             WalletChip(wallet, onConnect)
             IconButton(onClick = onOpenSettings) { Icon(SniffIcons.Settings, contentDescription = "Settings", tint = SniffTheme.colors.muted) }
         }
@@ -320,7 +440,7 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
             border = BorderStroke(1.dp, SniffTheme.colors.line),
         ) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                TokenAvatar(null, entry.symbol ?: "?", SniffTheme.colors.level(entry.level), size = 40.dp)
+                TokenAvatar(TokenLogos.get(entry.mint ?: entry.address), entry.symbol ?: "?", SniffTheme.colors.level(entry.level), size = 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -367,7 +487,11 @@ private fun sourceIcon(source: CaptureSource): ImageVector = when (source) {
 }
 
 internal fun sourceLabel(entry: HistoryEntry): String = when (entry.source) {
-    CaptureSource.NOTIFICATION -> entry.sourcePackage?.let { KnownApps.label(it) } ?: "Notification"
+    CaptureSource.NOTIFICATION -> when (val pkg = entry.sourcePackage) {
+        null -> "Notification"
+        LiveDemo.DEMO_PACKAGE -> "Live demo"
+        else -> KnownApps.label(pkg)
+    }
     CaptureSource.SHARE_TEXT -> "Shared"
     CaptureSource.SHARE_IMAGE -> "Screenshot"
     CaptureSource.PASTE -> "Pasted"
@@ -379,15 +503,8 @@ internal fun sourceLabel(entry: HistoryEntry): String = when (entry.source) {
 @Composable
 private fun EmptyState(showDemo: Boolean, onCheck: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        SniffMark(56.dp, Modifier.padding(vertical = 8.dp))
-        Text("Nothing sniffed yet", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Every token you check shows up here.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = SniffTheme.colors.muted,
-        )
-        Spacer(Modifier.height(18.dp))
+        SectionLabel("Ways to sniff · every check shows up here")
+        Spacer(Modifier.height(8.dp))
         SniffCard {
             WayRow(SniffIcons.Paste, "Paste", "Drop an address or link in the box above.")
             WayRow(SniffIcons.Share, "Share", "In Telegram or X, share a message or link to Sniff.")
