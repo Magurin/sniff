@@ -6,7 +6,6 @@ import app.sniff.core.model.SwapExecuteResponse
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.WalletErrorKind
 import app.sniff.core.model.WalletException
-import app.sniff.wallet.MemoTestTransaction
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -19,11 +18,11 @@ import java.util.Base64
 
 class BuyFlowTest {
     private val api = FakeApi()
-    private val unsigned = MemoTestTransaction.build(ByteArray(32) { 7 }, "sniff buy test")
+    private val unsigned = TestTx.build()
     private val order = SwapOrderResponse(
         requestId = "req-1",
         transaction = Base64.getEncoder().encodeToString(unsigned),
-        lastValidBlockHeight = "1",
+        lastValidBlockHeight = "1000",
         inLamports = "10000000",
         outAmount = "123456789",
         outAmountUi = "1234.56789",
@@ -32,11 +31,72 @@ class BuyFlowTest {
         router = "iris",
     )
 
-    private fun service(balance: BalanceSource = BalanceSource { 1_000_000_000L }, canSign: Boolean = true) =
-        TradeService(api, FakeWallet(session(canSign)), balance) { 1_000L }
+    private fun service(
+        balance: BalanceSource = BalanceSource { 1_000_000_000L },
+        canSign: Boolean = true,
+        blockHeight: BlockHeightSource? = null,
+    ) = TradeService(api, FakeWallet(session(canSign)), balance, blockHeights = blockHeight) { 1_000L }
 
     /** What a wallet does: fills our signature slot and nothing else. */
-    private fun sign(tx: ByteArray): ByteArray = tx.copyOf().also { for (i in 1..64) it[i] = 9 }
+    private fun sign(tx: ByteArray): ByteArray = TestTx.sign(tx)
+
+    private fun orderWith(tx: ByteArray) = order.copy(transaction = Base64.getEncoder().encodeToString(tx))
+
+    @Test
+    fun quoteCarriesThePreSignCheck() = runTest {
+        api.orderResult = { order }
+        val quote = service().quoteBuy(BONK, 10_000_000L)
+        assertEquals("Checked: pays from your wallet, buys BONK", quote.check!!.summary("BONK"))
+    }
+
+    @Test
+    fun transactionForAnotherWalletIsRefusedAtQuote() = runTest {
+        api.orderResult = { orderWith(TestTx.build(signers = listOf(TestTx.OTHER_KEY))) }
+        val e = assertThrowsTrade { service().quoteBuy(BONK, 10_000_000L) }
+        assertEquals(PreSignCheck.TITLE, e.title)
+    }
+
+    @Test
+    fun wrongTransactionNeverReachesTheWallet() = runTest {
+        api.orderResult = { order }
+        val s = service()
+        val quote = s.quoteBuy(BONK, 10_000_000L)
+        // The backend's order changed under a quote built for it: refused before signing.
+        val swapped = quote.copy(order = orderWith(TestTx.build(accounts = listOf(TestTx.OTHER_KEY), lookupTables = 0)))
+        var walletOpened = false
+        assertThrowsTrade { s.executeWith(swapped) { walletOpened = true; sign(it) } }
+        assertFalse(walletOpened)
+        assertTrue(api.executeCalls.isEmpty())
+    }
+
+    @Test
+    fun expiredBlockhashIsRefusedBeforeTheWallet() = runTest {
+        api.orderResult = { order }
+        val s = service(blockHeight = { 1_001L })
+        val quote = s.quoteBuy(BONK, 10_000_000L)
+        var walletOpened = false
+        val e = assertThrowsTrade { s.executeWith(quote) { walletOpened = true; sign(it) } }
+        assertEquals("Quote expired", e.title)
+        assertFalse(walletOpened)
+    }
+
+    @Test
+    fun unknownBlockHeightDoesNotBlock() = runTest {
+        api.orderResult = { order }
+        api.executeResult = { SwapExecuteResponse("Success", "5sig", null) }
+        val s = service(blockHeight = { throw IOException("rpc down") })
+        assertEquals("5sig", s.executeWith(s.quoteBuy(BONK, 10_000_000L)) { sign(it) }.signature)
+    }
+
+    @Test
+    fun worstCaseFromOrderOrSlippage() = runTest {
+        api.orderResult = { order.copy(minOutAmountUi = "1200.5") }
+        assertEquals("1200.5", service().quoteBuy(BONK, 10_000_000L).minOutAmountUi)
+        api.orderResult = { order.copy(slippageBps = 100) }
+        assertEquals("1222.2222111", service().quoteBuy(BONK, 10_000_000L).minOutAmountUi)
+        api.orderResult = { order }
+        assertNull(service().quoteBuy(BONK, 10_000_000L).minOutAmountUi)
+    }
 
     @Test
     fun quoteShowsAmountImpactAndFee() = runTest {

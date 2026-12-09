@@ -67,7 +67,10 @@ class AppContainer(context: Context) {
     val seekerWallet: SeekerConnectWalletGateway by lazy { SeekerConnectWalletGateway(appContext, appScope) }
     val wallet: WalletGateway get() = seekerWallet
 
-    val trade: TradeService by lazy { TradeService(api, wallet, SolanaRpc(okHttp)) }
+    val trade: TradeService by lazy {
+        val rpc = SolanaRpc(okHttp)
+        TradeService(api, wallet, balances = rpc, tokens = rpc, blockHeights = rpc)
+    }
     val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
 
     /** Watched tokens. Add one after a buy with `watchlist.watch(verdict)`. */

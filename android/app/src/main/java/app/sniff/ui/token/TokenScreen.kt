@@ -91,13 +91,18 @@ import app.sniff.ui.theme.SniffType
 import app.sniff.ui.trade.BuyPanel
 import app.sniff.ui.trade.BuyTarget
 import app.sniff.ui.trade.BuyViewModel
-import app.sniff.ui.trade.DefaultTradeActions
+import app.sniff.ui.trade.SellButtonState
+import app.sniff.ui.trade.SellPanel
+import app.sniff.ui.trade.SellTarget
+import app.sniff.ui.trade.SellViewModel
 import app.sniff.ui.trade.VotePanel
 import app.sniff.ui.trade.VoteViewModel
 import app.sniff.ui.watch.WatchToggleButton
+import app.sniff.ui.trade.rememberSellButtonState
+import app.sniff.ui.trade.rememberTradeActions
 import java.time.Instant
 
-private enum class TokenSheet { BUY, VOTE }
+private enum class TokenSheet { BUY, SELL, VOTE }
 
 /** Route entry: the full token report for [address] (mint or pool). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +117,8 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     // Explicit handler: when the screen is opened from a notification on a cold start, the
     // NavHost's own back callback is sometimes not registered yet and Back would leave the app.
     BackHandler(onBack = onBack)
+    val actions = rememberTradeActions()
+    val sellButton = rememberSellButtonState(state.verdict.valueOrNull?.mint, actions, refreshKey = sheet)
 
     TokenScreenContent(
         state = state,
@@ -121,12 +128,13 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
         onRetryDetails = vm::retryDetails,
         onBuy = { sheet = TokenSheet.BUY },
         onFlag = { sheet = TokenSheet.VOTE },
+        sell = sellButton,
+        onSell = { sheet = TokenSheet.SELL },
     )
 
     val verdict = state.verdict.valueOrNull
     val open = sheet
     if (open != null && verdict != null) {
-        val actions = DefaultTradeActions(container.wallet, container.trade)
         val close = { sheet = null }
         ModalBottomSheet(
             onDismissRequest = close,
@@ -140,6 +148,10 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
                         TokenSheet.BUY -> {
                             val buy: BuyViewModel = viewModel { BuyViewModel(BuyTarget.of(verdict), actions) }
                             BuyPanel(buy, onBack = close, onDone = close)
+                        }
+                        TokenSheet.SELL -> {
+                            val sell: SellViewModel = viewModel { SellViewModel(SellTarget.of(verdict), actions) }
+                            SellPanel(sell, onBack = close, onDone = close)
                         }
                         TokenSheet.VOTE -> {
                             val vote: VoteViewModel = viewModel { VoteViewModel(verdict, actions) }
@@ -163,6 +175,8 @@ fun TokenScreenContent(
     onBuy: () -> Unit,
     onFlag: () -> Unit,
     now: Instant = Instant.now(),
+    sell: SellButtonState = SellButtonState.HIDDEN,
+    onSell: () -> Unit = {},
 ) {
     val v = state.verdict.valueOrNull
     val levelColor = SniffTheme.colors.level(v?.verdict?.level)
@@ -171,7 +185,7 @@ fun TokenScreenContent(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             if (v != null) {
-                BottomActions(v, onBuy, onFlag)
+                BottomActions(v, onBuy, onFlag, sell, onSell)
             }
         },
     ) { padding ->
@@ -598,7 +612,7 @@ private fun CommunityCard(v: VerdictResponse, onFlag: () -> Unit) {
 }
 
 @Composable
-private fun BottomActions(v: VerdictResponse, onBuy: () -> Unit, onFlag: () -> Unit) {
+private fun BottomActions(v: VerdictResponse, onBuy: () -> Unit, onFlag: () -> Unit, sell: SellButtonState, onSell: () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.border(0.dp, Color.Transparent)) {
         Column {
             HorizontalDivider(color = SniffTheme.colors.line)
@@ -607,10 +621,14 @@ private fun BottomActions(v: VerdictResponse, onBuy: () -> Unit, onFlag: () -> U
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("tokenFlag"), icon = SniffIcons.Flag)
+                // With a wallet connected: Sell sits next to Buy, enabled when the wallet holds the token.
+                if (sell.visible) {
+                    SecondaryButton("Sell", onSell, Modifier.weight(1f).testTag("tokenSell"), enabled = sell.enabled)
+                }
                 PrimaryButton(
-                    "Buy ${v.token.symbol}",
+                    if (sell.visible) "Buy" else "Buy ${v.token.symbol}",
                     onBuy,
-                    Modifier.weight(2f).testTag("tokenBuy"),
+                    Modifier.weight(if (sell.visible) 1f else 2f).testTag("tokenBuy"),
                     enabled = v.verdict.level != VerdictLevel.UNKNOWN,
                     icon = SniffIcons.Bolt,
                 )
