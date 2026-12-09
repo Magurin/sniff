@@ -70,9 +70,14 @@ import app.sniff.ui.theme.SniffType
 import app.sniff.ui.trade.BuyPanel
 import app.sniff.ui.trade.BuyTarget
 import app.sniff.ui.trade.BuyViewModel
-import app.sniff.ui.trade.DefaultTradeActions
+import app.sniff.ui.trade.SellButtonState
+import app.sniff.ui.trade.SellPanel
+import app.sniff.ui.trade.SellTarget
+import app.sniff.ui.trade.SellViewModel
 import app.sniff.ui.trade.VotePanel
 import app.sniff.ui.trade.VoteViewModel
+import app.sniff.ui.trade.rememberSellButtonState
+import app.sniff.ui.trade.rememberTradeActions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -108,7 +113,7 @@ class VerdictSheetViewModel(
     }
 }
 
-private enum class SheetMode { VERDICT, BUY, VOTE }
+private enum class SheetMode { VERDICT, BUY, SELL, VOTE }
 
 /**
  * The verdict bottom sheet over whatever is on screen. Used in-app and, through
@@ -153,17 +158,21 @@ private fun VerdictSheetFlow(
     val state by vm.state.collectAsStateWithLifecycle()
     var mode by rememberSaveable { mutableStateOf(SheetMode.VERDICT) }
     val verdict = state.valueOrNull
+    val actions = rememberTradeActions()
+    val sellButton = rememberSellButtonState(verdict?.mint, actions, refreshKey = mode)
 
     AnimatedContent(mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "sheetMode") { m ->
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             when {
                 m == SheetMode.BUY && verdict != null -> {
-                    val actions = DefaultTradeActions(container.wallet, container.trade)
                     val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions) }
                     BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
                 }
+                m == SheetMode.SELL && verdict != null -> {
+                    val sell: SellViewModel = viewModel(key = "sell:${verdict.mint}") { SellViewModel(SellTarget.of(verdict), actions) }
+                    SellPanel(sell, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
+                }
                 m == SheetMode.VOTE && verdict != null -> {
-                    val actions = DefaultTradeActions(container.wallet, container.trade)
                     val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}") { VoteViewModel(verdict, actions) }
                     VotePanel(vote, onBack = { mode = SheetMode.VERDICT; vm.load(force = false) }, onDone = { mode = SheetMode.VERDICT; vm.load(force = true) })
                 }
@@ -175,6 +184,8 @@ private fun VerdictSheetFlow(
                     onDetails = { verdict?.let { onOpenDetails(it.mint) } },
                     onBuy = { mode = SheetMode.BUY },
                     onFlag = { mode = SheetMode.VOTE },
+                    sell = sellButton,
+                    onSell = { mode = SheetMode.SELL },
                 )
             }
         }
@@ -192,6 +203,8 @@ fun VerdictSheetContent(
     onBuy: () -> Unit,
     onFlag: () -> Unit,
     modifier: Modifier = Modifier,
+    sell: SellButtonState = SellButtonState.HIDDEN,
+    onSell: () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
         val v = state.valueOrNull
@@ -200,7 +213,7 @@ fun VerdictSheetContent(
         when (state) {
             Load.Loading -> SheetSkeleton()
             is Load.Failed -> ErrorPanel(state.error, onRetry)
-            is Load.Ready -> SheetVerdict(state.value, onDetails, onBuy, onFlag)
+            is Load.Ready -> SheetVerdict(state.value, onDetails, onBuy, onFlag, sell, onSell)
         }
     }
 }
@@ -244,7 +257,14 @@ private fun SheetSkeleton() {
 }
 
 @Composable
-private fun ColumnScope.SheetVerdict(v: VerdictResponse, onDetails: () -> Unit, onBuy: () -> Unit, onFlag: () -> Unit) {
+private fun ColumnScope.SheetVerdict(
+    v: VerdictResponse,
+    onDetails: () -> Unit,
+    onBuy: () -> Unit,
+    onFlag: () -> Unit,
+    sell: SellButtonState,
+    onSell: () -> Unit,
+) {
     val unknown = v.verdict.level == VerdictLevel.UNKNOWN
     VerdictHero(
         level = v.verdict.level,
@@ -287,10 +307,23 @@ private fun ColumnScope.SheetVerdict(v: VerdictResponse, onDetails: () -> Unit, 
         )
     }
     Spacer(Modifier.height(18.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SecondaryButton("Details", onDetails, Modifier.weight(1f).testTag("sheetDetails"))
-        SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("sheetFlag"), icon = SniffIcons.Flag)
-        PrimaryButton("Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown, icon = SniffIcons.Bolt)
+    if (sell.visible) {
+        // A wallet is connected: Sell sits next to Buy on its own row (four buttons don't fit one row).
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Details", onDetails, Modifier.weight(1f).testTag("sheetDetails"))
+            SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("sheetFlag"), icon = SniffIcons.Flag)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Sell", onSell, Modifier.weight(1f).testTag("sheetSell"), enabled = sell.enabled)
+            PrimaryButton("Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown, icon = SniffIcons.Bolt)
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Details", onDetails, Modifier.weight(1f).testTag("sheetDetails"))
+            SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("sheetFlag"), icon = SniffIcons.Flag)
+            PrimaryButton("Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown, icon = SniffIcons.Bolt)
+        }
     }
     if (unknown) {
         Text(

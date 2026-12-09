@@ -9,6 +9,7 @@ import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.Vote
 import app.sniff.core.model.WalletSession
+import app.sniff.trade.TxCheck
 import app.sniff.ui.components.Format
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.UiError
@@ -37,6 +38,9 @@ sealed interface TxStage {
     data object Editing : TxStage
     data object AwaitingWallet : TxStage
     data class Bought(val signature: String, val outAmountUi: String?) : TxStage
+
+    /** A sell went through; [outSolUi] is what the quote promised, in SOL. */
+    data class Sold(val signature: String, val outSolUi: String?) : TxStage
     data class Failed(val error: UiError) : TxStage
 }
 
@@ -52,6 +56,8 @@ data class BuyUiState(
     val stage: TxStage = TxStage.Editing,
     val connecting: Boolean = false,
     val connectError: UiError? = null,
+    /** What the pre-sign check confirmed for the quote on screen. */
+    val check: TxCheck? = null,
 ) {
     val lamports: Long? get() = preset ?: Format.lamportsOf(customText)
     val canBuy: Boolean get() = wallet != null && lamports != null && stage == TxStage.Editing && quote is Load.Ready
@@ -86,17 +92,18 @@ class BuyViewModel(
     private fun requote(lamports: Long?, address: String?) {
         quoteJob?.cancel()
         if (lamports == null || address == null) {
-            _state.update { it.copy(quote = null) }
+            _state.update { it.copy(quote = null, check = null) }
             return
         }
-        _state.update { it.copy(quote = Load.Loading) }
+        _state.update { it.copy(quote = Load.Loading, check = null) }
         quoteJob = viewModelScope.launch {
-            val result = try {
-                Load.Ready(actions.quote(_state.value.target.mint, lamports))
+            val (result, check) = try {
+                val q = actions.quote(_state.value.target.mint, lamports)
+                Load.Ready(q.order) to q.check
             } catch (e: Throwable) {
-                Load.Failed(e.toUiError())
+                Load.Failed(e.toTradeUiError()) to null
             }
-            _state.update { it.copy(quote = result) }
+            _state.update { it.copy(quote = result, check = check) }
         }
     }
 
@@ -130,7 +137,7 @@ class BuyViewModel(
                 val r = actions.buy(host, s.target.mint, lamports)
                 TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi)
             } catch (e: Throwable) {
-                TxStage.Failed(e.toUiError())
+                TxStage.Failed(e.toTradeUiError())
             }
             _state.update { it.copy(stage = stage) }
         }

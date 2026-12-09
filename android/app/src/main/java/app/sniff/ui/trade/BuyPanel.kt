@@ -39,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictLevel
+import app.sniff.trade.MintCheck
+import app.sniff.trade.TxCheck
+import app.sniff.trade.formatPercent
+import app.sniff.trade.worstCaseOutUi
 import app.sniff.ui.components.ErrorPanel
 import app.sniff.ui.components.Format
 import app.sniff.ui.components.Load
@@ -51,6 +55,7 @@ import app.sniff.ui.components.UiError
 import app.sniff.ui.components.style
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
+import java.math.BigDecimal
 
 /** Stateful buy panel; [viewModel] is keyed per token by the caller. */
 @Composable
@@ -189,7 +194,7 @@ private fun BuyForm(
 }
 
 @Composable
-private fun AmountChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun AmountChip(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     Surface(
         modifier = modifier.height(44.dp).clip(CircleShape).clickable(onClick = onClick),
@@ -212,19 +217,29 @@ private fun QuoteCard(state: BuyUiState, onRetry: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = SniffTheme.colors.muted,
             )
-            Load.Loading -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(26.dp))
-                SkeletonBlock(Modifier.fillMaxWidth().height(16.dp))
-                SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(16.dp))
-            }
+            Load.Loading -> QuoteSkeleton()
             is Load.Failed -> QuoteError(quote.error, onRetry)
-            is Load.Ready -> QuoteDetails(quote.value, state.target.symbol)
+            is Load.Ready -> {
+                val q = quote.value
+                QuoteSummary(q.outAmountUi, worstCaseOutUi(q), state.target.symbol)
+                QuoteFacts(q)
+                state.check?.let { CheckLine(it, state.target.symbol) }
+            }
         }
     }
 }
 
 @Composable
-private fun QuoteError(error: UiError, onRetry: () -> Unit) {
+internal fun QuoteSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SkeletonBlock(Modifier.fillMaxWidth(0.6f).height(26.dp))
+        SkeletonBlock(Modifier.fillMaxWidth().height(16.dp))
+        SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(16.dp))
+    }
+}
+
+@Composable
+internal fun QuoteError(error: UiError, onRetry: () -> Unit) {
     Column {
         Text(error.title, style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.danger)
         Text(error.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
@@ -232,15 +247,29 @@ private fun QuoteError(error: UiError, onRetry: () -> Unit) {
     }
 }
 
+/** "You get ≈ X SYM" and, when the order says, "at least Y SYM" (the slippage limit). */
 @Composable
-private fun QuoteDetails(quote: SwapOrderResponse, symbol: String) {
-    Text("You receive about", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+internal fun QuoteSummary(outUi: String, minOutUi: String?, unit: String) {
+    Text("You get", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
     Text(
-        "${Format.amountCompact(quote.outAmountUi)} $symbol",
+        "≈ ${Format.amountCompact(outUi)} $unit",
         style = MaterialTheme.typography.headlineSmall.merge(SniffType.numeric),
         modifier = Modifier.testTag("quoteOut"),
     )
+    if (minOutUi != null) {
+        Text(
+            "at least ${Format.amountCompact(minOutUi)} $unit",
+            style = MaterialTheme.typography.bodyMedium.merge(SniffType.numeric),
+            color = SniffTheme.colors.muted,
+            modifier = Modifier.testTag("quoteMinOut"),
+        )
+    }
     Spacer(Modifier.height(12.dp))
+}
+
+/** Price impact, route and Jupiter's fee. */
+@Composable
+internal fun QuoteFacts(quote: SwapOrderResponse) {
     val impact = Format.toDouble(quote.priceImpactPct)
     val impactColor = when {
         impact == null -> SniffTheme.colors.muted
@@ -250,11 +279,23 @@ private fun QuoteDetails(quote: SwapOrderResponse, symbol: String) {
     }
     QuoteRow("Price impact", Format.percent(quote.priceImpactPct), impactColor)
     QuoteRow("Route", quote.router.replaceFirstChar { it.uppercase() })
-    if (quote.feeBps > 0) QuoteRow("Fee", "${quote.feeBps / 100.0}%")
+    QuoteRow("Fee", formatPercent(BigDecimal(quote.feeBps).movePointLeft(2).toPlainString()))
+}
+
+/** The pre-sign check result, e.g. "Checked: pays from your wallet, buys BONK". */
+@Composable
+internal fun CheckLine(check: TxCheck, symbol: String) {
+    val full = check.feePayerIsWallet && check.mint == MintCheck.SEEN
+    val color = if (full) SniffTheme.colors.noRedFlags else SniffTheme.colors.muted
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("preSignCheck"), verticalAlignment = Alignment.Top) {
+        Icon(SniffIcons.Check, null, Modifier.size(16.dp).padding(top = 2.dp), tint = color)
+        Spacer(Modifier.width(6.dp))
+        Text(check.summary(symbol), style = MaterialTheme.typography.bodySmall, color = color)
+    }
 }
 
 @Composable
-private fun QuoteRow(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
+internal fun QuoteRow(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium.merge(SniffType.numeric), color = color)
@@ -262,7 +303,12 @@ private fun QuoteRow(label: String, value: String, color: Color = MaterialTheme.
 }
 
 @Composable
-private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit) {
+private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit) =
+    DoneView(stage.signature, stage.outAmountUi?.let { "About ${Format.amountCompact(it)} $symbol" }, onDone)
+
+/** Success: check mark, what was received, signature and a Solscan link. */
+@Composable
+internal fun DoneView(signature: String, receivedLine: String?, onDone: () -> Unit) {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -273,15 +319,15 @@ private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit
         }
         Spacer(Modifier.height(14.dp))
         Text("Swap executed", style = MaterialTheme.typography.headlineSmall)
-        if (stage.outAmountUi != null) {
-            Text("About ${Format.amountCompact(stage.outAmountUi)} $symbol", style = MaterialTheme.typography.bodyLarge, color = SniffTheme.colors.muted)
+        if (receivedLine != null) {
+            Text(receivedLine, style = MaterialTheme.typography.bodyLarge, color = SniffTheme.colors.muted)
         }
         Spacer(Modifier.height(6.dp))
-        Text(Format.shortAddress(stage.signature, 8, 8), style = SniffType.mono, color = SniffTheme.colors.muted)
+        Text(Format.shortAddress(signature, 8, 8), style = SniffType.mono, color = SniffTheme.colors.muted)
         Spacer(Modifier.height(20.dp))
         SecondaryButton(
             "View on Solscan",
-            onClick = { runCatching { uri.openUri(solscanTx(stage.signature)) } },
+            onClick = { runCatching { uri.openUri(solscanTx(signature)) } },
             modifier = Modifier.fillMaxWidth(),
             icon = SniffIcons.OpenInNew,
         )
