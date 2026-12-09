@@ -86,6 +86,7 @@ import app.sniff.ui.components.StatTile
 import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.UiError
 import app.sniff.ui.components.VerdictHero
+import app.sniff.ui.share.VerdictShareButton
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 import app.sniff.ui.trade.BuyPanel
@@ -218,6 +219,7 @@ private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Uni
             Spacer(Modifier.width(8.dp))
         }
         IconButton(onClick = onRefresh) { Icon(SniffIcons.Refresh, contentDescription = "Refresh") }
+        if (v != null) VerdictShareButton(v)
         val pool = v?.market?.mainPool?.address
         if (pool != null) {
             IconButton(onClick = { runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") } }) {
