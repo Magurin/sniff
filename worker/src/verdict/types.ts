@@ -30,6 +30,8 @@ export interface Signal {
   detail: string;
   value: string | null;
   source: string;
+  /** v1.1: one plain-English line on why this fact matters to a buyer. */
+  why: string | null;
 }
 
 /** Signal plus the one-line headline used when it is the heaviest signal. Not serialized. */

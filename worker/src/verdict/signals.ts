@@ -64,6 +64,32 @@ const SRC = {
   liquidityEvents: "pools/{pool}/liquidity_events",
 } as const;
 
+/**
+ * Why each fact matters to a buyer: one plain line per signal id, the same whatever the severity
+ * (the engine replaces it for capped signals of established tokens). Never "safe" or "guaranteed".
+ */
+export const WHY: Record<SignalId, string> = {
+  mint_authority: "Whoever holds mint authority can print new tokens at any time and dilute every holder.",
+  freeze_authority: "Whoever holds freeze authority can lock any wallet's tokens so they cannot be sold.",
+  honeypot: "A honeypot lets you buy but blocks or heavily taxes selling, so the money cannot come back out.",
+  liquidity: "Liquidity is the money you sell into; a thin pool means a big loss on exit and is easy to drain.",
+  pool_age: "Most rug pulls happen within hours of a pool being created, before a track record exists.",
+  top10_share: "When a few wallets hold most of the supply, any one of them can crash the price by selling.",
+  dev_share: "A creator holding a large stake can sell it into buyers at any moment.",
+  sell_pressure: "When sells far outnumber buys, holders, often insiders, are heading for the exit.",
+  fdv_liquidity: "When the valuation dwarfs the pool, only a small part of that value can actually be sold.",
+  gt_score: "GeckoTerminal's score sums up liquidity, holders, age and token details in one number.",
+  launchpad: "Bonding-curve tokens are minutes or hours old, and most never reach a DEX listing.",
+  exit_cost: "Price impact is what you give up when you sell; it shows how much of your money can come back.",
+  unique_buyers: "Many buys from a handful of wallets usually means bots inflating the volume.",
+  holders_trend: "A shrinking holder count means people are selling out and leaving.",
+  top_holders_labeled: "Pools and exchanges hold tokens for many people, so leaving them out shows real concentration.",
+  insider_pnl: "Large wallets sitting on huge paper gains have a strong reason to sell.",
+  early_traders_exited: "When the most profitable early traders have sold, later buyers are often their exit.",
+  large_sells: "Single sells this large relative to liquidity can crash the price in one block.",
+  liquidity_removed: "Pulling liquidity out of the pool is how most rug pulls end.",
+};
+
 function sig(
   id: SignalId,
   severity: Severity,
@@ -73,7 +99,7 @@ function sig(
   source: string,
   headline: string = title,
 ): RichSignal {
-  return { id, severity, title, detail, value, source, headline };
+  return { id, severity, title, detail, value, source, why: WHY[id], headline };
 }
 
 /** "yes" / "no" / address / null -> true (active), false (revoked), null (unknown). */
