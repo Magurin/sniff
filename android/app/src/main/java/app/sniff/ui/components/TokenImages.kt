@@ -3,7 +3,9 @@ package app.sniff.ui.components
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.mutableStateMapOf
+import app.sniff.BuildConfig
 import app.sniff.SniffApp
+import coil3.util.DebugLogger
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -30,6 +32,7 @@ object TokenImages {
         val built = ImageLoader.Builder(app)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
             .crossfade(true)
+            .apply { if (BuildConfig.DEBUG) logger(DebugLogger()) }
             .build()
         // Plain AsyncImage calls elsewhere get the same loader.
         SingletonImageLoader.setSafe { built }
