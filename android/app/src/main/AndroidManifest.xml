@@ -83,6 +83,23 @@
                 android:resource="@xml/share_paths" />
         </provider>
 
+        <!-- Start-up: ML Kit and WorkManager start on demand instead of on the main thread at
+             every process start (see SniffApp). -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
         <!-- Reads the clipboard for the Quick Settings tile (needs window focus). Owner: stream C. -->
         <activity
             android:name=".capture.ClipboardCheckActivity"
