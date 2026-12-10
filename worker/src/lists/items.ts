@@ -59,10 +59,25 @@ export interface SearchGroup {
   listed: boolean;
   /** Creation time (ms) of its oldest matched pool, or null. */
   oldestPoolAt: number | null;
-  /** Its fast verdict found its listed reserve unreal (set once graded, see `settleSearch`). */
+  /**
+   * Its listed reserve is not real: before grading, one of its pools has a fake reserve (the composition pre-screen,
+   * see `screenSearch`); once graded, what its fast verdict found instead (see `settleSearch`).
+   */
   unreal?: boolean;
   /** Its fast verdict says it uses another token's name: a `borrowed_name` or `impersonation` signal (see `settleSearch`). */
   borrower?: boolean;
+  /** What the composition pre-screen found for it (`screenSearch`); absent when the token was not screened. */
+  screen?: SearchScreen;
+  /** It has no fast verdict in this answer (set by `settleSearch`). */
+  ungraded?: boolean;
+}
+
+/** A search result token as its top pools' composition shows it, before any verdict (see `searchScreenOf`). */
+export interface SearchScreen {
+  /** The liquidity its verdict would count, or null when CoinGecko lists no pool for it. */
+  liquidityUsd: number | null;
+  /** One of its pools has a fake reserve, and the token is not an established one (as for the verdict's `fake_liquidity`). */
+  fake: boolean;
 }
 
 /**
@@ -95,6 +110,40 @@ export function searchGroups(r: PoolListResponse, limit: number): SearchGroup[] 
       const t = tokens.get(mint);
       return { mint, item: itemFromPool(g.best, mint, t), totalUsd: g.total, listed: !!t?.coingecko_coin_id, oldestPoolAt: g.oldest };
     });
+}
+
+/**
+ * A pool list reduced to what `searchGroups` and `itemFromPool` read, for keeping a pool search in the cache
+ * (`searchpools:{q}`): CoinGecko's answer is about 35 KB of JSON for 20 pools, most of it per-window trade counts and
+ * volumes no list reads, and the cache also holds each entry in the isolate's memory. Reduced it is about 14 KB, the
+ * size of a search answer. `searchGroups` gives the same groups for the reduced list as for the full one;
+ * a field it starts to read has to be added here too.
+ */
+export function slimPoolList(r: PoolListResponse): PoolListResponse {
+  const ref = (x: { id: string; type: string } | undefined) => (x ? { data: { id: x.id, type: x.type } } : undefined);
+  return {
+    data: (r.data ?? []).map((p) => {
+      const a = p.attributes;
+      return {
+        id: p.id,
+        type: p.type,
+        attributes: {
+          address: a.address,
+          name: a.name,
+          pool_created_at: a.pool_created_at,
+          base_token_price_usd: a.base_token_price_usd,
+          price_change_percentage: { h24: a.price_change_percentage?.h24 },
+          volume_usd: { h24: a.volume_usd?.h24 },
+          reserve_in_usd: a.reserve_in_usd,
+        },
+        relationships: { base_token: ref(p.relationships?.base_token?.data), dex: ref(p.relationships?.dex?.data) },
+      };
+    }),
+    included: (r.included ?? []).filter(isToken).map((t) => {
+      const { address, name, symbol, image_url, coingecko_coin_id } = t.attributes;
+      return { id: t.id, type: t.type, attributes: { address, name, symbol, image_url, coingecko_coin_id } };
+    }),
+  };
 }
 
 export function itemsFromSearch(r: PoolListResponse, limit: number): TokenListItem[] {
@@ -228,7 +277,9 @@ export function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
 /**
  * Fills `level`/`headline` (and the market, see `applyVerdict`) of the first `count` items that `eligible`
  * allows from `fast` verdicts, reusing the verdict cache. A failed verdict leaves the item's level null; it
- * never fails the list. `onVerdict` sees each verdict applied, with `applyVerdict`'s answer.
+ * never fails the list. `onVerdict` sees each verdict applied, with `applyVerdict`'s answer. Once `opts.live` answers
+ * false no further verdict is started and none is applied: the caller has stopped waiting and is sending the items as
+ * they are (a search past its deadline, see `searchItems`).
  */
 export async function addLevels<T extends TokenListItem>(
   s: Services,
@@ -236,11 +287,15 @@ export async function addLevels<T extends TokenListItem>(
   count: number,
   eligible: (item: T) => boolean = () => true,
   onVerdict?: (item: T, v: VerdictResponse, unreal: boolean) => void,
+  opts: { live?: () => boolean } = {},
 ): Promise<T[]> {
+  const live = opts.live ?? (() => true);
   const targets = items.filter(eligible).slice(0, count);
   await mapLimit(targets, LEVEL_CONCURRENCY, async (item) => {
+    if (!live()) return;
     try {
       const v = await getCachedVerdict(s, item.mint, "fast");
+      if (!live()) return;
       const unreal = applyVerdict(item, v);
       onVerdict?.(item, v, unreal);
     } catch (e) {

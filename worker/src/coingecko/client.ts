@@ -130,6 +130,11 @@ const HOSTS: Record<CgMode, string> = {
 
 const NET = "/networks/solana";
 
+/** Timeout of `searchPools` (every other call: the client's `timeoutMs`, 4 s). The app waits 10 s for an answer. */
+export const SEARCH_POOLS_TIMEOUT_MS = 8000;
+/** A call with its own time limit (`get`'s `opts.timeoutMs`) retries a 5xx only with at least this much of it left. */
+export const RETRY_MIN_MS = 1000;
+
 /** Status used for timeouts and network failures. */
 export const STATUS_TIMEOUT = 504;
 export const STATUS_NETWORK = 599;
@@ -174,28 +179,39 @@ export class CoinGeckoClient {
   }
 
   /**
-   * GET with timeout and a single retry on 5xx. Upstream failures come back as `{ ok: false }`;
-   * the only throw is CgBudgetExceeded once the daily budget is used up.
+   * GET with timeout and a single retry on 5xx (never on a timeout). Upstream failures come back as `{ ok: false }`;
+   * the only throw is CgBudgetExceeded once the daily budget is used up. Each attempt gets the client's timeout.
+   * `opts.timeoutMs` instead limits the call as a whole, for callers that have only so long to answer: the retry gets
+   * what the first attempt left of it, and there is none with less than RETRY_MIN_MS left (a pool search answering 500
+   * after 6 s is retried for 2 s, not for another 8).
    */
-  async get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<CgResult<T>> {
+  async get<T>(
+    path: string,
+    query: Record<string, string | number | boolean | undefined> = {},
+    opts: { timeoutMs?: number } = {},
+  ): Promise<CgResult<T>> {
     const qs = Object.entries(query)
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
       .join("&");
     const url = `${this.base}${path}${qs ? `?${qs}` : ""}`;
     let last: CgResult<T> = { ok: false, status: STATUS_NETWORK, message: "not attempted" };
+    // Wall clock: how long the caller has been waiting.
+    const started = Date.now();
     for (let attempt = 0; attempt < 2; attempt++) {
-      last = await this.once<T>(url);
+      const left = opts.timeoutMs === undefined ? this.timeoutMs : opts.timeoutMs - (Date.now() - started);
+      if (attempt > 0 && opts.timeoutMs !== undefined && left < RETRY_MIN_MS) break;
+      last = await this.once<T>(url, left);
       if (last.ok || last.status < 500 || last.status === STATUS_TIMEOUT) return last;
     }
     return last;
   }
 
-  private async once<T>(url: string): Promise<CgResult<T>> {
+  private async once<T>(url: string, timeoutMs: number): Promise<CgResult<T>> {
     this.budget?.take();
     let res: Response;
     try {
-      res = await this.fetchFn(url, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
+      res = await this.fetchFn(url, { headers: this.headers(), signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
       const name = (e as { name?: string })?.name;
       const timeout = name === "TimeoutError" || name === "AbortError";
@@ -259,15 +275,19 @@ export class CoinGeckoClient {
     return this.get<PoolListResponse>(`${NET}/new_pools`, { include: "base_token", page: 1 });
   }
 
-  /** `/onchain/search/pools` is not under /networks; the network goes in the query. */
+  /**
+   * `/onchain/search/pools` is not under /networks; the network goes in the query. It is the one slow endpoint: a
+   * cold short query ("pump", "sol") takes 6 to 7 s, so it gets SEARCH_POOLS_TIMEOUT_MS instead of the client's 4 s,
+   * for the call as a whole (a retry after a 5xx included).
+   */
   searchPools(query: string) {
-    return this.get<PoolListResponse>(`/search/pools`, { query, network: "solana", include: "base_token", page: 1 });
+    return this.get<PoolListResponse>(`/search/pools`, { query, network: "solana", include: "base_token", page: 1 }, { timeoutMs: SEARCH_POOLS_TIMEOUT_MS });
   }
 
-  /** Up to 30 addresses per call. Unknown addresses are simply absent from `data`. */
-  tokensMulti(addresses: string[]) {
+  /** Up to 30 addresses per call. Unknown addresses are simply absent from `data`. `opts.timeoutMs`: see `get`. */
+  tokensMulti(addresses: string[], opts: { timeoutMs?: number } = {}) {
     if (addresses.length > MULTI_MAX) throw new Error(`tokensMulti takes at most ${MULTI_MAX} addresses`);
-    return this.get<TokensMultiResponse>(`${NET}/tokens/multi/${addresses.join(",")}`, { include: "top_pools", include_composition: true });
+    return this.get<TokensMultiResponse>(`${NET}/tokens/multi/${addresses.join(",")}`, { include: "top_pools", include_composition: true }, opts);
   }
 
   // ---- Analyst plan ----

@@ -68,6 +68,32 @@ export interface FakeCg {
   fail: Record<string, Failure>;
   /** endpoint name -> number of times to fail before succeeding */
   failTimes: Record<string, number>;
+  /**
+   * endpoint name -> ms before the call is answered, e.g. { search_pools_wif: 5000 }. The wait is a `setTimeout`, so
+   * fake timers drive it, and it ends early (as a timeout) when the call's signal aborts. A list gives the wait of each
+   * call in turn, e.g. { search_pools_wif: [6000, 500] }; calls past its end are answered at once.
+   */
+  delay: Record<string, number | number[]>;
+}
+
+/**
+ * `AbortSignal.timeout` built on `setTimeout`, for tests on fake timers (the native one keeps real time):
+ * `vi.spyOn(AbortSignal, "timeout").mockImplementation(timeoutSignal)`.
+ */
+export function timeoutSignal(ms: number): AbortSignal {
+  const c = new AbortController();
+  setTimeout(() => c.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")), ms);
+  return c.signal;
+}
+
+/** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts. */
+function wait(ms: number, signal: AbortSignal | null | undefined): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => reject(signal?.reason ?? Object.assign(new Error("timed out"), { name: "TimeoutError" }));
+    if (signal?.aborted) return abort();
+    signal?.addEventListener("abort", abort);
+    setTimeout(resolve, ms);
+  });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -129,10 +155,14 @@ export function fakeCoinGecko(): FakeCg {
     calls: [],
     fail: {},
     failTimes: {},
+    delay: {},
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       fake.calls.push(url);
       const { name, label } = route(url);
+      const delay = fake.delay[name];
+      const ms = Array.isArray(delay) ? delay.shift() : delay;
+      if (ms) await wait(ms, init?.signal);
       let failure = fake.fail[name];
       if (failure === undefined && (fake.failTimes[name] ?? 0) > 0) {
         fake.failTimes[name]!--;

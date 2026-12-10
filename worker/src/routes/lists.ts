@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import type { AppVars } from "../app";
+import type { PoolListResponse } from "../coingecko/types";
 import type { Env } from "../env";
 import { holdBack, SUBREQUEST_BUDGET, withBudget } from "../lists/budget";
 import { newListPools } from "../lists/discover";
-import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo, type TokenListItem } from "../lists/items";
-import { searchItems, type SearchItem } from "../lists/search";
+import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo, slimPoolList, type TokenListItem } from "../lists/items";
+import { SEARCH_LEVELS, SEARCH_MIN_LEVELS, searchItems, type SearchItem } from "../lists/search";
 import { walletTokens } from "../lists/wallet";
 import { WATCH_MAX, watchCheck } from "../lists/watch";
 import { isAddress } from "../lib/base58";
@@ -23,6 +24,13 @@ export const DISCOVER_LEVELS = 10;
 export const DISCOVER_BADGE_REUSE_SEC = 300;
 /** Cache entries a discover rebuild writes once it is graded: the list (`discover:{list}`) and its memo (`badges:…`). */
 export const DISCOVER_WRITES = 2;
+/** A CoinGecko pool search that took longer than this leaves time to grade only the first matches (see `/search`). */
+export const SEARCH_SLOW_MS = 4000;
+/**
+ * A search that is not served from its cache entry answers within this long of its start, graded as far as it got:
+ * the app stops waiting 10 s after sending the request (its read timeout), and the answer still has to travel.
+ */
+export const SEARCH_ANSWER_MS = 9000;
 
 function addressParam(raw: string | undefined): string {
   const a = (raw ?? "").trim();
@@ -67,27 +75,55 @@ listRoutes.get("/search", async (c) => {
   const s = c.var.services;
   const q = (c.req.query("q") ?? "").trim();
   if (q.length < 2 || q.length > 64) throw new ApiError("BAD_REQUEST", "q must be 2 to 64 characters.");
+  // Wall clock, not `s.now()`: the app has been waiting since about now.
+  const deadline = Date.now() + SEARCH_ANSWER_MS;
   const key = `search:${q.toLowerCase()}`;
   const cached = await s.cache.get<unknown>(key);
   if (cached) return c.json(cached);
 
-  // As for discover: fetches stop where cache writes do, and the answer's write is held back while it is graded, so
-  // `search:{q}` is always saved and the next request for it costs one read.
+  // As for discover: fetches stop where cache writes do, and the request's two writes are held back until they are
+  // made (the pool-search answer as soon as it is in, the graded answer at the end), so `search:{q}` is always saved
+  // and the next request for it costs one read.
   const budget = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true });
   const b = budget.s;
+  const releasePools = holdBack(s, 1);
   const release = holdBack(s, 1);
   let body: { q: string; items: SearchItem[]; attribution: typeof ATTRIBUTION };
+  let slow = false;
+  let complete = true;
   try {
-    const r = await b.cg.searchPools(q);
-    if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko search failed (${r.status}): ${r.message}`);
-    const items = await searchItems(b, r.data, q, LIST_MAX);
-    body = { q, items, attribution: { ...ATTRIBUTION } };
+    // CoinGecko's pool search is the slow step (6 to 7 s cold for "pump" or "sol"), so its answer is kept on its own
+    // key and written before anything is graded: the write is deferred (`waitUntil`), so it lands even when the phone
+    // has given up, and the next request for `q` starts from it.
+    const poolsKey = `searchpools:${q.toLowerCase()}`;
+    let pools = await s.cache.get<PoolListResponse>(poolsKey);
+    if (!pools) {
+      // Wall clock, not `s.now()`: this is how long the caller has already waited.
+      const started = Date.now();
+      const r = await b.cg.searchPools(q);
+      if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko search failed (${r.status}): ${r.message}`);
+      slow = Date.now() - started > SEARCH_SLOW_MS;
+      // Only what the search reads of it (about 14 KB of CoinGecko's 35): the cache also keeps its entries in memory.
+      pools = slimPoolList(r.data);
+      await s.cache.put(poolsKey, pools, TTL.search);
+    }
+    releasePools();
+    // After a slow pool search only the first matches are graded (exact matches and look-alikes come first): less to
+    // wait for in the time left. What bounds the wait is the deadline: the pre-screen and the verdicts get what is left
+    // of SEARCH_ANSWER_MS, and at that point the answer leaves with the verdicts that are in (see `searchItems`). The
+    // pool search itself gets 8 s in all, so a 502 is no later than that.
+    const r = await searchItems(b, pools, q, LIST_MAX, { levels: slow ? SEARCH_MIN_LEVELS : SEARCH_LEVELS, deadline });
+    complete = r.complete;
+    body = { q, items: r.items, attribution: { ...ATTRIBUTION } };
   } finally {
+    releasePools();
     release();
   }
-  // Out of subrequests before every match was graded (a cold search on the Free plan): the answer is kept only briefly,
-  // so the next request, which finds most of its verdicts cached (60 s), grades the rest instead of serving it for 5 min.
-  await s.cache.put(key, body, budget.refused() > 0 ? TTL.partial : TTL.search);
+  // Out of subrequests before every match was graded (a cold search on the Free plan), graded only in part after a
+  // slow pool search, or cut short by the deadline or a failed pre-screen: the answer is kept only briefly, so the next
+  // request, which skips the pool search and finds the verdicts that are in still cached (60 s), completes it instead
+  // of serving it for 5 min.
+  await s.cache.put(key, body, budget.refused() > 0 || slow || !complete ? TTL.partial : TTL.search);
   return c.json(body);
 });
 
