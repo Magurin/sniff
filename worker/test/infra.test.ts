@@ -141,6 +141,26 @@ describe("routes", () => {
     expect((await h.get(`/v1/token/${MINTS.bonk}/chart?tf=week`)).status).toBe(400);
   });
 
+  it("chart and activity of a known token whose listed pools are all lopsided (USDC): deepest pool, never NOT_FOUND", async () => {
+    // USDC's top pools are fake XLM/MONERO-style CLMM pools quoted in USDC: no main pool, but the token is known.
+    const h = harness();
+    const chart = await h.get(`/v1/token/${MINTS.usdc}/chart?tf=hour`);
+    expect(chart.status).toBe(200);
+    const j = (await chart.json()) as any;
+    expect(j).toMatchObject({ mint: MINTS.usdc, pool: "B1YkMYdKL6gwBz6qUat5BKSYxKN7DqxgjixDnoQemLSS", tf: "hour", candles: [] });
+    // Candles in the token's own price, whichever side of the pool it is on.
+    const ohlcv = h.cg.calls.find((u) => u.includes("/ohlcv/hour"))!;
+    expect(new URL(ohlcv).searchParams.get("token")).toBe(MINTS.usdc);
+    const activity = await h.get(`/v1/token/${MINTS.usdc}/activity`);
+    expect(activity.status).toBe(200);
+    expect(((await activity.json()) as any).largeTrades.length).toBeGreaterThan(0);
+    // Without Analyst, pool trades of that pool.
+    const plain = harness({ env: { CG_ANALYST: "0" } });
+    expect((await plain.get(`/v1/token/${MINTS.usdc}/activity`)).status).toBe(200);
+    // An unknown address is still NOT_FOUND.
+    expect((await h.get(`/v1/token/${MINTS.missing}/chart`)).status).toBe(404);
+  });
+
   it("holders: distribution, Analyst top list and 7-day trend", async () => {
     const j = (await (await harness().get(`/v1/token/${MINTS.pumpswap_new}/holders`)).json()) as any;
     expect(j.count).toBeGreaterThan(0);

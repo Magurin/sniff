@@ -82,10 +82,12 @@ tokenRoutes.get("/:mint/chart", async (c) => {
   if (cached) return c.json(cached);
 
   const main = await mainPoolFor(s, mint);
-  const r = await s.cg.ohlcv(main.pool, tf as "minute" | "hour" | "day", 200);
+  // No pool at all: an empty chart (the verdict says there is no market), not NOT_FOUND.
+  // Prices are the token's own, whichever side of the pool it is on.
+  const r = main.pool ? await s.cg.ohlcv(main.pool, tf as "minute" | "hour" | "day", 200, main.mint) : null;
   // A pool too new to have candles may 404: that is an empty chart, not an outage.
-  if (!r.ok && r.status !== 404) throw new ApiError("UPSTREAM", `CoinGecko OHLCV failed (${r.status}): ${r.message}`);
-  const candles = arr(r.ok ? attrs(r.data).ohlcv_list : [])
+  if (r && !r.ok && r.status !== 404) throw new ApiError("UPSTREAM", `CoinGecko OHLCV failed (${r.status}): ${r.message}`);
+  const candles = arr(r?.ok ? attrs(r.data).ohlcv_list : [])
     .filter((row): row is unknown[] => Array.isArray(row) && row.length >= 6 && Number.isFinite(Number(row[0])))
     .map((row) => [Number(row[0]), ...row.slice(1, 6)] as [number, ...unknown[]])
     .sort((a, b) => a[0] - b[0])
@@ -159,13 +161,17 @@ tokenRoutes.get("/:mint/activity", async (c) => {
 
   const main = await mainPoolFor(s, mint);
   const minUsd = Math.max(1000, (Number.isFinite(main.reserveUsd) ? main.reserveUsd : 0) * 0.01);
-  const liqSupported = s.analyst && LIQUIDITY_EVENT_DEXES.has(main.dex);
+  const pool = main.pool;
+  const liqSupported = s.analyst && pool !== null && main.dex !== null && LIQUIDITY_EVENT_DEXES.has(main.dex);
+  // Token trades (Analyst) need no pool; without a pool and without Analyst there is nothing to list (empty, not 404).
   const [trades, liq] = await Promise.all([
-    s.analyst ? s.cg.tokenTrades(main.mint, minUsd) : s.cg.poolTrades(main.pool, minUsd),
-    liqSupported ? s.cg.liquidityEvents(main.pool) : Promise.resolve(null),
+    s.analyst ? s.cg.tokenTrades(main.mint, minUsd) : pool ? s.cg.poolTrades(pool, minUsd) : Promise.resolve(null),
+    liqSupported ? s.cg.liquidityEvents(pool) : Promise.resolve(null),
   ]);
-  if (!trades.ok && !(liq && liq.ok)) {
-    throw new ApiError("UPSTREAM", `CoinGecko trades failed (${trades.ok ? 0 : trades.status}).`);
+  // No trades recorded for the pool (404) is an empty list, like a chart without candles, not an outage.
+  const tradesOk = !trades || trades.ok || trades.status === 404;
+  if (!tradesOk && !(liq && liq.ok)) {
+    throw new ApiError("UPSTREAM", `CoinGecko trades failed (${trades && !trades.ok ? trades.status : 0}).`);
   }
   const rows = (body: unknown) =>
     arr(rec(body).data)
@@ -174,7 +180,7 @@ tokenRoutes.get("/:mint/activity", async (c) => {
       .sort((a, b) => epochMs(b.block_timestamp) - epochMs(a.block_timestamp));
   const body = {
     mint: main.mint,
-    largeTrades: (trades.ok ? rows(trades.data) : [])
+    largeTrades: (trades?.ok ? rows(trades.data) : [])
       .filter((a) => (a.kind === "buy" || a.kind === "sell") && (num(a.volume_in_usd) ?? 0) >= minUsd)
       .slice(0, 50)
       .map((a) => ({
@@ -192,6 +198,6 @@ tokenRoutes.get("/:mint/activity", async (c) => {
     attribution: { ...ATTRIBUTION },
   };
   // One source failed: keep the partial answer only briefly.
-  await s.cache.put(key, body, trades.ok && (!liq || liq.ok || liq.status === 400) ? TTL.activity : TTL.partial);
+  await s.cache.put(key, body, tradesOk && (!liq || liq.ok || liq.status === 400) ? TTL.activity : TTL.partial);
   return c.json(body);
 });
