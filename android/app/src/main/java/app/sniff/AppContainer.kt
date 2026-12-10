@@ -1,6 +1,7 @@
 package app.sniff
 
 import android.content.Context
+import android.util.Log
 import app.sniff.core.model.HistoryStore
 import app.sniff.core.model.SettingsStore
 import app.sniff.core.model.SniffApi
@@ -12,6 +13,8 @@ import app.sniff.data.FixtureSniffApi
 import app.sniff.data.DataStoreHistoryStore
 import app.sniff.data.DataStoreSettingsStore
 import app.sniff.data.HttpSniffApi
+import app.sniff.data.InstallId
+import app.sniff.data.InstallIdInterceptor
 import app.sniff.notify.VerdictNotifier
 import app.sniff.trade.SolanaRpc
 import app.sniff.trade.TradeService
@@ -19,10 +22,12 @@ import app.sniff.wallet.SeekerConnectWalletGateway
 import app.sniff.watch.WatchChecker
 import app.sniff.watch.WatchNotifier
 import app.sniff.watch.WatchlistStore
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -34,13 +39,25 @@ import java.util.concurrent.TimeUnit
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    /** Process-wide scope for work that must outlive a screen. */
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * Process-wide scope for work that must outlive a screen. A failure in one launch is logged
+     * and never takes the process down (e.g. the wallet's cached-session restore at startup, or a
+     * DataStore error in a background write).
+     */
+    val appScope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> logUncaught(e) },
+    )
 
     val apiBaseUrl: String = BuildConfig.API_BASE_URL
 
+    /** Random per-install id for the backend's rate limiting (`X-Sniff-Install`). */
+    val installId: InstallId by lazy { InstallId.of(appContext) }
+
     val okHttp: OkHttpClient by lazy {
+        val apiHost = apiBaseUrl.toHttpUrl().host
         OkHttpClient.Builder()
+            // Only requests to the Sniff backend get the header; RPC and image hosts never do.
+            .addInterceptor(InstallIdInterceptor(apiHost) { installId.value })
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .callTimeout(15, TimeUnit.SECONDS)
@@ -79,7 +96,7 @@ class AppContainer(context: Context) {
     /** Watched tokens. Add one after a buy with `watchlist.watch(verdict)`. */
     val watchlist: WatchlistStore by lazy { WatchlistStore(appContext) }
     val watchNotifier: WatchNotifier by lazy { WatchNotifier(appContext) }
-    val watchChecker: WatchChecker by lazy { WatchChecker(watchlist, verdicts, watchNotifier) }
+    val watchChecker: WatchChecker by lazy { WatchChecker(watchlist, api, watchNotifier) }
 
     /** The wallet if something already built it; never builds it (for paths that must not wait). */
     fun walletIfReady(): WalletGateway? = if (seekerWalletLazy.isInitialized()) seekerWallet else null
@@ -101,5 +118,17 @@ class AppContainer(context: Context) {
             runCatching { history }
             runCatching { seekerWallet }
         }
+    }
+
+    private fun logUncaught(e: Throwable) {
+        try {
+            Log.e(TAG, "uncaught in appScope: ${e.javaClass.simpleName}", e)
+        } catch (_: RuntimeException) {
+            // Log is a stub on the JVM.
+        }
+    }
+
+    private companion object {
+        const val TAG = "SniffApp"
     }
 }

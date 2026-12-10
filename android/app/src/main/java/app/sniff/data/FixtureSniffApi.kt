@@ -8,9 +8,12 @@ import app.sniff.core.model.Depth
 import app.sniff.core.model.FlagRequest
 import app.sniff.core.model.FlagResponse
 import app.sniff.core.model.HoldersResponse
+import app.sniff.core.model.Severity
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.Vote
+import app.sniff.core.model.WatchCheckItem
+import app.sniff.core.model.WatchCheckResponse
 import kotlinx.coroutines.delay
 
 /**
@@ -72,6 +75,27 @@ class FixtureSniffApi(
         }
         votes[fixture.mint] = updated
         return FlagResponse(updated, verified = false)
+    }
+
+    /** Fixture mints on the watchlist are answered locally; the rest go to the backend in one call. */
+    override suspend fun watchCheck(mints: List<String>): WatchCheckResponse {
+        val (local, remote) = mints.partition { isFixture(it) }
+        if (local.isEmpty()) return delegate.watchCheck(mints)
+        val remoteResponse = if (remote.isEmpty()) null else delegate.watchCheck(remote)
+        delay(latencyMs)
+        val asOf = clock().toString()
+        val localItems = local.map { mint ->
+            val v = checkNotNull(Fixtures.verdictFor(mint))
+            WatchCheckItem(
+                mint = mint,
+                level = v.verdict.level,
+                headline = v.verdict.headline,
+                signalIds = v.signals.filter { it.severity == Severity.DANGER || it.severity == Severity.WARN }.map { it.id }.distinct(),
+                depth = Depth.FAST,
+                asOf = asOf,
+            )
+        }
+        return WatchCheckResponse(remoteResponse?.items.orEmpty() + localItems, remoteResponse?.attribution)
     }
 
     companion object {

@@ -23,6 +23,8 @@ import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.TokenListResponse
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletTokensResponse
+import app.sniff.core.model.WatchCheckRequest
+import app.sniff.core.model.WatchCheckResponse
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
@@ -93,6 +95,9 @@ class HttpSniffApi(
         get(url("v1", "wallet", wallet, "tokens"))
 
     override suspend fun skrName(wallet: String): NameResponse = get(url("v1", "name", wallet))
+
+    override suspend fun watchCheck(mints: List<String>): WatchCheckResponse =
+        post(url("v1", "watch", "check"), WatchCheckRequest(mints))
 
     override suspend fun swapSell(mint: String, amountRaw: String, taker: String): SwapOrderResponse =
         get(
