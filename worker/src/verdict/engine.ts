@@ -173,11 +173,13 @@ export function levelOf(signals: Signal[], hasPools: boolean): Level {
 /**
  * v1.1: a token that is not established and whose main pool is younger than a day has no track
  * record, so it never gets NO_RED_FLAGS even when only one warning (the pool age) fired.
+ * v1.4: nor does one whose 24 h rise triggers `price_spike` (a day-old +500% pump read "no red flags").
  */
 export function youngPoolFloor(level: Level, signals: Signal[], f: Facts): Level {
   if (level !== "NO_RED_FLAGS" || isEstablished(f)) return level;
   const young = signals.some((s) => s.id === "pool_age" && (s.severity === "warn" || s.severity === "danger"));
-  return young ? "CAUTION" : level;
+  const spiked = signals.some((s) => s.id === "price_spike" && s.severity === "warn");
+  return young || spiked ? "CAUTION" : level;
 }
 
 /** 0–100, higher = fewer red flags; kept inside the band of the level so it never contradicts it. */

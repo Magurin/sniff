@@ -374,19 +374,30 @@ export function honeypot(f: Facts): RichSignal | null {
   return null;
 }
 
+/**
+ * USD rounded down, for an amount under the nearly-empty line: $999.6 reads "$999", never the "$1000" of the $1k
+ * line, and "$0" means none at all. Local to the liquidity signal; `usdShort` itself rounds.
+ */
+const floorUsd = (u: number) => usdShort(u >= 10 ? Math.floor(u) : Math.floor(u * 100 + 1e-9) / 100);
+
+/** Title of a liquidity pass: "Deep liquidity" only from this much. */
+const DEEP_LIQUIDITY_USD = 250_000;
+
 export function liquidity(f: Facts): RichSignal | null {
   const p = f.mainPool;
   const curve = onBondingCurve(f);
+  // An amount in the detail reads as the value does: rounded down under the nearly-empty line.
+  const amount = (u: number) => (!curve && u < T.liquidityUsd.nearlyEmpty ? floorUsd(u) : usdShort(u));
   if (!p) {
     const real = realLiquidityUsd(f);
     if (real === null) return null;
     // Only lopsided pools are listed: the token's total reserve, or only the sane part of its pools when some are fake.
     const fake = f.pools.some((x) => x.fake);
-    return grade(real, fake ? `Leaving out pools with a reserve that cannot be real, its pools hold ${usdShort(real)}.` : `Its pools hold ${usdShort(real)} of this token in total.`, "its pools");
+    return grade(real, fake ? `Leaving out pools with a reserve that cannot be real, its pools hold ${amount(real)}.` : `Its pools hold ${amount(real)} of this token in total.`, "its pools");
   }
   const spread = spreadLiquidityUsd(f);
   if (spread !== null) {
-    return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.liquidityUsd)}.`, "its pools");
+    return grade(spread, `Its pools hold ${amount(spread)} in total; the largest one holds ${usdShort(p.liquidityUsd)}.`, "its pools");
   }
   const impact = exitImpactPct(p, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
@@ -398,7 +409,7 @@ export function liquidity(f: Facts): RichSignal | null {
     : p.liquidityUsd < LOPSIDED_NOTE_RATIO * p.reserveUsd && p.reserveUsd >= LOPSIDED_NOTE_MIN_USD
       ? ` that sellers can draw on (its listed reserve of ${usdShort(p.reserveUsd)} is mostly this token, with ${usdShort(Math.max(0, p.otherLiqUsd ?? 0))} on the other side)`
       : "";
-  return grade(p.liquidityUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.liquidityUsd)}${stale}${tail}.`, where);
+  return grade(p.liquidityUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${amount(p.liquidityUsd)}${stale}${tail}.`, where);
 
   function grade(usd: number, detail: string, where: string): RichSignal {
     const v = usdShort(usd);
@@ -407,7 +418,7 @@ export function liquidity(f: Facts): RichSignal | null {
     // v1.4: next to nothing left to sell into says more than who bought and sold, so it speaks before few_sellers.
     if (!curve && usd < T.liquidityUsd.nearlyEmpty) {
       // Rounded down, so the amount never reads as the $1k line ($999.6 is "$999", not "$1000"); "$0" is none at all.
-      const left = usdShort(usd >= 10 ? Math.floor(usd) : Math.floor(usd * 100 + 1e-9) / 100);
+      const left = floorUsd(usd);
       const s =
         left === "$0"
           ? sig("liquidity", "danger", "No liquidity left to sell into", detail, left, SRC.topPools, "No liquidity left to sell into")
@@ -416,7 +427,8 @@ export function liquidity(f: Facts): RichSignal | null {
     }
     if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, thin);
     if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, curve ? "Still on a bonding curve" : `Modest liquidity: ${v} in ${where}`);
-    return sig("liquidity", "ok", "Deep liquidity", detail, v, SRC.topPools);
+    // v1.4 wording: $50k is a pass, not "deep".
+    return sig("liquidity", "ok", usd >= DEEP_LIQUIDITY_USD ? "Deep liquidity" : "Fair liquidity", detail, v, SRC.topPools);
   }
 }
 
@@ -429,8 +441,13 @@ export function poolAge(f: Facts): RichSignal | null {
   const human = humanAge(ms);
   if (hours < T.poolAgeHours.danger) return sig("pool_age", "danger", "Brand-new pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Brand-new pool: created ${human} ago`);
   if (hours < T.poolAgeHours.warn) return sig("pool_age", "warn", "Young pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Young pool: created ${human} ago`);
-  return sig("pool_age", "ok", "Established pool", `The main pool was created ${human} ago.`, v, SRC.topPools);
+  // v1.4 wording: a pass from a day old, but "established" only from a month (the age half of `isEstablished`).
+  const title = hours < POOL_WEEK_H ? "Pool under a week old" : hours < POOL_MONTH_H ? "Pool a few weeks old" : "Established pool";
+  return sig("pool_age", "ok", title, `The main pool was created ${human} ago.`, v, SRC.topPools);
 }
+
+const POOL_WEEK_H = 7 * 24;
+const POOL_MONTH_H = ESTABLISHED_LISTED.minPoolAgeDays * 24;
 
 /** v1.1: a not-established token whose price multiplied within 24 hours. */
 export function priceSpike(f: Facts): RichSignal | null {
@@ -480,11 +497,18 @@ export function fewSellers(f: Facts): RichSignal | null {
   const sellers = tx?.sellers ?? 0;
   if (buyers < T.fewSellers.minBuyers) return null;
   const ratio = sellers / buyers;
-  const v = ratio.toFixed(2);
-  // Name the pool the counts come from: the main pool, or another one when that is where most wallets buy.
-  const where = pool === f.mainPool ? "its main pool" : `its most active pool (${dexName(pool.dex)})`;
   const b = count(buyers);
   const sl = count(sellers);
+  // v1.4 wording: the counts the detail names ("25/1,970" sellers/buyers), not a bare ratio.
+  const v = `${sl}/${b}`;
+  // Name the pool the counts come from: the main pool, or another one when that is where most wallets buy
+  // (on the main pool's own DEX, "another <DEX> pool": "its most active pool (PumpSwap)" would read as the main one).
+  const where =
+    pool === f.mainPool
+      ? "its main pool"
+      : f.mainPool && pool.dex === f.mainPool.dex
+        ? `another ${dexName(pool.dex)} pool, where most wallets buy,`
+        : `its most active pool (${dexName(pool.dex)})`;
   const headline = `${b} buyers but only ${sl} sellers in 24h`;
   if (ratio < T.fewSellers.warnRatio) {
     const detail = `${b} wallets bought in ${where} in 24 hours, only ${sl} sold.`;
@@ -829,8 +853,12 @@ export function top40Share(f: Facts): RichSignal | null {
   const detail = `The 40 largest wallets ${outside} hold ${v} of the supply.${d ? labelNote(d, listShare(f, 40), 40) : ""}`;
   const src = h.basis === "holders" ? SRC.topHolders : SRC.info;
   if (h.pct > T.top40Pct.warn) return sig("top40_share", "warn", "Supply held by a few dozen wallets", detail, v, src, `Top 40 wallets hold ${v} of supply`);
-  return sig("top40_share", "ok", "Supply spread beyond the top 40", detail, v, src);
+  // v1.4 wording: a pass up to 80%, but "spread" only while the top 40 hold at most half (as shown).
+  return sig("top40_share", "ok", shownPct(h.pct) > TOP40_MOST_PCT ? "Top 40 hold most of the supply" : "Supply spread beyond the top 40", detail, v, src);
 }
+
+/** `top40_share` pass title: above this share the top 40 "hold most of the supply". */
+const TOP40_MOST_PCT = 50;
 
 export function devShare(f: Facts): RichSignal | null {
   const pct = num(f.info?.developer_holding_percentage);
@@ -988,7 +1016,7 @@ export function exitCost(f: Facts): RichSignal | null {
     const why = "Price impact is what you give up when you sell; swaps split a sale across a listed token's pools, so this is an estimate over all of them.";
     // An estimate over many pools of an established token: at most a warning, never a scam sign.
     if (i1000 > T.exitImpact1000Pct.warn) return { ...sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 could move the price ~${v}`), why };
-    return { ...sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools), why };
+    return { ...sig("exit_cost", "ok", exitOkTitle(i1000), detail, v, SRC.topPools), why };
   }
   const detail = `Selling $100 would cost ${aboutPct(i100)} in price impact, $1,000 ${aboutPct(i1000)}.`;
   if (spreadLiquidityUsd(f) !== null && i1000 > T.exitImpact1000Pct.warn) {
@@ -1000,11 +1028,24 @@ export function exitCost(f: Facts): RichSignal | null {
   }
   if (i1000 > T.exitImpact1000Pct.danger) return sig("exit_cost", "danger", "Costly to sell", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
   if (i1000 > T.exitImpact1000Pct.warn) return sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
-  return sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools);
+  return sig("exit_cost", "ok", exitOkTitle(i1000), detail, v, SRC.topPools);
 }
 
 /** Smallest price impact (%) worth a number; below it the text says "under 0.01%". */
 const MIN_IMPACT_PCT = 0.01;
+
+/** `exit_cost` pass titles: "Cheap to exit" under this impact for $1,000 (as shown), "Moderate exit cost" from it. */
+const CHEAP_EXIT_PCT = 1;
+
+/** v1.4: title of an `exit_cost` pass, banded on the impact as shown (so a "1%" never reads "Cheap"). */
+function exitOkTitle(i1000: number): string {
+  return shownPct(i1000) < CHEAP_EXIT_PCT ? "Cheap to exit" : "Moderate exit cost";
+}
+
+/** A percentage as `pctShort` shows it, as a number: 0.996 -> 1, 19.6 -> 20. */
+function shownPct(p: number): number {
+  return Number(pctShort(p).slice(0, -1));
+}
 
 /** "about 1.2%", or "under 0.01%" for an impact that would round to 0%. */
 function aboutPct(p: number): string {
@@ -1019,16 +1060,17 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
   if (buys < T.uniqueBuyers.minBuys24h) return null;
   const ratio = buyers / buys;
   if (ratio >= T.uniqueBuyers.warnRatio) return null;
-  const v = ratio.toFixed(2);
+  // v1.4 wording: buys per wallet as a count ("24/wallet"), not a bare ratio; no number when no wallet is reported.
+  const v = buyers > 0 ? `${count(buys / buyers)}/wallet` : null;
   // v1.4: for established and issuer-backed tokens (capped to info) the text is neutral: aggregators and bots route
   // most of their trades, which is not wash trading.
   if (isEstablished(f) || isIssuerBacked(f))
-    return sig("unique_buyers", "warn", "Many buys per wallet", `The ${count(buys)} buys in 24 hours came from ${count(buyers)} wallets; aggregators and bots route many trades.`, v, SRC.topPools, `${count(buys)} buys came from ${count(buyers)} wallets`);
+    return sig("unique_buyers", "warn", "Many buys per wallet", `In its main pool, the ${count(buys)} buys in 24 hours came from ${count(buyers)} wallets; aggregators and bots route many trades.`, v, SRC.topPools, `${count(buys)} buys came from ${count(buyers)} wallets`);
   return sig(
     "unique_buyers",
     "warn",
     "Few distinct buyers",
-    `${count(buys)} buys in 24 hours came from only ${count(buyers)} wallets, a sign of bot or wash trading.`,
+    `In its main pool, ${count(buys)} buys in 24 hours came from only ${count(buyers)} wallets, a sign of bot or wash trading.`,
     v,
     SRC.topPools,
     `${count(buys)} buys came from only ${count(buyers)} wallets`,
@@ -1077,14 +1119,27 @@ export function insiderPnl(f: Facts): RichSignal | null {
   const big = withPnl.filter((h) => (num(h.unrealized_pnl_percentage) ?? 0) >= T.insiderPnlPct.warn);
   const v = `${big.length}/${top5.length}`;
   if (big.length > 0) {
+    // `best` is the largest gain, so it is "about" that much, never "or more".
     const best = Math.max(...big.map((h) => num(h.unrealized_pnl_percentage) ?? 0));
     const mult = ratioShort(1 + best / 100);
     const n = top5.length;
-    const who = big.length === 1 ? `1 of the ${n} largest wallets is` : `${big.length} of the ${n} largest wallets are`;
-    return sig("insider_pnl", "warn", "Early wallets sitting on big gains", `${who} up ${mult} or more and could sell into buyers.`, v, SRC.topHolders, `${big.length} of the top ${n} wallets ${big.length === 1 ? "is" : "are"} up ${mult}+ on paper`);
+    if (big.length === 1)
+      return sig("insider_pnl", "warn", "Early wallets sitting on big gains", `1 of the ${n} largest wallets is up about ${mult} and could sell into buyers.`, v, SRC.topHolders, `1 of the top ${n} wallets is up ${mult} on paper`);
+    return sig(
+      "insider_pnl",
+      "warn",
+      "Early wallets sitting on big gains",
+      `${big.length} of the ${n} largest wallets are up ${INSIDER_MULT} or more (the most, ${mult}) and could sell into buyers.`,
+      v,
+      SRC.topHolders,
+      `${big.length} of the top ${n} wallets are up ${INSIDER_MULT} or more on paper`,
+    );
   }
-  return sig("insider_pnl", "ok", "No outsized paper gains", `None of the ${top5.length} largest wallets is up 20x or more.`, v, SRC.topHolders);
+  return sig("insider_pnl", "ok", "No outsized paper gains", `None of the ${top5.length} largest wallets is up ${INSIDER_MULT} or more.`, v, SRC.topHolders);
 }
+
+/** The `insider_pnl` line as a multiple: +1900% is "20x". */
+const INSIDER_MULT = ratioShort(1 + T.insiderPnlPct.warn / 100);
 
 export function earlyTradersExited(f: Facts): RichSignal | null {
   const traders = f.topTraders?.data?.attributes?.traders;
@@ -1097,9 +1152,9 @@ export function earlyTradersExited(f: Facts): RichSignal | null {
     const sold = num(t.total_sell_token_amount);
     return bought !== null && sold !== null && bought > 0 && sold >= bought * 0.99;
   }).length;
-  const v = `${exited}/${top.length}`;
-  if (exited >= 3) return sig("early_traders_exited", "info", "Early traders cashed out", `${exited} of the ${top.length} most profitable traders have sold their whole position.`, v, SRC.topTraders, `${exited} of the ${top.length} top traders already sold out`);
-  return sig("early_traders_exited", "ok", "Top traders still holding", `${top.length - exited} of the ${top.length} most profitable traders still hold the token.`, v, SRC.topTraders);
+  if (exited >= 3) return sig("early_traders_exited", "info", "Early traders cashed out", `${exited} of the ${top.length} most profitable traders have sold their whole position.`, `${exited}/${top.length}`, SRC.topTraders, `${exited} of the ${top.length} top traders already sold out`);
+  // v1.4 wording: the pass counts who still holds, as its title and detail do.
+  return sig("early_traders_exited", "ok", "Top traders still holding", `${top.length - exited} of the ${top.length} most profitable traders still hold the token.`, `${top.length - exited}/${top.length}`, SRC.topTraders);
 }
 
 export function largeSells(f: Facts): RichSignal | null {
@@ -1120,7 +1175,9 @@ export function largeSells(f: Facts): RichSignal | null {
     "large_sells",
     "warn",
     "Large sells",
-    `${big.length} sell${big.length === 1 ? "" : "s"} in the last 24 hours each exceeded 5% of the token's liquidity; the largest was ${usdShort(max)} (${pctShort(share)}).`,
+    big.length === 1
+      ? `1 sell in the last 24 hours exceeded 5% of the token's liquidity: ${usdShort(max)} (${pctShort(share)}).`
+      : `${big.length} sells in the last 24 hours each exceeded 5% of the token's liquidity; the largest was ${usdShort(max)} (${pctShort(share)}).`,
     String(big.length),
     SRC.trades,
     `${big.length} large sell${big.length === 1 ? "" : "s"} in 24h, up to ${pctShort(share)} of liquidity`,
@@ -1172,6 +1229,9 @@ export function lpUnlocked(f: Facts): RichSignal | null {
   const locked = num(d.locked_liquidity_percentage);
   if (locked === null) return null;
   const v = pctShort(Math.min(100, Math.max(0, locked)));
+  // A share that rounds to 0% is none at all, not "only 0%... the rest".
+  if (locked < T.lpUnlocked.warnBelowLockedPct && v === "0%")
+    return sig("lp_unlocked", "warn", "Liquidity not locked", "None of the main pool's liquidity is locked or burned; all of it can be withdrawn at any time.", v, SRC.pool, "Pool liquidity is not locked");
   if (locked < T.lpUnlocked.warnBelowLockedPct)
     return sig("lp_unlocked", "warn", "Liquidity not locked", `Only ${v} of the main pool's liquidity is locked or burned; the rest can be withdrawn at any time.`, v, SRC.pool, `Only ${v} of pool liquidity is locked`);
   return sig("lp_unlocked", "ok", "Liquidity locked", `${v} of the main pool's liquidity is locked or burned.`, v, SRC.pool);
@@ -1195,8 +1255,15 @@ export function drawdown(f: Facts): RichSignal | null {
   const detail = `The price is ${pctShort(fall)} below its peak of the last 7 days, reached ${when} earlier.`;
   if (fall >= T.drawdownPct.danger) return sig("drawdown", "danger", "Collapsed from its peak", detail, v, SRC.tokenOhlcv, `Price ${pctShort(fall)} below its 7-day peak`);
   if (fall >= T.drawdownPct.warn) return sig("drawdown", "warn", "Far below its peak", detail, v, SRC.tokenOhlcv, `Price ${pctShort(fall)} below its 7-day peak`);
-  return sig("drawdown", "ok", "Holding up vs its peak", detail, v, SRC.tokenOhlcv);
+  // v1.4 wording (severity unchanged): a 60% fall is a pass below the warn line, never "holding up".
+  const shown = shownPct(fall);
+  const title = shown < DRAWDOWN_NEAR_PCT ? "Near its 7-day peak" : shown < DRAWDOWN_WELL_BELOW_PCT ? "Below its 7-day peak" : "Well below its 7-day peak";
+  return sig("drawdown", "ok", title, detail, v, SRC.tokenOhlcv);
 }
+
+/** `drawdown` pass titles: under 20% "near" the peak, 20–50% "below", 50% up to the warn line "well below". */
+const DRAWDOWN_NEAR_PCT = 20;
+const DRAWDOWN_WELL_BELOW_PCT = 50;
 
 export function holdersTrend(f: Facts): RichSignal | null {
   const list = f.holdersChart?.data?.attributes?.token_holders_list;
