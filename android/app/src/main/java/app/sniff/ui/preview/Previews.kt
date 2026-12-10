@@ -171,7 +171,7 @@ private fun VerdictSheetNarrowPreview(@PreviewParameter(VerdictFixtureProvider::
     VerdictSheetContent(v.mint, Load.Ready(v), {}, {}, {}, {}, {})
 }
 
-@Preview(name = "Search rows: look-alike, not checked", widthDp = 400)
+@Preview(name = "Search rows: look-alike, not the real one, not checked", widthDp = 400)
 @Composable
 private fun TokenListRowsPreview() = PreviewSurface {
     val wif = TokenListItem(
@@ -187,6 +187,7 @@ private fun TokenListRowsPreview() = PreviewSurface {
     )
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TokenListRow(wif, onClick = {})
+        TokenListRow(wif.copy(mint = "WifSol1111", name = "Wif on Sol", liquidityUsd = "2400000", level = VerdictLevel.NO_RED_FLAGS), onClick = {})
         TokenListRow(wif.copy(mint = "other", symbol = "NEWT", name = "Newt", level = null, lookalikeOf = null), onClick = {})
     }
 }
