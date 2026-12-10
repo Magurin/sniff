@@ -106,6 +106,19 @@ export const PROJECT_CAP: Partial<Record<SignalId, { max: Severity; why: string 
   },
 };
 
+const ESTABLISHED_SELL_CAP = {
+  max: "info" as Severity,
+  why: "Arbitrage bots trade long-listed tokens all day, so a run of small sells is normal unless the price is also falling.",
+};
+
+/** Main-pool price down at least 10% over the last hour (or 20% over 6 h). */
+export function priceFalling(f: Facts): boolean {
+  const pc = f.mainPool?.attrs.price_change_percentage;
+  const h1 = Number(pc?.h1);
+  const h6 = Number(pc?.h6);
+  return (Number.isFinite(h1) && h1 <= -10) || (Number.isFinite(h6) && h6 <= -20);
+}
+
 function cap(s: RichSignal, rule: { max: Severity; why: string } | undefined): RichSignal {
   if (!rule || RANK[s.severity] <= RANK[rule.max]) return s;
   return { ...s, severity: rule.max, why: rule.why };
@@ -128,7 +141,10 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
     out = out
       // Top traders of long-listed tokens include airdrop recipients and market makers: not informative.
       .filter((s) => s.id !== "early_traders_exited")
-      .map((s) => cap(s, ESTABLISHED_CAP[s.id]));
+      .map((s) => cap(s, ESTABLISHED_CAP[s.id]))
+      // Trade counts of long-listed tokens are dominated by arbitrage bots: many small sells alone are
+      // noise. Heavy selling stays a warning only while the price is actually falling.
+      .map((s) => (s.id === "sell_pressure" && !priceFalling(f) ? cap(s, ESTABLISHED_SELL_CAP) : s));
   }
   if (isIssuerBacked(f)) out = out.map((s) => cap(s, ISSUER_CAP[s.id]));
   else if (f.info?.gt_verified === true && !!coinIdOf(f) && isEstablished(f)) out = out.map((s) => cap(s, PROJECT_CAP[s.id]));

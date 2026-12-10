@@ -501,3 +501,28 @@ describe("property: level(full) >= level(fast) on the same facts", () => {
     expect(full.signals.find((s) => s.id === "top10_share")!.severity).toBe("danger");
   });
 });
+
+describe("established tokens: sell pressure needs a falling price", () => {
+  const listed = { coingecko_coin_id: "x", gt_verified: true };
+  const sells = (h1: string) =>
+    facts({
+      info: listed,
+      pool: {
+        pool_created_at: new Date(V12_NOW - 200 * 86_400_000).toISOString(),
+        reserve_in_usd: "2000000",
+        base_token_liquidity_usd: "1000000",
+        quote_token_liquidity_usd: "1000000",
+        price_change_percentage: { m5: "0", h1, h6: "0", h24: "0" } as any,
+        transactions: { h1: { buys: 10, sells: 310 }, h24: { buys: 900, sells: 900, buyers: 300, sellers: 300 } } as any,
+        volume_usd: { h1: "50000", h24: "1000000" } as any,
+      },
+    });
+  const sev = (f: Facts) => computeSignals(f, "fast").find((s) => s.id === "sell_pressure")?.severity;
+
+  it("bot-driven sells on a flat price are only a note", () => {
+    expect(sev(sells("-1"))).toBe("info");
+  });
+  it("heavy selling while the price falls stays a warning or worse", () => {
+    expect(["warn", "danger"]).toContain(sev(sells("-15")));
+  });
+});
