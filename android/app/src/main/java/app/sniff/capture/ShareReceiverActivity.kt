@@ -82,7 +82,8 @@ class ShareReceiverActivity : ComponentActivity() {
         checking.value = null
         state.value = CaptureUiState.Reading
 
-        if (intent.action == CaptureIntents.ACTION_FLAG_TOKEN && CaptureIntents.isInternal(intent)) {
+        val alertAction = intent.action == CaptureIntents.ACTION_FLAG_TOKEN || intent.action == CaptureIntents.ACTION_OPEN_VERDICT
+        if (alertAction && CaptureIntents.isInternal(intent)) {
             val mint = intent.getStringExtra(CaptureIntents.EXTRA_MINT)?.trim().orEmpty()
             if (mint.isEmpty()) {
                 state.value = CaptureUiState.NoAddress
@@ -92,7 +93,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 VerdictNotifier.cancel(this, intent.getIntExtra(CaptureIntents.EXTRA_NOTIFICATION_ID, 0))
             }
             // The alert already wrote history; the sheet only refreshes that entry.
-            checking.value = Target(mint, source = null, openVote = true)
+            checking.value = Target(mint, source = null, openVote = intent.action == CaptureIntents.ACTION_FLAG_TOKEN)
             return
         }
 

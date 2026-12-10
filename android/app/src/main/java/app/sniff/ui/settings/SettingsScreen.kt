@@ -152,7 +152,7 @@ private fun WalletCard(wallet: WalletSession?, actions: SettingsActions) {
         SectionLabel("Wallet")
         Spacer(Modifier.height(12.dp))
         if (wallet == null) {
-            Text("Connect a wallet to flag tokens and buy. Sniff never sees your keys.", style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+            Text("Connect a wallet to vote on tokens and buy. Sniff never sees your keys.", style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
             Spacer(Modifier.height(12.dp))
             SeekerConnectButton(onClick = actions.onConnect, modifier = Modifier.fillMaxWidth())
         } else {
@@ -199,7 +199,7 @@ private fun CaptureCard(state: SettingsUiState, actions: SettingsActions) {
             onAction = actions.onOpenListenerSettings,
         )
         AccessRow(
-            title = "Verdict alerts",
+            title = "Verdict alerts over your chats",
             granted = state.canPostNotifications,
             action = if (state.canPostNotifications) null else "Allow",
             onAction = actions.onRequestNotifications,

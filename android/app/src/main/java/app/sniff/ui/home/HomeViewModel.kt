@@ -15,7 +15,7 @@ class HomeViewModel(
     canNotify: () -> Boolean,
 ) : ViewModel() {
     val discover = DiscoverFeed(api, viewModelScope)
-    val demo = LiveDemoController(demo, viewModelScope, risky = discover::riskyNewToken, canNotify = canNotify)
+    val demo = LiveDemoController(demo, viewModelScope, risky = { discover.awaitRiskyNewToken() }, canNotify = canNotify)
 
     init {
         discover.start()
@@ -29,7 +29,7 @@ class HomeViewModel(
                 alert = { verdict ->
                     // A demo repeated for the same token must alert again, not update silently.
                     notifications.cancel(VerdictNotifier.notificationId(verdict.mint))
-                    container.notifier.show(verdict)
+                    container.notifier.show(verdict, sourceLabel = LiveDemo.SOURCE_LABEL)
                 },
             )
             return HomeViewModel(container.api, demo, canNotify = { container.notifier.canNotify() })

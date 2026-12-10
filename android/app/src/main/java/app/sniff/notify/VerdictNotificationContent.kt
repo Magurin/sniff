@@ -1,20 +1,29 @@
 package app.sniff.notify
 
 import app.sniff.core.model.Severity
+import app.sniff.core.model.SignalIds
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
+import java.math.BigDecimal
+import java.math.RoundingMode
 
 /** Texts of a verdict notification. Android-free for unit tests. */
 data class VerdictNotificationContent(
-    /** "<Level>: <headline>". */
+    /** "<Level> · $SYMBOL", e.g. "Danger · $MFROG". */
     val title: String,
-    /** Collapsed line: "<SYMBOL> · <name>". */
+    /** Collapsed line: the verdict headline. */
     val text: String,
-    /** Expanded: token line, up to two more red flags, and the attribution line. */
+    /** Expanded: headline, exit cost, up to two more red flags, and where the address came from. */
     val bigText: String,
+    /** Shown once, as the notification's sub text. */
+    val attribution: String = ATTRIBUTION,
 ) {
     companion object {
         const val ATTRIBUTION = "Data: CoinGecko"
+
+        /** Action labels, shared with the summary and tests. */
+        const val ACTION_FULL_REPORT = "Full report"
+        const val ACTION_VOTE = "Vote"
 
         fun levelLabel(level: VerdictLevel): String = when (level) {
             VerdictLevel.DANGER -> "Danger"
@@ -23,30 +32,64 @@ data class VerdictNotificationContent(
             VerdictLevel.UNKNOWN -> "Unknown"
         }
 
-        fun of(response: VerdictResponse): VerdictNotificationContent {
+        /**
+         * @param sourceLabel name of the app the address arrived in ("Telegram", "Live demo"); the
+         *   expanded text ends with "From <sourceLabel>". Null for alerts without a chat source.
+         */
+        fun of(response: VerdictResponse, sourceLabel: String? = null): VerdictNotificationContent {
             val level = response.verdict.level
-            val headline = response.verdict.headline.trim()
             val label = levelLabel(level)
-            val title = if (headline.isEmpty() || headline.equals(label, ignoreCase = true)) label else "$label: $headline"
+            val title = "$label · ${tokenLabel(response)}"
+            val headline = response.verdict.headline.trim().takeUnless { it.isEmpty() || it.equals(label, ignoreCase = true) }
+            val text = headline ?: tokenLine(response)
 
-            val symbol = response.token.symbol.trim().ifEmpty { shortAddress(response.mint) }
-            val name = response.token.name.trim()
-            val tokenLine = if (name.isEmpty() || name.equals(symbol, ignoreCase = true)) symbol else "$symbol · $name"
-
+            val exitCost = exitCostSentence(response.exit.impactPct1000)
             // The headline usually repeats the first red flag; show the next ones.
             val flags = response.signals
                 .filter { it.severity == Severity.DANGER || it.severity == Severity.WARN }
+                .filterNot { exitCost != null && it.id == SignalIds.EXIT_COST }
                 .map { it.title.trim() }
-                .filter { it.isNotEmpty() && !headline.contains(it, ignoreCase = true) }
+                .filter { it.isNotEmpty() && (headline == null || !headline.contains(it, ignoreCase = true)) }
                 .distinct()
                 .take(2)
             val big = buildString {
-                append(tokenLine)
+                append(text)
+                exitCost?.let { append('\n').append(it) }
                 flags.forEach { append("\n• ").append(it) }
-                append('\n').append(ATTRIBUTION)
+                sourceLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\nFrom ").append(it) }
             }
-            return VerdictNotificationContent(title, tokenLine, big)
+            return VerdictNotificationContent(title, text, big)
         }
+
+        /** "$SYMBOL", or the short address when the token has no usable symbol. */
+        fun tokenLabel(response: VerdictResponse): String {
+            val symbol = response.token.symbol.trim().removePrefix("$").trim()
+            return if (symbol.isEmpty() || symbol.none { it.isLetterOrDigit() }) shortAddress(response.mint) else "$$symbol"
+        }
+
+        /** "MFROG · Moon Frog": used when the verdict has no headline of its own. */
+        private fun tokenLine(response: VerdictResponse): String {
+            val symbol = response.token.symbol.trim().takeIf { s -> s.any { it.isLetterOrDigit() } } ?: shortAddress(response.mint)
+            val name = response.token.name.trim()
+            return if (name.isEmpty() || name.equals(symbol, ignoreCase = true)) symbol else "$symbol · $name"
+        }
+
+        /**
+         * "Selling $1k costs ~28%": the price impact of a $1,000 sell, from `exit.impactPct1000`.
+         * Null when unknown or below [MIN_EXIT_COST_PCT] (not worth a line on a liquid token).
+         */
+        fun exitCostSentence(impactPct1000: String?): String? {
+            val pct = impactPct1000?.trim()?.toBigDecimalOrNull() ?: return null
+            if (pct < MIN_EXIT_COST_PCT) return null
+            val shown = if (pct >= BigDecimal.TEN) {
+                pct.setScale(0, RoundingMode.HALF_UP).toPlainString()
+            } else {
+                pct.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+            }
+            return "Selling \$1k costs ~$shown%"
+        }
+
+        private val MIN_EXIT_COST_PCT = BigDecimal.ONE
 
         /** Label of the "Mute" action, kept short for the action row: "Mute Telegram". */
         fun muteLabel(appLabel: String): String {
@@ -59,6 +102,9 @@ data class VerdictNotificationContent(
         /** Toast after muting: what changed and how to undo it. */
         fun mutedToast(appLabel: String): String =
             "Sniff stopped reading ${appLabel.trim().ifEmpty { "this app" }}. Turn it back on in Settings."
+
+        /** Title of the group summary when several alerts are in the shade. */
+        fun summaryTitle(count: Int): String = if (count == 1) "1 token alert" else "$count token alerts"
 
         fun shortAddress(address: String): String =
             if (address.length <= 10) address else address.take(4) + "…" + address.takeLast(4)

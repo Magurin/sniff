@@ -13,6 +13,7 @@ import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,14 +68,48 @@ class LiveDemoTest {
     }
 
     @Test
-    fun rotationUsesARiskyNewTokenWhenKnown() {
+    fun rotationLeadsWithARiskyNewTokenWhenKnown() {
         assertEquals(listOf(LiveDemo.WIF, LiveDemo.BONK, LiveDemo.WIF), (0..2).map { LiveDemo.tokenFor(it, null) })
-        val risky = item("RiskyMint111", "RUG", VerdictLevel.DANGER)
+        val risky = item("RiskyMint111", "\$RUG", VerdictLevel.DANGER)
         assertEquals(
-            listOf(LiveDemo.WIF, DemoToken("RUG", "RiskyMint111"), LiveDemo.BONK, LiveDemo.WIF),
+            listOf(DemoToken("RUG", "RiskyMint111"), LiveDemo.WIF, LiveDemo.BONK, DemoToken("RUG", "RiskyMint111")),
             (0..3).map { LiveDemo.tokenFor(it, risky) },
         )
         assertEquals("a listed demo token is not repeated", LiveDemo.BONK, LiveDemo.tokenFor(1, item(LiveDemo.BONK.mint, "BONK")))
+    }
+
+    @Test
+    fun controllerWaitsForTheRiskyPickAndLeadsWithIt() = runTest {
+        val riskyMint = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
+        val riskyVerdict = Fixtures.verdictFor(riskyMint, "danger")
+        val verdicts = FakeVerdicts(mapOf(riskyMint to { riskyVerdict }, LiveDemo.WIF.mint to { wif }))
+        val demo = LiveDemo("app.sniff", TokenCheck(verdicts, history) { 42L }) { alerts += it }
+        val controller = LiveDemoController(
+            demo,
+            this,
+            risky = {
+                kotlinx.coroutines.delay(500)
+                item(riskyMint, "RUG", VerdictLevel.DANGER)
+            },
+            canNotify = { true },
+            stepDelayMs = 10,
+        )
+        controller.start()
+        runCurrent()
+        assertEquals(DemoUiState.Preparing, controller.state.value)
+        advanceUntilIdle()
+        val done = controller.state.value as DemoUiState.Done
+        assertEquals(DemoToken("RUG", riskyMint), done.token)
+        assertEquals(VerdictLevel.DANGER, (done.outcome as DemoOutcome.Alerted).verdict.verdict.level)
+        assertEquals("Live demo", LiveDemo.SOURCE_LABEL)
+    }
+
+    @Test
+    fun failingRiskyPickFallsBackToWif() = runTest {
+        val controller = LiveDemoController(demo, this, risky = { error("offline") }, canNotify = { true }, stepDelayMs = 10)
+        controller.start()
+        advanceUntilIdle()
+        assertEquals(LiveDemo.WIF, (controller.state.value as DemoUiState.Done).token)
     }
 
     @Test

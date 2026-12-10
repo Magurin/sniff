@@ -50,6 +50,16 @@ class SearchModel(
         launchSearch(q, debounceMs)
     }
 
+    /**
+     * Starts with [text] already typed (a ticker entered in the home field): searches right away,
+     * without the typing debounce. Ignored once the user has typed something.
+     */
+    fun prefill(text: String) {
+        if (text.isBlank() || _state.value.query.isNotEmpty()) return
+        _state.update { it.copy(query = text, address = addressIn(text)) }
+        searchTerm(text)?.let { launchSearch(it, 0) }
+    }
+
     fun retry() {
         searchTerm(_state.value.query)?.let { launchSearch(it, 0) }
     }
@@ -86,6 +96,10 @@ class SearchModel(
     }
 }
 
-class SearchViewModel(api: SniffApi) : ViewModel() {
+class SearchViewModel(api: SniffApi, initialQuery: String = "") : ViewModel() {
     val model = SearchModel(api, viewModelScope)
+
+    init {
+        model.prefill(initialQuery)
+    }
 }

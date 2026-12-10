@@ -58,18 +58,30 @@ import app.sniff.ui.components.TokenLogos
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 
-/** Search by ticker, name or address (`GET /v1/search`). Owner: stream HOME. */
+/**
+ * Search by ticker, name or address (`GET /v1/search`). Owner: stream HOME.
+ *
+ * @param initialQuery text typed in the home field that is not an address (a ticker): searched
+ *   right away, with the keyboard left closed so the results are in view.
+ */
 @Composable
-fun SearchScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
+fun SearchScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, initialQuery: String = "") {
     val context = LocalContext.current
     val container = context.appContainer
-    val vm: SearchViewModel = viewModel { SearchViewModel(container.api) }
+    val vm: SearchViewModel = viewModel { SearchViewModel(container.api, initialQuery) }
     val state by vm.model.state.collectAsStateWithLifecycle()
     remember { TokenLogos.init(context) }
     LaunchedEffect(state.results) {
         state.results?.valueOrNull?.items?.forEach { TokenLogos.put(it.mint, it.imageUrl) }
     }
-    SearchContent(state, onQuery = vm.model::onQuery, onBack = onBack, onOpenToken = onOpenToken, onRetry = vm.model::retry)
+    SearchContent(
+        state,
+        onQuery = vm.model::onQuery,
+        onBack = onBack,
+        onOpenToken = onOpenToken,
+        onRetry = vm.model::retry,
+        autoFocus = initialQuery.isBlank(),
+    )
 }
 
 @Composable

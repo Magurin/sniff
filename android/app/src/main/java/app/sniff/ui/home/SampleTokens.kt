@@ -3,8 +3,8 @@ package app.sniff.ui.home
 import app.sniff.core.model.VerdictLevel
 import app.sniff.data.Fixtures
 
-/** A token the empty state offers to try. */
-data class SampleToken(val label: String, val address: String, val level: VerdictLevel? = null)
+/** A token the "Try one" chips offer. [risky]: picked live from "New on Solana" for its red flags. */
+data class SampleToken(val label: String, val address: String, val level: VerdictLevel? = null, val risky: Boolean = false)
 
 object SampleTokens {
     /** Real mainnet tokens, checked live. */

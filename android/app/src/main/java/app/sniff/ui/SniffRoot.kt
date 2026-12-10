@@ -32,7 +32,12 @@ import app.sniff.ui.search.SearchScreen
 import app.sniff.ui.wallet.WalletScreen
 import app.sniff.ui.watch.WatchlistScreen
 
-/** Navigation routes. Open the token screen from outside with [SniffIntents.openToken]. */
+/**
+ * Navigation routes. Open the token screen from outside with [SniffIntents.openToken].
+ *
+ * [HOME] and [SEARCH] take optional query arguments; navigate to the plain route (or the
+ * builders below), never to the `*_PATTERN` strings.
+ */
 object Routes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home"
@@ -42,7 +47,18 @@ object Routes {
     const val WATCHLIST = "watchlist"
     const val WALLET = "wallet"
 
+    const val ARG_DEMO = "demo"
+    const val ARG_QUERY = "q"
+    internal const val HOME_PATTERN = "$HOME?$ARG_DEMO={$ARG_DEMO}"
+    internal const val SEARCH_PATTERN = "$SEARCH?$ARG_QUERY={$ARG_QUERY}"
+
     fun token(address: String) = "token/" + Uri.encode(address)
+
+    /** Home that starts the live demo right away (the end of onboarding). */
+    fun homeWithDemo() = "$HOME?$ARG_DEMO=true"
+
+    /** Search with [query] already typed. */
+    fun search(query: String) = "$SEARCH?$ARG_QUERY=" + Uri.encode(query)
 }
 
 /**
@@ -62,7 +78,7 @@ fun SniffRoot(container: AppContainer, pendingMint: StateFlow<String?>, onMintCo
         if (done != null) {
             val nav = rememberNavController()
             // Fixed at first composition: finishing onboarding navigates instead of swapping the graph.
-            val start = remember { if (done) Routes.HOME else Routes.ONBOARDING }
+            val start = remember { if (done) Routes.HOME_PATTERN else Routes.ONBOARDING }
             SniffNavHost(nav, startDestination = start)
             LaunchedEffect(mint) {
                 val m = mint ?: return@LaunchedEffect
@@ -85,19 +101,33 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
         popExitTransition = { slideOutHorizontally { it / 5 } + fadeOut() },
     ) {
         composable(Routes.ONBOARDING) {
-            OnboardingScreen(onFinished = {
-                nav.navigate(Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+            OnboardingScreen(onFinished = { showDemo ->
+                nav.navigate(if (showDemo) Routes.homeWithDemo() else Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
             })
         }
-        composable(Routes.HOME) {
+        composable(
+            Routes.HOME_PATTERN,
+            arguments = listOf(navArgument(Routes.ARG_DEMO) { type = NavType.BoolType; defaultValue = false }),
+        ) { entry ->
+            val autoDemo = entry.savedStateHandle.get<Boolean>(Routes.ARG_DEMO) ?: false
             HomeScreen(
                 onOpenToken = { nav.navigate(Routes.token(it)) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) { launchSingleTop = true } },
                 onOpenRoute = { nav.navigate(it) { launchSingleTop = true } },
+                autoStartDemo = autoDemo,
+                // Once: back on home later (or after rotation) the demo does not start again.
+                onAutoStartDemoConsumed = { entry.savedStateHandle[Routes.ARG_DEMO] = false },
             )
         }
-        composable(Routes.SEARCH) {
-            SearchScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
+        composable(
+            Routes.SEARCH_PATTERN,
+            arguments = listOf(navArgument(Routes.ARG_QUERY) { type = NavType.StringType; defaultValue = "" }),
+        ) { entry ->
+            SearchScreen(
+                onBack = { nav.popBackStack() },
+                onOpenToken = { nav.navigate(Routes.token(it)) },
+                initialQuery = entry.arguments?.getString(Routes.ARG_QUERY).orEmpty(),
+            )
         }
         composable(Routes.WATCHLIST) {
             WatchlistScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })

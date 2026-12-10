@@ -10,6 +10,7 @@ import app.sniff.ui.home.item
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,22 @@ class SearchModelTest {
         assertEquals("bonk", ready.value.items.single().symbol)
         assertFalse(m.state.value.loading)
         assertNull(m.state.value.address)
+    }
+
+    @Test
+    fun prefillSearchesRightAwayOnce() = runTest {
+        api.searchAnswer = { q -> TokenListResponse(q = q, items = listOf(item("Mint$q", q)), attribution = ATTRIBUTION) }
+        val m = model()
+        m.prefill("  ")
+        assertEquals("", m.state.value.query)
+        m.prefill("bonk")
+        assertEquals("bonk", m.state.value.query)
+        runCurrent()
+        assertEquals("no debounce", listOf("bonk"), api.searchCalls)
+        m.prefill("wif")
+        advanceUntilIdle()
+        assertEquals("a second prefill does not override", listOf("bonk"), api.searchCalls)
+        assertEquals("bonk", (m.state.value.results as Load.Ready).value.items.single().symbol)
     }
 
     @Test

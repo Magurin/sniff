@@ -4,33 +4,61 @@ import app.sniff.capture.Fixtures
 import app.sniff.core.model.VerdictLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VerdictNotificationContentTest {
 
-    @Test fun dangerTitleIsLevelAndHeadline() {
+    @Test fun titleIsLevelAndTickerTextIsHeadline() {
         val c = VerdictNotificationContent.of(Fixtures.verdict("danger"))
-        assertEquals("Danger: Top 10 wallets hold 82% of supply", c.title)
-        assertEquals("MFROG · Moon Frog", c.text)
+        assertEquals("Danger · \$MFROG", c.title)
+        assertFalse("no double colon", c.title.contains(":"))
+        assertEquals("Top 10 wallets hold 82% of supply", c.text)
     }
 
-    @Test fun bigTextEndsWithAttributionAndListsMoreFlags() {
-        val c = VerdictNotificationContent.of(Fixtures.verdict("danger"))
-        val lines = c.bigText.lines()
-        assertEquals("MFROG · Moon Frog", lines.first())
-        assertEquals("Data: CoinGecko", lines.last())
-        assertEquals(listOf("• Concentrated supply", "• Thin liquidity"), lines.drop(1).dropLast(1))
+    @Test fun bigTextHasHeadlineExitCostFlagsAndSource() {
+        val c = VerdictNotificationContent.of(Fixtures.verdict("danger"), sourceLabel = "Telegram")
+        assertEquals(
+            listOf(
+                "Top 10 wallets hold 82% of supply",
+                "Selling \$1k costs ~28%",
+                "• Concentrated supply",
+                "• Thin liquidity",
+                "From Telegram",
+            ),
+            c.bigText.lines(),
+        )
     }
 
-    @Test fun everyLevelHasAttributionAndNoForbiddenWords() {
+    @Test fun attributionAppearsOnce() {
         listOf("danger", "caution", "no-red-flags", "unknown").forEach { name ->
-            val c = VerdictNotificationContent.of(Fixtures.verdict(name))
-            assertTrue(c.bigText.endsWith(VerdictNotificationContent.ATTRIBUTION))
+            val c = VerdictNotificationContent.of(Fixtures.verdict(name), "Discord")
+            assertEquals(VerdictNotificationContent.ATTRIBUTION, c.attribution)
+            val all = listOf(c.title, c.text, c.bigText, c.attribution).joinToString("\n")
+            assertEquals(name, 1, Regex("CoinGecko").findAll(all).count())
+        }
+    }
+
+    @Test fun noForbiddenWords() {
+        listOf("danger", "caution", "no-red-flags", "unknown").forEach { name ->
+            val c = VerdictNotificationContent.of(Fixtures.verdict(name), "X")
             val all = (c.title + c.text + c.bigText).lowercase()
             assertFalse(name, "safe" in all)
             assertFalse(name, "guaranteed" in all)
         }
+    }
+
+    @Test fun exitCostSentence() {
+        assertEquals("Selling \$1k costs ~28%", VerdictNotificationContent.exitCostSentence("28.4"))
+        assertEquals("Selling \$1k costs ~4.8%", VerdictNotificationContent.exitCostSentence("4.8"))
+        assertEquals("Selling \$1k costs ~2%", VerdictNotificationContent.exitCostSentence("2.0"))
+        assertNull("liquid token: no line", VerdictNotificationContent.exitCostSentence("0.05"))
+        assertNull(VerdictNotificationContent.exitCostSentence(null))
+        assertNull(VerdictNotificationContent.exitCostSentence("n/a"))
+        val calm = VerdictNotificationContent.of(Fixtures.verdict("no-red-flags"))
+        assertFalse(calm.bigText.contains("Selling"))
     }
 
     @Test fun levelLabels() {
@@ -38,17 +66,27 @@ class VerdictNotificationContentTest {
         assertEquals("Caution", VerdictNotificationContent.levelLabel(VerdictLevel.CAUTION))
     }
 
-    @Test fun emptySymbolFallsBackToShortAddress() {
-        val base = Fixtures.verdict("unknown")
-        val c = VerdictNotificationContent.of(base.copy(token = base.token.copy(symbol = "", name = "")))
-        assertEquals(VerdictNotificationContent.shortAddress(base.mint), c.text)
-        assertTrue(c.text.contains("…"))
+    @Test fun unusableSymbolFallsBackToShortAddress() {
+        val base = Fixtures.verdict("unknown") // symbol "?"
+        val c = VerdictNotificationContent.of(base)
+        assertEquals("Unknown · " + VerdictNotificationContent.shortAddress(base.mint), c.title)
+        val blank = VerdictNotificationContent.of(base.copy(token = base.token.copy(symbol = "", name = "")))
+        assertTrue(blank.title.contains("…"))
+        val dollar = VerdictNotificationContent.of(base.copy(token = base.token.copy(symbol = "\$WIF")))
+        assertEquals("no double dollar", "Unknown · \$WIF", dollar.title)
     }
 
-    @Test fun headlineEqualToLabelNotRepeated() {
-        val base = Fixtures.verdict("unknown")
-        val c = VerdictNotificationContent.of(base.copy(verdict = base.verdict.copy(headline = "Unknown")))
-        assertEquals("Unknown", c.title)
+    @Test fun missingHeadlineUsesTheTokenLine() {
+        val base = Fixtures.verdict("danger")
+        val c = VerdictNotificationContent.of(base.copy(verdict = base.verdict.copy(headline = "Danger")))
+        assertEquals("MFROG · Moon Frog", c.text)
+        assertTrue(c.bigText.startsWith("MFROG · Moon Frog"))
+    }
+
+    @Test fun noSourceLineWithoutASource() {
+        val c = VerdictNotificationContent.of(Fixtures.verdict("caution"))
+        assertFalse(c.bigText.contains("From "))
+        assertEquals("FDV is 77x the pool liquidity", c.bigText.lines().first())
     }
 
     @Test fun muteLabelNamesTheAppAndStaysShort() {
@@ -57,6 +95,23 @@ class VerdictNotificationContentTest {
         val long = VerdictNotificationContent.muteLabel("A very long messenger name indeed")
         assertTrue(long, long.length <= "Mute ".length + 16)
         assertTrue(long.endsWith("…"))
+    }
+
+    @Test fun actionVocabulary() {
+        assertEquals("Full report", VerdictNotificationContent.ACTION_FULL_REPORT)
+        assertEquals("Vote", VerdictNotificationContent.ACTION_VOTE)
+    }
+
+    @Test fun summaryTitle() {
+        assertEquals("1 token alert", VerdictNotificationContent.summaryTitle(1))
+        assertEquals("3 token alerts", VerdictNotificationContent.summaryTitle(3))
+    }
+
+    @Test fun riskyLevelsGetTheirOwnChannels() {
+        val ids = VerdictLevel.entries.map { VerdictNotifier.channelIdFor(it) }
+        assertEquals("one channel per level", ids.size, ids.toSet().size)
+        assertNotEquals("Danger moved off the v0.2.0 channel", VerdictNotifier.WATCH_DANGER_CHANNEL, VerdictNotifier.channelIdFor(VerdictLevel.DANGER))
+        assertNotEquals(VerdictNotifier.WATCH_CAUTION_CHANNEL, VerdictNotifier.channelIdFor(VerdictLevel.CAUTION))
     }
 
     @Test fun mutedToastSaysHowToUndo() {

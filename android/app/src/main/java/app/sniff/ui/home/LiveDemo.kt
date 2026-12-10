@@ -61,6 +61,9 @@ class LiveDemo(
         /** Stands in for the chat app's package in history ("Live demo"). Never a real package. */
         const val DEMO_PACKAGE = "app.sniff.demo"
 
+        /** How the demo's source is named in history and in the alert ("From Live demo"). */
+        const val SOURCE_LABEL = "Live demo"
+
         val WIF = DemoToken("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")
         val BONK = DemoToken("BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263")
 
@@ -69,13 +72,14 @@ class LiveDemo(
             "gm frens, just aped into \$${token.symbol} 👀 CA: ${token.mint} not financial advice"
 
         /**
-         * The demo token for run number [run] (0-based): WIF, then a risky token from the
-         * "new" list when one is known, then BONK, and around again.
+         * The demo token for run number [run] (0-based): a risky token from the "new" list when
+         * one is known (the demo should show Sniff catching something), then WIF, then BONK, and
+         * around again.
          */
         fun tokenFor(run: Int, risky: TokenListItem?): DemoToken {
             val rotation = listOfNotNull(
-                WIF,
                 risky?.takeIf { it.mint != WIF.mint && it.mint != BONK.mint }?.let { DemoToken(it.symbol.trim().removePrefix("$").ifBlank { "NEW" }, it.mint) },
+                WIF,
                 BONK,
             )
             return rotation[Math.floorMod(run, rotation.size)]
@@ -91,6 +95,9 @@ sealed interface DemoOutcome {
 /** What the demo card shows. */
 sealed interface DemoUiState {
     data object Idle : DemoUiState
+
+    /** Waiting (briefly) for the "new" list, to pick a risky token for the made-up message. */
+    data object Preparing : DemoUiState
 
     data class Running(val token: DemoToken, val message: String, val step: DemoStep) : DemoUiState
 
@@ -113,7 +120,8 @@ enum class DemoStep(val label: String) {
 class LiveDemoController(
     private val demo: LiveDemo,
     private val scope: CoroutineScope,
-    private val risky: () -> TokenListItem?,
+    /** A risky token from the "new" list, or null; may wait briefly for the list to load. */
+    private val risky: suspend () -> TokenListItem?,
     private val canNotify: () -> Boolean,
     private val stepDelayMs: Long = 700,
 ) {
@@ -124,9 +132,18 @@ class LiveDemoController(
 
     fun start() {
         if (job?.isActive == true) return
-        val token = LiveDemo.tokenFor(runs++, risky())
-        val message = LiveDemo.messageFor(token)
+        val run = runs++
         job = scope.launch {
+            _state.value = DemoUiState.Preparing
+            val pick = try {
+                risky()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val token = LiveDemo.tokenFor(run, pick)
+            val message = LiveDemo.messageFor(token)
             _state.value = DemoUiState.Running(token, message, DemoStep.MESSAGE)
             delay(stepDelayMs)
             _state.update { DemoUiState.Running(token, message, DemoStep.ADDRESS) }
