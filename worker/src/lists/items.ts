@@ -4,6 +4,7 @@ import { fixed, num, sig } from "../lib/num";
 import { TTL, WRITE_RESERVE } from "../lib/cache";
 import type { Services } from "../services";
 import { mainPoolOf, poolView, saneTotalUsd, STALE_RESERVE_RATIO } from "../verdict/pools";
+import { PARTIAL_HEADLINE } from "../verdict/engine";
 import { getCachedVerdict } from "../verdict/service";
 import type { Level, VerdictResponse } from "../verdict/types";
 
@@ -161,6 +162,14 @@ export function isPartial(v: VerdictResponse): boolean {
   return (v.verdict as { partial?: boolean }).partial === true;
 }
 
+/**
+ * A partial verdict whose level was raised only because a core call failed (its headline is PARTIAL_HEADLINE, which the
+ * engine gives only a partial verdict that would otherwise have been NO_RED_FLAGS): list tiles show no badge for it.
+ */
+export function failedOnlyBadge(v: VerdictResponse): boolean {
+  return isPartial(v) && v.verdict.headline === PARTIAL_HEADLINE;
+}
+
 /** A pool's DEX id for a list tile: null when CoinGecko did not say (`poolView` reads that as "unknown"). */
 export function dexOf(dex: string | null | undefined): string | null {
   return dex && dex !== "unknown" ? dex : null;
@@ -198,8 +207,12 @@ export function reserveUnreal(shown: Pick<TokenListItem, "liquidityUsd" | "poolA
  */
 export function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
   const unreal = reserveUnreal(item, v);
-  item.level = v.verdict.level;
-  item.headline = v.verdict.headline;
+  // A partial verdict raised only because a call failed ("Some checks could not run right now") says nothing about the
+  // token: the tile shows no badge rather than amber for the list's whole TTL. Partial verdicts whose level comes from
+  // real signals keep their badge.
+  const failedOnly = failedOnlyBadge(v);
+  item.level = failedOnly ? null : v.verdict.level;
+  item.headline = failedOnly ? null : v.verdict.headline;
   if (num(v.market.liquidityUsd) !== null) item.liquidityUsd = v.market.liquidityUsd;
   if (v.market.priceUsd !== null) item.priceUsd = v.market.priceUsd;
   item.priceChangeH24 = v.market.priceChange?.h24 ?? null;

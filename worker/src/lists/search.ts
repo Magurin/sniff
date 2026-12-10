@@ -172,8 +172,11 @@ export async function searchItems(s: Services, r: PoolListResponse, q: string, l
   // First marks from the pool list alone: look-alikes are among the items graded.
   const marks = markLookalikes(groups, now);
   const items: SearchItem[] = groups.map((g, i) => ({ ...g.item, lookalikeOf: marks[i] ?? null }));
-  const targets = new Set(gradeTargets(items, q).map((i) => items[i]!));
+  // Graded in `gradeTargets` order (exact matches and look-alikes first), not list order: when the request runs out of
+  // subrequests (a cold search on the Free plan grades about 8 of 10), the ones left without a level are the loosest
+  // matches, not the exact-ticker copies of the token searched for (the route then keeps that answer only briefly).
+  const targets = gradeTargets(items, q).map((i) => items[i]!);
   const graded = new Map<SearchItem, Graded>();
-  await addLevels(s, items, targets.size, (item) => targets.has(item), (item, v) => graded.set(item, { v }));
+  await addLevels(s, targets, targets.length, undefined, (item, v) => graded.set(item, { v }));
   return settleSearch(groups, items, graded, q, now);
 }

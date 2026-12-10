@@ -4,7 +4,7 @@ import type { Env } from "../env";
 import { holdBack, SUBREQUEST_BUDGET, withBudget } from "../lists/budget";
 import { newListPools } from "../lists/discover";
 import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo, type TokenListItem } from "../lists/items";
-import { searchItems } from "../lists/search";
+import { searchItems, type SearchItem } from "../lists/search";
 import { walletTokens } from "../lists/wallet";
 import { WATCH_MAX, watchCheck } from "../lists/watch";
 import { isAddress } from "../lib/base58";
@@ -71,12 +71,23 @@ listRoutes.get("/search", async (c) => {
   const cached = await s.cache.get<unknown>(key);
   if (cached) return c.json(cached);
 
-  const b = withBudget(s).s;
-  const r = await b.cg.searchPools(q);
-  if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko search failed (${r.status}): ${r.message}`);
-  const items = await searchItems(b, r.data, q, LIST_MAX);
-  const body = { q, items, attribution: { ...ATTRIBUTION } };
-  await s.cache.put(key, body, TTL.search);
+  // As for discover: fetches stop where cache writes do, and the answer's write is held back while it is graded, so
+  // `search:{q}` is always saved and the next request for it costs one read.
+  const budget = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true });
+  const b = budget.s;
+  const release = holdBack(s, 1);
+  let body: { q: string; items: SearchItem[]; attribution: typeof ATTRIBUTION };
+  try {
+    const r = await b.cg.searchPools(q);
+    if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko search failed (${r.status}): ${r.message}`);
+    const items = await searchItems(b, r.data, q, LIST_MAX);
+    body = { q, items, attribution: { ...ATTRIBUTION } };
+  } finally {
+    release();
+  }
+  // Out of subrequests before every match was graded (a cold search on the Free plan): the answer is kept only briefly,
+  // so the next request, which finds most of its verdicts cached (60 s), grades the rest instead of serving it for 5 min.
+  await s.cache.put(key, body, budget.refused() > 0 ? TTL.partial : TTL.search);
   return c.json(body);
 });
 
@@ -92,7 +103,9 @@ listRoutes.post("/watch/check", async (c) => {
     throw new ApiError("BAD_REQUEST", "mints must be an array of base58 Solana addresses.");
   const mints = [...new Set(raw.map((m: string) => m.trim()))];
   if (mints.length < 1 || mints.length > WATCH_MAX) throw new ApiError("BAD_REQUEST", `mints must hold 1 to ${WATCH_MAX} unique addresses.`);
-  const items = await watchCheck(withBudget(c.var.services).s, mints);
+  // Fetches stop where cache writes do; watchCheck holds back the writes of the list's entries (see `watchSetKeys`)
+  // until the verdicts are in, so what this check computed is always saved for the next one.
+  const items = await watchCheck(withBudget(c.var.services, SUBREQUEST_BUDGET, { cacheWrites: true }).s, mints);
   return c.json({ items, attribution: { ...ATTRIBUTION } });
 });
 

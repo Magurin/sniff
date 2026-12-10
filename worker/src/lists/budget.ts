@@ -18,6 +18,8 @@ export interface Budgeted {
   /** Services whose CoinGecko client and fetch draw from this budget. Cache and votes are shared. */
   s: Services;
   used: () => number;
+  /** Fetches refused so far (over `max`, or into the room left for cache writes): the request's answer is incomplete. */
+  refused: () => number;
 }
 
 /**
@@ -30,14 +32,19 @@ export interface Budgeted {
  */
 export function withBudget(s: Services, max = SUBREQUEST_BUDGET, opts: { cacheWrites?: boolean } = {}): Budgeted {
   let used = 0;
+  let refused = 0;
+  const refuse = () => {
+    refused++;
+    return Promise.reject(new BudgetExhausted());
+  };
   const f = ((input: RequestInfo | URL, init?: RequestInit) => {
-    if (used >= max) return Promise.reject(new BudgetExhausted());
+    if (used >= max) return refuse();
     const scope = s.scope;
-    if (opts.cacheWrites && scope && scope.used >= scope.limit - WRITE_RESERVE) return Promise.reject(new BudgetExhausted());
+    if (opts.cacheWrites && scope && scope.used >= scope.limit - WRITE_RESERVE) return refuse();
     used++;
     return s.fetch(input, init);
   }) as typeof fetch;
-  return { s: { ...s, cg: s.cg.withFetch(f), fetch: f }, used: () => used };
+  return { s: { ...s, cg: s.cg.withFetch(f), fetch: f }, used: () => used, refused: () => refused };
 }
 
 /**
