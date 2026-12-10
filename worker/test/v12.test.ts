@@ -52,8 +52,9 @@ describe("v1.2 fast and full agree", () => {
     }
     const full = await verdict(V12.strn, "full");
     expect(full.verdict.fastLevel).toBe("DANGER");
-    // The top_holders "LP 49.3%" label is context only and never re-grades top10_share.
-    expect(sev(full, "top_holders_labeled")).not.toBe("danger");
+    // v1.4: the stale top_holders "LP 49.3%" label is left out only up to the pool's live 23.4%, so the full figure
+    // is the fast one; top_holders_labeled would only repeat it and is not emitted.
+    expect(sev(full, "top_holders_labeled")).toBeUndefined();
     expect(sev(full, "lp_unlocked")).toBe("warn");
   });
 
@@ -98,7 +99,8 @@ async function harnessGet(h: ReturnType<typeof harness>, mint: string, depth: st
 describe("v1.2 new fast signals on recorded tokens", () => {
   it.each([
     ["STRN", V12.strn, "1,957 buyers but only 38 sellers in 24h"],
-    ["JOSE", V12.jose, "2,007 buyers but only 22 sellers in 24h"],
+    // JOSE's PumpSwap pool was emptied ($0 on both sides): nothing to sell into says more than who sold (v1.4).
+    ["JOSE", V12.jose, "Almost no liquidity: $0 left to sell into"],
     ["MONERO (AXyG)", V12.monero_few, null],
     ["ETCHY", V12.etchy, null],
   ])("few_sellers flags %s", async (_n, mint, headline) => {
@@ -479,10 +481,15 @@ describe("property: level(full) >= level(fast) on the same facts", () => {
       };
       const fast = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "2026-12-10T00:00:00Z" });
       const raw = buildVerdict({ facts: full, depth: "full", resolvedFrom: "token", asOf: "2026-12-10T00:00:00Z" });
-      expect(LEVEL_RANK[raw.verdict.level], `case ${i}: fast ${fast.verdict.level}, full ${raw.verdict.level}`).toBeGreaterThanOrEqual(LEVEL_RANK[fast.verdict.level]);
-      // Every fast signal is in the full verdict with the same severity.
+      // Every fast signal is in the full verdict with the same severity, except top10_share: v1.4 re-grades it on the
+      // labelled top-holder list at full depth (it can go down: Kumar's "Pool Authority"). The floor below holds.
       const fullSev = new Map(computeSignals(full, "full").map((s) => [s.id, s.severity]));
-      for (const s of computeSignals(f, "fast")) expect(fullSev.get(s.id), `case ${i}: ${s.id}`).toBe(s.severity);
+      const fastSigs = computeSignals(f, "fast");
+      for (const s of fastSigs) if (s.id !== "top10_share") expect(fullSev.get(s.id), `case ${i}: ${s.id}`).toBe(s.severity);
+      expect(fullSev.has("top10_share"), `case ${i}: top10_share`).toBe(fastSigs.some((s) => s.id === "top10_share"));
+      // Without that re-grade, the full level is never below the fast one even before the floor.
+      if (fullSev.get("top10_share") === fastSigs.find((s) => s.id === "top10_share")?.severity)
+        expect(LEVEL_RANK[raw.verdict.level], `case ${i}: fast ${fast.verdict.level}, full ${raw.verdict.level}`).toBeGreaterThanOrEqual(LEVEL_RANK[fast.verdict.level]);
       // And the floor holds whatever happens.
       const floored = buildVerdict({ facts: full, depth: "full", resolvedFrom: "token", asOf: "x", fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
       expect(floored.verdict.level).toBe(maxLevel(raw.verdict.level, fast.verdict.level));

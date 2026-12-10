@@ -49,6 +49,8 @@ export interface Signal {
 /** Signal plus the one-line headline used when it is the heaviest signal. Not serialized. */
 export interface RichSignal extends Signal {
   headline: string;
+  /** In the headline choice, rank this signal just before that id instead of at its own place (not serialized). */
+  headlineBefore?: SignalId;
 }
 
 export interface Community {
