@@ -35,7 +35,7 @@ export interface Env {
 }
 
 /** Worker release, reported by /v1/health; keep package.json "version" equal. */
-export const VERSION = "0.5.0";
+export const VERSION = "0.5.1";
 
 export function analystEnabled(env: Env): boolean {
   const v = (env.CG_ANALYST ?? "").trim().toLowerCase();

@@ -589,12 +589,12 @@ export type HolderKind = "pool" | "custody" | "program" | "wallet";
 // Labels are matched on whole words ("Blockchain.com" holds no lock, "Liverpool" is not a pool); DEX and launchpad
 // names only need to start a word ("PumpSwap", "Orca Whirlpool").
 /** Liquidity pools and their authorities ("LP", "Pool Authority", "Raydium Authority V4", "Meteora DLMM Pool"). */
-const POOL_LABEL = /\b(LP|pools?|amm|bonding|curve)\b|\b(raydium|orca|meteora|pump)/i;
+const POOL_LABEL = /\b(LP|pools?|amm|bonding|curve)\b|\b(raydium|orca|meteora)|\bpump(\.?fun|swap)?\b/i;
 /**
  * Pool labels that are not a DEX pool: launchpad pools, bonding curves and their pool authorities ("Pool Authority",
  * "Pump.fun"). Live pool composition does not cover them, so their labels are taken as they are.
  */
-const LAUNCHPAD_LABEL = /\b(pool authority|bonding|curve|launchpad)\b|\bpump(?!\s*\.?\s*(swap|amm|fun\s*amm))/i;
+const LAUNCHPAD_LABEL = /\b(pool authority|bonding|curve|launchpad)\b|\bpump(\.?fun)?\b(?!\s*\.?\s*(swap|amm|fun\s*amm))/i;
 /** Exchanges, treasuries and team multisigs: they hold for many people (or a team), so only `top_holders_labeled` leaves them out. */
 const CUSTODY_LABEL = /\b(exchange|cex|binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|mexc|bitget|htx|treasury|squads|multisig|multi-sig)\b/i;
 /** Other programs: burn and lock addresses, vaults, bridges. */

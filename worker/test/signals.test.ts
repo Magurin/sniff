@@ -295,6 +295,9 @@ describe("full-depth signals", () => {
     expect([null, "Wallet 3", "Reserve 3"].map(S.holderKind)).toEqual(["wallet", "wallet", "wallet"]);
     // Whole words: "lock" is not in "Blockchain.com", "pool" not in "Liverpool".
     expect(["Blockchain.com", "BlockTower Capital", "Block One", "Liverpool Fan", "Burnside"].map(S.holderKind)).toEqual(["wallet", "wallet", "wallet", "wallet", "wallet"]);
+    // "pump" only as a word: PumpSwap and Pump.fun pools, not a whale called "Pumpkin".
+    expect(["Pumpkin Whale", "PumpSwap", "Pump.fun", "pump.fun AMM"].map(S.holderKind)).toEqual(["wallet", "pool", "pool", "pool"]);
+    expect(["Pumpkin Whale", "Pump.fun", "PumpSwap", "pump.fun AMM"].map(S.isLaunchpadLabel)).toEqual([false, true, false, false]);
     expect(S.isInfraLabel("Wallet 3")).toBe(false);
     expect(S.isInfraLabel("LP")).toBe(true);
     expect(S.isInfraLabel("Blockchain.com")).toBe(false);
