@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { decodeBase58 } from "../src/lib/base58";
 import { toUi } from "../src/routes/swap";
 import { harness, MINTS } from "./helpers";
 
@@ -38,7 +39,7 @@ describe("GET /v1/swap/order", () => {
     const r = await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`);
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({
-      requestId: "req-1",
+      requestId: expect.stringMatching(/^req-1\.\d+\.[\w-]{22}$/),
       transaction: "AQAAAA==",
       lastValidBlockHeight: "312345678",
       inLamports: "10000000",
@@ -129,7 +130,7 @@ describe("GET /v1/swap/sell", () => {
     const r = await h.get(`/v1/swap/sell?mint=${MINTS.bonk}&amount=98765432100&taker=${TAKER}`);
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({
-      requestId: "req-sell",
+      requestId: expect.stringMatching(/^req-sell\.\d+\.[\w-]{22}$/),
       transaction: "AQAAAA==",
       lastValidBlockHeight: "312345679",
       inLamports: "0",
@@ -185,34 +186,102 @@ describe("GET /v1/swap/sell", () => {
   });
 });
 
+/** A minimal v0 transaction (one signature) whose fee payer is `payer`. */
+function signedTx(payer: string): string {
+  const pk = decodeBase58(payer)!;
+  const bytes = [1, ...new Array<number>(64).fill(7), 0x80, 1, 0, 1, 2, ...pk, ...new Array<number>(32).fill(9), ...new Array<number>(32).fill(1), 0, 0];
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/** Jupiter fake answering /order with ORDER_OK and /execute with `execute`. */
+function jupiterWithExecute(execute: { status?: number; body: unknown }) {
+  return jupiter((url) => (url.pathname.endsWith("/order") ? { body: ORDER_OK } : execute));
+}
+
+async function orderFor(h: ReturnType<typeof harness>, taker = TAKER): Promise<string> {
+  const r = await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${taker}`);
+  expect(r.status).toBe(200);
+  return ((await r.json()) as any).requestId;
+}
+
 describe("POST /v1/swap/execute", () => {
-  it("returns signature on Success", async () => {
-    const j = jupiter(() => ({ body: { status: "Success", signature: "5sig", code: 0, totalOutputAmount: "98765432100" } }));
+  it("returns signature on Success and sends Jupiter its own requestId", async () => {
+    const j = jupiterWithExecute({ body: { status: "Success", signature: "5sig", code: 0, totalOutputAmount: "98765432100" } });
     const h = harness({ jupiter: j.fetchFn });
-    const r = await h.post("/v1/swap/execute", { requestId: "req-1", signedTransaction: "AQAAAA==" });
+    const requestId = await orderFor(h);
+    const tx = signedTx(TAKER);
+    const r = await h.post("/v1/swap/execute", { requestId, signedTransaction: tx });
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ status: "Success", signature: "5sig", outAmount: "98765432100" });
-    expect(j.calls[0]!.url.pathname).toBe("/swap/v2/execute");
-    expect(JSON.parse(String(j.calls[0]!.init?.body))).toEqual({ signedTransaction: "AQAAAA==", requestId: "req-1" });
+    const exec = j.calls.find((c) => c.url.pathname.endsWith("/execute"))!;
+    expect(exec.url.pathname).toBe("/swap/v2/execute");
+    expect(JSON.parse(String(exec.init?.body))).toEqual({ signedTransaction: tx, requestId: "req-1" });
   });
 
   it("Failed -> 502 SWAP_FAILED with Jupiter's error", async () => {
-    const j = jupiter(() => ({ body: { status: "Failed", signature: "5sig", error: "Transaction expired", code: -1005 } }));
-    const r = await harness({ jupiter: j.fetchFn }).post("/v1/swap/execute", { requestId: "req-1", signedTransaction: "AQAAAA==" });
+    const j = jupiterWithExecute({ body: { status: "Failed", signature: "5sig", error: "Transaction expired", code: -1005 } });
+    const h = harness({ jupiter: j.fetchFn });
+    const r = await h.post("/v1/swap/execute", { requestId: await orderFor(h), signedTransaction: signedTx(TAKER) });
     expect(r.status).toBe(502);
     expect(((await r.json()) as any).error).toEqual({ code: "SWAP_FAILED", message: "Transaction expired (code -1005)" });
   });
 
   it("Jupiter 400 (invalid signed tx) -> SWAP_FAILED", async () => {
-    const j = jupiter(() => ({ status: 400, body: { error: "Invalid signed transaction", code: -2 } }));
-    const r = await harness({ jupiter: j.fetchFn }).post("/v1/swap/execute", { requestId: "req-1", signedTransaction: "AQAAAA==" });
+    const j = jupiterWithExecute({ status: 400, body: { error: "Invalid signed transaction", code: -2 } });
+    const h = harness({ jupiter: j.fetchFn });
+    const r = await h.post("/v1/swap/execute", { requestId: await orderFor(h), signedTransaction: signedTx(TAKER) });
     expect(((await r.json()) as any).error.code).toBe("SWAP_FAILED");
+  });
+
+  it("rejects orders it did not issue, expired ones and other takers, without calling Jupiter", async () => {
+    const j = jupiterWithExecute({ body: { status: "Success", signature: "5sig" } });
+    const h = harness({ jupiter: j.fetchFn });
+    const requestId = await orderFor(h);
+    const expectRejected = async (body: unknown) => {
+      const r = await h.post("/v1/swap/execute", body);
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as any).error).toEqual({ code: "BAD_REQUEST", message: "Unknown or expired order." });
+    };
+    await expectRejected({ requestId: "req-1", signedTransaction: signedTx(TAKER) });
+    await expectRejected({ requestId: requestId.replace(/.$/, (ch) => (ch === "A" ? "B" : "A")), signedTransaction: signedTx(TAKER) });
+    await expectRejected({ requestId, signedTransaction: signedTx(MINTS.jup) });
+    h.clock.now += 181_000;
+    await expectRejected({ requestId, signedTransaction: signedTx(TAKER) });
+    expect(j.calls.filter((c) => c.url.pathname.endsWith("/execute"))).toEqual([]);
   });
 
   it("validates the body", async () => {
     const h = harness({ jupiter: jupiter(() => ({ body: {} })).fetchFn });
     expect((await h.post("/v1/swap/execute", { requestId: "", signedTransaction: "AQ==" })).status).toBe(400);
     expect((await h.post("/v1/swap/execute", { requestId: "r", signedTransaction: "not base64!" })).status).toBe(400);
+    expect((await h.post("/v1/swap/execute", { requestId: "r", signedTransaction: "AQAAAA==" })).status).toBe(400);
+  });
+});
+
+describe("swap limits and decimals", () => {
+  it("caps a buy at 100 SOL", async () => {
+    const j = jupiter(() => ({ body: ORDER_OK }));
+    const h = harness({ jupiter: j.fetchFn });
+    expect((await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=100000000000&taker=${TAKER}`)).status).toBe(200);
+    const r = await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=100000000001&taker=${TAKER}`);
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as any).error.code).toBe("BAD_REQUEST");
+  });
+
+  it("takes decimals from a cached verdict instead of calling CoinGecko", async () => {
+    const h = harness({ jupiter: jupiter(() => ({ body: ORDER_OK })).fetchFn });
+    expect((await h.get(`/v1/token/${MINTS.bonk}/verdict`)).status).toBe(200);
+    const n = h.cg.calls.length;
+    const body = (await (await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`)).json()) as any;
+    expect(body.outAmountUi).toBe("987654.321");
+    expect(h.cg.calls.length).toBe(n);
+  });
+
+  it("persists decimals fetched for a swap to KV once", async () => {
+    const h = harness({ jupiter: jupiter(() => ({ body: ORDER_OK })).fetchFn });
+    await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`);
+    expect(h.kv.store.has(`dec:${MINTS.bonk}`)).toBe(true);
+    expect(h.kv.puts).toBe(1);
   });
 });
 

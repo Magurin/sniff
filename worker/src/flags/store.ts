@@ -1,7 +1,7 @@
 import type { Community } from "../verdict/types";
 import { EMPTY_COMMUNITY } from "../verdict/types";
 
-export const NONCE_TTL_MS = 5 * 60 * 1000;
+export { NONCE_TTL_MS } from "./nonce";
 
 export interface VoteRow {
   tokenMint: string;
@@ -12,7 +12,7 @@ export interface VoteRow {
   createdAt: string;
 }
 
-/** D1-backed storage for nonces and votes. Every method degrades to a no-op without a database. */
+/** D1-backed storage for used nonces and votes. Reads degrade to empty results without a database. */
 export class VoteStore {
   constructor(private readonly db: D1Database | undefined) {}
 
@@ -20,24 +20,23 @@ export class VoteStore {
     return !!this.db;
   }
 
-  async putNonce(nonce: string, wallet: string, issuedAt: string, expiresAtMs: number): Promise<void> {
-    if (!this.db) throw new Error("D1 binding DB is not configured");
-    await this.db
-      .prepare("INSERT INTO nonces (nonce, wallet, issued_at, expires_at) VALUES (?1, ?2, ?3, ?4)")
-      .bind(nonce, wallet, issuedAt, expiresAtMs)
-      .run();
-    // Opportunistic cleanup of expired nonces.
-    await this.db.prepare("DELETE FROM nonces WHERE expires_at < ?1").bind(expiresAtMs - 2 * NONCE_TTL_MS).run();
+  /**
+   * Records a verified vote's nonce as used. True the first time, false on a replay (atomic: the
+   * primary key decides). Called only after the signature checks out, so junk never reaches D1.
+   */
+  async markNonceUsed(nonce: string, expiresAtMs: number): Promise<boolean> {
+    if (!this.db) return false;
+    const row = await this.db
+      .prepare("INSERT INTO used_nonces (nonce, expires_at) VALUES (?1, ?2) ON CONFLICT (nonce) DO NOTHING RETURNING nonce")
+      .bind(nonce, expiresAtMs)
+      .first<{ nonce: string }>();
+    return row !== null;
   }
 
-  /** Atomically deletes the nonce if it belongs to `wallet` and is unexpired; returns its issued_at. */
-  async consumeNonce(nonce: string, wallet: string, nowMs: number): Promise<string | null> {
-    if (!this.db) return null;
-    const row = await this.db
-      .prepare("DELETE FROM nonces WHERE nonce = ?1 AND wallet = ?2 AND expires_at > ?3 RETURNING issued_at")
-      .bind(nonce, wallet, nowMs)
-      .first<{ issued_at: string }>();
-    return row?.issued_at ?? null;
+  /** Drops used nonces that have expired anyway (run off the request path, via waitUntil). */
+  async cleanupNonces(nowMs: number): Promise<void> {
+    if (!this.db) return;
+    await this.db.prepare("DELETE FROM used_nonces WHERE expires_at < ?1").bind(nowMs).run();
   }
 
   /** Upserts the vote and drops any other vote this wallet cast on the token under a different key. */

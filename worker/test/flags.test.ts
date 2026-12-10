@@ -172,6 +172,46 @@ describe("POST /v1/flags", () => {
     expect(v.community).toEqual({ scam: 1, legit: 0, verifiedScam: 0, verifiedLegit: 0 });
   });
 
+  it("nonces are stateless: D1 gets a row only for a vote with a valid signature", async () => {
+    const h = harness();
+    const used = async () => ((await h.env.DB!.prepare("SELECT COUNT(*) AS n FROM used_nonces").first<{ n: number }>())?.n ?? 0);
+    const w = await newWallet();
+    for (let i = 0; i < 3; i++) await h.post("/v1/auth/nonce", { wallet: w.address });
+    expect(await used()).toBe(0);
+    await castVote(h, w, MINTS.bonk, "scam", (m) => m.replace("scam", "legit"));
+    expect(await used()).toBe(0);
+    await castVote(h, w, MINTS.bonk, "scam");
+    expect(await used()).toBe(1);
+  });
+
+  it("two nonces issued in the same second are distinct", async () => {
+    const h = harness();
+    const w = await newWallet();
+    const a = (await (await h.post("/v1/auth/nonce", { wallet: w.address })).json()) as any;
+    const b = (await (await h.post("/v1/auth/nonce", { wallet: w.address })).json()) as any;
+    expect(a.issuedAt).toBe(b.issuedAt);
+    expect(a.nonce).not.toBe(b.nonce);
+  });
+
+  it("a nonce minted with another secret is rejected", async () => {
+    const h = harness({ env: { NONCE_SECRET: "one" } });
+    const h2 = harness({ env: { NONCE_SECRET: "two" } });
+    const w = await newWallet();
+    const n = (await (await h2.post("/v1/auth/nonce", { wallet: w.address })).json()) as any;
+    const message = voteMessage({ mint: MINTS.bonk, vote: "scam", nonce: n.nonce, issued: n.issuedAt });
+    const r = await h.post("/v1/flags", { mint: MINTS.bonk, vote: "scam", wallet: w.address, message, signature: await w.sign(message) });
+    expect(r.status).toBe(401);
+  });
+
+  it("expired used nonces are cleaned up after a later vote", async () => {
+    const h = harness();
+    const used = async () => ((await h.env.DB!.prepare("SELECT COUNT(*) AS n FROM used_nonces").first<{ n: number }>())?.n ?? 0);
+    await castVote(h, await newWallet(), MINTS.bonk, "scam");
+    h.clock.now += 10 * 60 * 1000;
+    await castVote(h, await newWallet(), MINTS.bonk, "scam");
+    expect(await used()).toBe(1);
+  });
+
   it("without D1 the vote endpoints answer UPSTREAM", async () => {
     const h = harness({ env: { DB: undefined } });
     const r = await h.post("/v1/auth/nonce", { wallet: MINTS.jup });

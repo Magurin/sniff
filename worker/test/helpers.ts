@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/app";
 import type { Env } from "../src/env";
+import { MemoryEdgeStore } from "../src/lib/cache";
 import type { ServiceOverrides } from "../src/services";
 
 export const FIXTURES = join(import.meta.dirname, "fixtures", "cg");
@@ -204,7 +205,8 @@ export class MemoryKV {
 /** Minimal D1Database on node:sqlite, enough for VoteStore. */
 export function sqliteD1(): D1Database {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(join(import.meta.dirname, "..", "migrations", "0001_init.sql"), "utf8"));
+  const migrations = join(import.meta.dirname, "..", "migrations");
+  for (const f of readdirSync(migrations).filter((n) => n.endsWith(".sql")).sort()) db.exec(readFileSync(join(migrations, f), "utf8"));
   class Stmt {
     constructor(
       readonly sql: string,
@@ -249,6 +251,8 @@ export interface Harness {
   cg: FakeCg;
   rpc: FakeRpc;
   kv: MemoryKV;
+  /** Stand-in for the Workers Cache API (`caches.default`). */
+  edge: MemoryEdgeStore;
   clock: { now: number };
   get: (path: string, headers?: Record<string, string>) => Promise<Response>;
   post: (path: string, body: unknown) => Promise<Response>;
@@ -277,13 +281,15 @@ export function harness(opts: { env?: Partial<Env>; overrides?: ServiceOverrides
     DB: sqliteD1(),
     ...opts.env,
   };
-  const app = createApp({ fetch: fetchFn, now: () => clock.now, sgt: null, ...opts.overrides });
+  const edge = new MemoryEdgeStore(() => clock.now);
+  const app = createApp({ fetch: fetchFn, now: () => clock.now, sgt: null, edge, ...opts.overrides });
   return {
     app,
     env,
     cg,
     rpc,
     kv,
+    edge,
     clock,
     get: (path, headers = {}) => Promise.resolve(app.request(path, { headers: { "cf-connecting-ip": "1.2.3.4", ...headers } }, env)),
     post: (path, body) =>

@@ -9,3 +9,5 @@ CG_ANALYST=0
 JUPITER_API_KEY=
 # Optional: mainnet RPC for Seeker Genesis Token checks. Empty = votes are counted as unverified.
 SOLANA_RPC_URL=
+# Optional: HMAC key for vote nonces and swap order ids. Empty = derived from COINGECKO_API_KEY (or a dev key).
+NONCE_SECRET=

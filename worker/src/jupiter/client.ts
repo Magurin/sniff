@@ -40,8 +40,14 @@ export interface JupExecute {
 export interface JupiterOptions {
   apiKey?: string;
   fetch: typeof fetch;
+  /** /order timeout (default 15 s). */
   timeoutMs?: number;
+  /** /execute timeout (default EXECUTE_TIMEOUT_MS). */
+  executeTimeoutMs?: number;
 }
+
+/** Jupiter's /execute waits for the transaction to land (or expire, ~60-90 s of blockhash life). */
+export const EXECUTE_TIMEOUT_MS = 55_000;
 
 export class JupiterClient {
   constructor(private readonly o: JupiterOptions) {}
@@ -53,10 +59,10 @@ export class JupiterClient {
     return h;
   }
 
-  private async call<T>(url: string, init: RequestInit): Promise<{ status: number; body: T | null }> {
+  private async call<T>(url: string, init: RequestInit, timeoutMs: number): Promise<{ status: number; body: T | null }> {
     let res: Response;
     try {
-      res = await this.o.fetch(url, { ...init, signal: AbortSignal.timeout(this.o.timeoutMs ?? 15_000) });
+      res = await this.o.fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
       throw new ApiError("UPSTREAM", `Jupiter unreachable: ${(e as Error)?.name ?? String(e)}`);
     }
@@ -72,7 +78,7 @@ export class JupiterClient {
   /** `amount` is in raw units of `inputMint`. */
   async order(p: { inputMint: string; outputMint: string; amount: string; taker: string }): Promise<JupOrder> {
     const qs = new URLSearchParams({ inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount, taker: p.taker });
-    const { status, body } = await this.call<JupOrder>(`${JUP_BASE}/order?${qs}`, { headers: this.headers() });
+    const { status, body } = await this.call<JupOrder>(`${JUP_BASE}/order?${qs}`, { headers: this.headers() }, this.o.timeoutMs ?? 15_000);
     if (status >= 400 || !body) {
       const msg = body?.errorMessage ?? body?.error ?? `HTTP ${status}`;
       if (status === 400) throw new ApiError("BAD_REQUEST", `Jupiter rejected the order: ${msg}`);
@@ -86,7 +92,7 @@ export class JupiterClient {
       method: "POST",
       headers: this.headers(true),
       body: JSON.stringify({ signedTransaction: p.signedTransaction, requestId: p.requestId }),
-    });
+    }, this.o.executeTimeoutMs ?? EXECUTE_TIMEOUT_MS);
     if (!body) throw new ApiError("UPSTREAM", `Jupiter execute failed: HTTP ${status}`);
     if (status >= 500 && !body.status) throw new ApiError("UPSTREAM", `Jupiter execute failed: ${body.error ?? `HTTP ${status}`}`);
     return body;

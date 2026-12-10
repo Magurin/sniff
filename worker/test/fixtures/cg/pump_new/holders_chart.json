@@ -1,0 +1,17 @@
+{
+  "data": {
+    "id": "cd8d65dc-76f2-4277-bfa1-6617a5dac7bd",
+    "type": "token_holders_snapshot",
+    "attributes": {
+      "token_holders_list": []
+    }
+  },
+  "meta": {
+    "token": {
+      "name": "uinhim",
+      "symbol": "uinhim",
+      "coingecko_coin_id": null,
+      "address": "CdwD4C9AJUXcaipbK6TsomL3s9RRLXJfzM1TsBT3pump"
+    }
+  }
+}

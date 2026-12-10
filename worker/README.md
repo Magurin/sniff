@@ -5,8 +5,9 @@ explainable verdict built on CoinGecko onchain data, lists trending, new, search
 their verdict level, records signed community votes, resolves `.skr` names, and proxies Jupiter buys and
 sells. The CoinGecko key lives only in Worker secrets.
 
-Stack: Hono, TypeScript, vitest. KV caches responses, D1 stores votes and single-use nonces,
-the Workers Rate Limiting API limits each client IP. Network: Solana mainnet.
+Stack: Hono, TypeScript, vitest. The Workers Cache API caches short-lived responses, KV keeps
+long-lived data (decimals, `.skr` names), D1 stores votes and used vote nonces, the Workers Rate
+Limiting API limits each client. Network: Solana mainnet. Sized for the Workers Free plan.
 
 The app ↔ backend contract is frozen in [`../contracts/api.md`](../contracts/api.md).
 
@@ -34,7 +35,36 @@ shapes, about 30 requests per minute). That fallback is for development only.
 | `CG_ANALYST` | var | `1` turns on the Analyst-only endpoints (top holders, holders chart, top traders, token trades, liquidity events). Off by default: `full` depth then runs on the base signals. |
 | `JUPITER_API_KEY` | secret, optional | Sent as `x-api-key`. Raises Jupiter's limit from 0.5 to 1 request per second. |
 | `SOLANA_RPC_URL` | secret, recommended | Mainnet RPC (e.g. Helius) for wallet balances, `.skr` names and the Seeker Genesis Token check. Without it, votes count as unverified, `.skr` names fall back to public endpoints, and `/wallet/{address}/tokens` returns `502`: `api.mainnet-beta.solana.com` refuses requests from Workers (it blocks the `CF-Worker` header, under `wrangler dev` too) and PublicNode, the second fallback, blocks `getTokenAccountsByOwner`. |
-| `RATE_LIMIT_PER_MIN` | var | Per-IP limit used only when the `RATE_LIMITER` binding is missing. |
+| `RATE_LIMIT_PER_MIN` | var | Default-bucket limit used only when the `RATE_LIMITER` binding is missing. |
+| `CG_DAILY_BUDGET` | var | CoinGecko calls per UTC day before the breaker refuses new ones (default 15000; Analyst gives 500k credits a month). |
+| `SUBREQUEST_LIMIT` | var | Subrequests (fetch + Cache API calls) one request may make: 50 on Workers Free (default), 1000 on Paid. Cache API reads and writes are skipped near the limit. |
+| `NONCE_SECRET` | secret, recommended | HMAC key for vote nonces and swap order ids. Without it the key is derived from `COINGECKO_API_KEY`; without both, a fixed dev key is used. Changing it invalidates outstanding nonces and orders (5 and 3 minutes). |
+
+### Caching and quotas (Workers Free)
+
+`src/lib/cache.ts` keeps the `get`/`put` interface and routes each key by prefix:
+
+- Verdicts, chart, holders, activity, discover, search and wallet lists go to the Cache API
+  (`caches.default`, synthetic `https://cache.sniff.internal/<key>` URLs): no write quota. Entries are
+  kept 1 h past their TTL; when the producer fails with `UPSTREAM` or `RATE_LIMITED` the last copy is
+  served with top-level `"stale": true` (contract v1.2). The Cache API is per data center.
+- `nf:` (not found) and `mainpool:` stay in isolate memory; chart and activity take the main pool from a
+  cached verdict first.
+- `name:` goes to KV, written only if absent. `dec:` is read from KV but written there only by the
+  swap route after it had to ask CoinGecko (a verdict miss writes nothing to KV).
+- Writes run in `ctx.waitUntil`. On Free, Cache API calls share the 50-subrequest limit with `fetch()`,
+  so each request counts both and stops using the Cache API 12 (reads) / 6 (writes) short of the limit.
+- The CoinGecko client counts calls per UTC day (per isolate, merged in the Cache API every 25 calls or
+  minute) and throws `CgBudgetExceeded` (an `UPSTREAM` `ApiError`) past `CG_DAILY_BUDGET`.
+
+### Rate limits
+
+Key: client IP (IPv6 by its /64) plus the `X-Sniff-Install` id when sent. Buckets, per minute
+(`BUCKETS` in `src/lib/ratelimit.ts`, one Rate Limiting binding each in `wrangler.jsonc`): default 60;
+expensive on a cache miss (`/wallet/{address}/tokens`, `/search`, `/verdict?depth=full`, `/watch/check`)
+20; `/swap/order` and `/swap/sell` 10; `/swap/execute` 5; `/auth/nonce` 5; `/img` 300. With an install
+id, the IP also has ceilings of 240 (all routes) and 60 (the costly buckets), so rotating ids does not
+multiply the quota. A failing binding lets the request through and logs a warning.
 
 ## Deploy
 
@@ -49,8 +79,12 @@ pnpm db:migrate:remote
 pnpm exec wrangler secret put COINGECKO_API_KEY
 pnpm exec wrangler secret put SOLANA_RPC_URL          # optional
 pnpm exec wrangler secret put JUPITER_API_KEY         # optional
+pnpm exec wrangler secret put NONCE_SECRET            # recommended, any long random string
 pnpm deploy
 ```
+
+Upgrading an existing deployment to 0.3.0: `pnpm db:migrate:remote` (adds `used_nonces`, drops `nonces`),
+then `pnpm deploy`; the new rate-limit bindings are created on deploy.
 
 Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst plan.
 
@@ -75,6 +109,16 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | POST | `/v1/swap/execute` | none |
 
 Errors always come back as `{ "error": { "code", "message" } }`, with the codes listed in the contract.
+
+Votes: `/auth/nonce` is stateless (8 random bytes + a 64-bit HMAC of them, the wallet and `issuedAt`),
+so it writes nothing. `/flags` checks the MAC and age, then the signature, and only then inserts the
+nonce into `used_nonces` (insert-if-absent, so it stays single use); expired rows are deleted in
+`waitUntil` after a vote. The signed message format is unchanged.
+
+Swaps: `requestId` returned by `/swap/order` and `/swap/sell` is Jupiter's id wrapped as
+`<id>.<expiry>.<HMAC(id|taker|expiry)>` (opaque to clients, valid 3 minutes). `/swap/execute` reads the
+taker from the signed transaction's fee payer and answers `400 BAD_REQUEST "Unknown or expired order."`
+for anything else, without calling Jupiter. Buys are capped at 100 SOL; `/execute` waits up to 55 s.
 
 `fast` makes 2 CoinGecko calls (token with top pools, token info). `full` adds the main pool with
 volume breakdown and, with `CG_ANALYST=1`, the five Analyst endpoints, all in parallel. A failed
@@ -210,6 +254,7 @@ from history only. The set is frozen in `scripts/backtest-set.json`; analysis no
 
 - `test/fixtures/cg/`: real CoinGecko Pro responses, Analyst endpoints included, recorded 2026-12-08 at about 20:42 UTC. Tokens: BONK, JUP, USDC, a pump.fun token minutes old (`pump_fresh`), a PumpSwap token whose pool was drained (`rug_pumpswap`), a PumpSwap token six hours old with a partial liquidity pull (`pumpswap_new`), BONK's main pool address (`pool_bonk`) and a random address (`missing`). Files named `*.404.json` and `*.400.json` keep the error bodies.
 - `test/fixtures/cg/lists/`: trending and new pools, `search/pools?query=bonk`, `tokens/multi` and, under `tokens/`, token and info responses of every list item judged, recorded 2026-12-09 at about 23:35 UTC (`RECORDED_AT`). List tests run on that clock (`LISTS_NOW`).
+- `test/fixtures/cg/pump_new/`: a pump.fun token minutes old, recorded 2026-12-10 at about 01:05 UTC from `new_pools`: `top_holders` answers `{"data": []}` and the holder stats are null (the shape that made `/holders` fail with 502).
 - `test/fixtures/rpc/recorded.json`: Solana mainnet JSON-RPC responses (token accounts of a public wallet, `.skr` name accounts), keyed by method and params, recorded at the same time.
 - `test/fixtures/gt-public/`: the same kinds of tokens taken from the public GeckoTerminal API (plus a dumped bonding-curve token, `rug`). They are kept to compare response shapes.
 

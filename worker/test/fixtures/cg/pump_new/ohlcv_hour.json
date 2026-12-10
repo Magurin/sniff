@@ -1,0 +1,32 @@
+{
+  "data": {
+    "id": "b41882ec-ead1-46a9-a105-4b822fc3b932",
+    "type": "ohlcv_request_response",
+    "attributes": {
+      "ohlcv_list": [
+        [
+          1796864400,
+          0.0000017256778233416643,
+          0.000005272111193572605,
+          0.0000014224226311130947,
+          0.0000028534435259805714,
+          439.6263912917135
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "base": {
+      "name": "uinhim",
+      "symbol": "uinhim",
+      "coingecko_coin_id": null,
+      "address": "CdwD4C9AJUXcaipbK6TsomL3s9RRLXJfzM1TsBT3pump"
+    },
+    "quote": {
+      "name": "Wrapped SOL",
+      "symbol": "SOL",
+      "coingecko_coin_id": "wrapped-solana",
+      "address": "So11111111111111111111111111111111111111112"
+    }
+  }
+}

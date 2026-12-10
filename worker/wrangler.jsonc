@@ -7,27 +7,44 @@
   "observability": { "enabled": true },
 
   // Non-secret configuration. Secrets go through `wrangler secret put` (prod) or `.dev.vars` (local):
-  //   COINGECKO_API_KEY, JUPITER_API_KEY (optional), SOLANA_RPC_URL (optional)
+  //   COINGECKO_API_KEY, JUPITER_API_KEY (optional), SOLANA_RPC_URL (optional),
+  //   NONCE_SECRET (optional HMAC key for vote nonces and swap order ids; derived from the CoinGecko key if unset)
   "vars": {
     // "pro" = pro-api.coingecko.com (Analyst/Pro key), "demo" = api.coingecko.com (Demo key).
     // Without COINGECKO_API_KEY the worker falls back to the public GeckoTerminal API (dev only).
     "CG_PLAN": "pro",
     // "1" enables Analyst-only endpoints (top_holders, holders_chart, top_traders, trades, liquidity_events).
     "CG_ANALYST": "1",
-    // Requests per minute per client IP when the RATE_LIMITER binding is unavailable.
-    "RATE_LIMIT_PER_MIN": "60"
+    // CoinGecko calls per UTC day before the breaker refuses new calls (Analyst: 500k credits/month).
+    "CG_DAILY_BUDGET": "15000",
+    // Default-bucket requests per minute per client when the RATE_LIMITER binding is unavailable.
+    "RATE_LIMIT_PER_MIN": "60",
+    // Subrequests (fetch + Cache API calls) per invocation: 50 on Workers Free, 1000 on Paid.
+    "SUBREQUEST_LIMIT": "50"
   },
 
-  // Verdict/chart/holders/activity cache.
+  // Long-lived cache only (token decimals after a swap lookup, .skr names), written only if absent.
+  // Short-lived responses (verdict, chart, holders, activity, lists) live in the Cache API: no write quota.
   // Created with: pnpm exec wrangler kv namespace create CACHE
   "kv_namespaces": [{ "binding": "CACHE", "id": "345eafa5c3df438c85a9378d7d20eef2" }],
 
-  // Votes and single-use nonces (D1 gives atomic consume; KV is eventually consistent).
+  // Votes and used vote nonces (D1 gives an atomic insert-if-absent; KV is eventually consistent).
   // Created with: pnpm exec wrangler d1 create sniff-votes
   "d1_databases": [
     { "binding": "DB", "database_name": "sniff-votes", "database_id": "e180b9af-a8bb-4605-9450-58b08741027e", "migrations_dir": "migrations" }
   ],
 
-  // Per-IP rate limit (Workers Rate Limiting API).
-  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }]
+  // Per-client rate limits (Workers Rate Limiting API), one bucket per route class; the numbers
+  // mirror BUCKETS in src/lib/ratelimit.ts. Keys: client IP (IPv6 /64) plus X-Sniff-Install when sent;
+  // RL_IP and RL_IP_COSTLY are per-IP ceilings for clients that send an install id.
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "RL_EXPENSIVE", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_SWAP_ORDER", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_SWAP_EXECUTE", "namespace_id": "1004", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_NONCE", "namespace_id": "1005", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_IMG", "namespace_id": "1006", "simple": { "limit": 300, "period": 60 } },
+    { "name": "RL_IP", "namespace_id": "1007", "simple": { "limit": 240, "period": 60 } },
+    { "name": "RL_IP_COSTLY", "namespace_id": "1008", "simple": { "limit": 60, "period": 60 } }
+  ]
 }

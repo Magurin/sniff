@@ -1,4 +1,6 @@
-import type { Env } from "../env";
+import { envInt, type Env } from "../env";
+import type { EdgeStore } from "../lib/cache";
+import { ApiError } from "../lib/errors";
 import type {
   HoldersChartResponse,
   LiquidityEventsResponse,
@@ -22,6 +24,100 @@ export type CgResult<T> =
 export interface CgClientOptions {
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Daily call budget shared by the clients of this isolate; none = unlimited. */
+  budget?: CgDailyBudget;
+}
+
+/** Default for env CG_DAILY_BUDGET: Analyst gives 500k credits a month, about 16k a day. */
+export const DEFAULT_CG_DAILY_BUDGET = 15_000;
+
+/**
+ * Thrown by CoinGeckoClient.get once the daily budget is used up. It is an `ApiError` with code
+ * UPSTREAM, so a route that lets it through answers 502 (or serves a stale cached copy, see app.ts).
+ * Callers that can do without the data may catch it (`err instanceof CgBudgetExceeded`) and degrade,
+ * e.g. skip optional signals or leave list levels empty.
+ */
+export class CgBudgetExceeded extends ApiError {
+  constructor(readonly budget: number) {
+    super("UPSTREAM", "CoinGecko daily request budget is used up; try again later.");
+    this.name = "CgBudgetExceeded";
+  }
+}
+
+/**
+ * Approximate CoinGecko calls per UTC day. Each isolate counts its own calls and, every 25 calls or
+ * minute, adds them to a shared counter in the Cache API (per data center, read-modify-write: good
+ * enough for a breaker, not for billing).
+ */
+export class CgDailyBudget {
+  private day = "";
+  /** calls of this isolate not yet added to the shared counter */
+  private local = 0;
+  /** shared counter as last read (includes our synced calls) */
+  private shared = 0;
+  private lastSync = 0;
+  private syncing = false;
+
+  constructor(
+    readonly limit: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private roll(): void {
+    const d = new Date(this.now()).toISOString().slice(0, 10);
+    if (d !== this.day) {
+      this.day = d;
+      this.local = 0;
+      this.shared = 0;
+      this.lastSync = 0;
+    }
+  }
+
+  used(): number {
+    this.roll();
+    return this.shared + this.local;
+  }
+
+  /** Counts one call, or throws CgBudgetExceeded. */
+  take(): void {
+    if (this.used() >= this.limit) throw new CgBudgetExceeded(this.limit);
+    this.local++;
+  }
+
+  shouldSync(): boolean {
+    this.roll();
+    if (this.syncing) return false;
+    const age = this.now() - this.lastSync;
+    return this.local >= 25 || (this.local > 0 && age >= 60_000) || age >= 5 * 60_000;
+  }
+
+  /** Adds this isolate's calls to the shared counter and reads the total back (two Cache API calls). */
+  async sync(edge: EdgeStore | null): Promise<void> {
+    this.roll();
+    if (!edge || this.syncing) return;
+    this.syncing = true;
+    const day = this.day;
+    const delta = this.local;
+    try {
+      const key = `cgbudget:${day}`;
+      const current = Number((await edge.match(key)) ?? "0") || 0;
+      const total = current + delta;
+      if (delta > 0) await edge.put(key, String(total), 2 * 86_400);
+      if (this.day === day) {
+        this.local -= delta;
+        this.shared = total;
+        this.lastSync = this.now();
+      }
+    } catch (e) {
+      console.warn("CoinGecko budget sync failed", String(e));
+    } finally {
+      this.syncing = false;
+    }
+  }
+}
+
+export function cgDailyBudget(env: Env, now?: () => number): CgDailyBudget {
+  return new CgDailyBudget(envInt(env.CG_DAILY_BUDGET, DEFAULT_CG_DAILY_BUDGET), now);
 }
 
 const HOSTS: Record<CgMode, string> = {
@@ -48,13 +144,23 @@ export class CoinGeckoClient {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private readonly key: string | undefined;
+  readonly budget: CgDailyBudget | undefined;
 
-  constructor(env: Env, opts: CgClientOptions = {}) {
+  constructor(
+    private readonly env: Env,
+    opts: CgClientOptions = {},
+  ) {
     this.mode = cgMode(env);
     this.base = HOSTS[this.mode];
     this.key = env.COINGECKO_API_KEY || undefined;
     this.fetchFn = opts.fetch ?? ((input, init) => fetch(input, init));
     this.timeoutMs = opts.timeoutMs ?? 4000;
+    this.budget = opts.budget;
+  }
+
+  /** The same client (and budget) over another fetch, e.g. one counting a request's subrequests. */
+  withFetch(fetchFn: typeof fetch): CoinGeckoClient {
+    return new CoinGeckoClient(this.env, { fetch: fetchFn, timeoutMs: this.timeoutMs, budget: this.budget });
   }
 
   private headers(): Record<string, string> {
@@ -66,7 +172,10 @@ export class CoinGeckoClient {
     return h;
   }
 
-  /** GET with timeout and a single retry on 5xx. Never throws. */
+  /**
+   * GET with timeout and a single retry on 5xx. Upstream failures come back as `{ ok: false }`;
+   * the only throw is CgBudgetExceeded once the daily budget is used up.
+   */
   async get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<CgResult<T>> {
     const qs = Object.entries(query)
       .filter(([, v]) => v !== undefined)
@@ -82,6 +191,7 @@ export class CoinGeckoClient {
   }
 
   private async once<T>(url: string): Promise<CgResult<T>> {
+    this.budget?.take();
     let res: Response;
     try {
       res = await this.fetchFn(url, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
