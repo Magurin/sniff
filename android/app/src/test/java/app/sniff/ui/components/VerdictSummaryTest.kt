@@ -17,7 +17,7 @@ class VerdictSummaryTest {
     @Test fun countsRedFlagsOrChecksPassed() {
         assertEquals(VerdictCount(4, "red flags"), VerdictSummary.count(Fixtures.verdict("danger")))
         assertEquals(VerdictCount(2, "red flags"), VerdictSummary.count(Fixtures.verdict("caution")))
-        assertEquals(VerdictCount(4, "checks passed"), VerdictSummary.count(Fixtures.verdict("no-red-flags")))
+        assertEquals(VerdictCount(4, "checks run"), VerdictSummary.count(Fixtures.verdict("no-red-flags")))
         assertNull(VerdictSummary.count(Fixtures.verdict("unknown")))
         assertEquals("4 red flags", VerdictSummary.count(Fixtures.verdict("danger"))?.text)
     }
@@ -27,7 +27,7 @@ class VerdictSummaryTest {
         val one = v.copy(signals = v.signals.filterIndexed { i, s -> i == 0 || s.severity == Severity.OK })
         assertEquals("1 red flag", VerdictSummary.count(one)?.text)
         val nrf = Fixtures.verdict("no-red-flags")
-        assertEquals("1 check passed", VerdictSummary.count(nrf.copy(signals = nrf.signals.take(1)))?.text)
+        assertEquals("1 check run", VerdictSummary.count(nrf.copy(signals = nrf.signals.take(1)))?.text)
     }
 
     @Test fun countDescriptionNamesTheLevel() {
@@ -47,7 +47,7 @@ class VerdictSummaryTest {
         assertEquals("Selling \$1k now would cost about 28%", VerdictSummary.exitSentence("28.4"))
         assertEquals("Selling \$1k now would cost about 4.8%", VerdictSummary.exitSentence("4.8"))
         assertEquals("Selling \$1k now would cost about 5%", VerdictSummary.exitSentence("5.0"))
-        assertEquals("Selling \$1k now would cost about less than 1%", VerdictSummary.exitSentence("0.05"))
+        assertEquals("Selling \$1k now would cost less than 1%", VerdictSummary.exitSentence("0.05"))
         assertNull(VerdictSummary.exitSentence(null))
         assertNull(VerdictSummary.exitSentence("n/a"))
     }

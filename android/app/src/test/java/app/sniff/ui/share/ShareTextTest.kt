@@ -23,8 +23,8 @@ class ShareTextTest {
 
     @Test fun noRedFlagsCountsChecksPassed() {
         val v = Fixtures.verdict("no-red-flags")
-        assertEquals("4 checks passed", ShareText.countLine(v))
-        assertTrue(ShareText.message(v).lines().first().endsWith("(4 checks passed)"))
+        assertEquals("4 checks run", ShareText.countLine(v))
+        assertTrue(ShareText.message(v).lines().first().endsWith("(4 checks run)"))
     }
 
     @Test fun statsRowAgesThePoolAgainstAsOf() {

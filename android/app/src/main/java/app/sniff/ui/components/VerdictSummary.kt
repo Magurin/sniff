@@ -40,13 +40,16 @@ object VerdictSummary {
         val flags = redFlags(signals).size
         return when {
             level == VerdictLevel.UNKNOWN -> null
-            level == VerdictLevel.NO_RED_FLAGS -> passed(signals).size.takeIf { it > 0 }?.let { VerdictCount(it, checksPassed(it)) }
+            // Same number as the backend headline ("No red flags in 15 checks"): every check that ran.
+            level == VerdictLevel.NO_RED_FLAGS -> signals.size.takeIf { it > 0 }?.let { VerdictCount(it, checksRun(it)) }
             flags > 0 -> VerdictCount(flags, redFlagsLabel(flags))
             else -> null
         }
     }
 
     fun count(v: VerdictResponse): VerdictCount? = count(v.verdict.level, v.signals)
+
+    fun checksRun(n: Int): String = if (n == 1) "check run" else "checks run"
 
     fun redFlagsLabel(n: Int): String = if (n == 1) "red flag" else "red flags"
 
@@ -76,7 +79,8 @@ object VerdictSummary {
     fun exitSentence(impactPct1000: String?): String? {
         val pct = impactPct1000?.trim()?.toBigDecimalOrNull() ?: return null
         if (pct.signum() < 0) return null
-        return "Selling \$1k now would cost about ${roughPercent(pct)}"
+        val rough = roughPercent(pct)
+        return if (pct < BigDecimal.ONE) "Selling \$1k now would cost $rough" else "Selling \$1k now would cost about $rough"
     }
 
     /** 28.4 → "28%", 4.8 → "4.8%", 0.05 → "less than 1%". */
