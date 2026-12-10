@@ -1,5 +1,8 @@
 import type { PoolListResponse } from "../coingecko/types";
+import { num } from "../lib/num";
 import type { Services } from "../services";
+import { FAMOUS } from "../verdict/famous";
+import type { VerdictResponse } from "../verdict/types";
 import { addLevels, searchGroups, type SearchGroup, type TokenListItem } from "./items";
 
 /** Contract v1.2 search item. */
@@ -25,8 +28,14 @@ function namesOf(i: TokenListItem): Set<string> {
   return new Set([normName(i.symbol), normName(i.name)].filter((n) => n.length > 0));
 }
 
-/** `a` is better established than `b`: CoinGecko-listed while `b` is not, or ≥10× its liquidity with a track record. */
+/**
+ * `a` is better established than `b`: CoinGecko-listed while `b` is not, or ≥10× its liquidity with a track record.
+ * Never when `b` is listed and `a` is not (an unlisted copy's fake reserve dwarfs the real token's), nor when `a`'s
+ * verdict found its reserve unreal.
+ */
 function moreEstablished(a: SearchGroup, b: SearchGroup, now: number): boolean {
+  if (a.unreal) return false;
+  if (b.listed && !a.listed) return false;
   if (a.listed && !b.listed) return true;
   const seasoned = a.oldestPoolAt !== null && now - a.oldestPoolAt >= LOOKALIKE_MIN_AGE_MS;
   return seasoned && a.totalUsd > 0 && a.totalUsd >= LOOKALIKE_LIQ_RATIO * b.totalUsd;
@@ -79,12 +88,79 @@ export function gradeTargets(items: SearchItem[], q: string, cap = SEARCH_LEVELS
   return ranked;
 }
 
-/** Search items with look-alike marks and fast verdict levels for the matching ones. */
+/** A graded search item's fast verdict, and whether it says the item's listed reserve is not real (`applyVerdict`). */
+export interface Graded {
+  v: VerdictResponse;
+  unreal: boolean;
+}
+
+/** Mints of the famous tokens copycats borrow names from: never a look-alike themselves. */
+const FAMOUS_MINTS = new Set(FAMOUS.map((f) => f.mint));
+/** Fast-verdict signals that say a token uses another token's name. */
+const NAME_SIGNALS = new Set<string>(["borrowed_name", "impersonation"]);
+
+/**
+ * `lookalikeOf` from item `i`'s fast verdict: a `borrowed_name` or `impersonation` signal (any severity but ok, so
+ * notes count too: "Bonk Level Saviour", "BONK2.0"). The token it names is the famous token with that ticker, or else
+ * a CoinGecko-listed token with that ticker in the same results whose reserve is real; shown with its ticker as the
+ * results show it. Null when there is no such signal or no such token.
+ */
+export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[], groups: SearchGroup[]): SearchItem["lookalikeOf"] {
+  for (const sg of v.signals) {
+    if (!NAME_SIGNALS.has(sg.id) || sg.severity === "ok" || !sg.value) continue;
+    const sym = normName(sg.value);
+    const famous = FAMOUS.find((f) => normName(f.symbol) === sym);
+    const mint =
+      famous?.mint ?? groups.find((g, j) => j !== i && g.listed && !g.unreal && normName(items[j]!.symbol) === sym)?.mint;
+    if (!mint || mint === items[i]!.mint) continue;
+    return { symbol: items.find((o) => o.mint === mint)?.symbol ?? famous?.symbol ?? sg.value, mint };
+  }
+  return null;
+}
+
+/**
+ * Search results once graded: look-alike marks and order from what the verdicts found, not from raw reserves, which
+ * fake pools inflate (a copy "POPCAT" claiming $210M outranked the real one and made it look like the copy).
+ * - Graded groups are compared by their verdict's liquidity; one whose verdict finds its reserve unreal is never the
+ *   better-established token. Look-alikes are marked again on that basis (`markLookalikes`), then from the verdict's
+ *   name signals (`nameLookalike`); famous tokens themselves are never marked.
+ * - Order: CoinGecko-listed tokens that match the query exactly and are not look-alikes first (the real token for
+ *   "bonk", "jup", "render"), then the other graded tokens, then the ungraded ones, then those whose reserve is unreal;
+ *   by liquidity within each (the verdict's when graded), then by the original order.
+ */
+export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded: Map<SearchItem, Graded>, q: string, now: number): SearchItem[] {
+  const sane = groups.map((g, i) => {
+    const x = graded.get(items[i]!);
+    return x ? { ...g, totalUsd: x.unreal ? 0 : (num(x.v.market.liquidityUsd) ?? g.totalUsd), unreal: x.unreal } : g;
+  });
+  const marks = markLookalikes(sane, now);
+  items.forEach((it, i) => {
+    const x = graded.get(it);
+    it.lookalikeOf = FAMOUS_MINTS.has(it.mint) ? null : (marks[i] ?? (x ? nameLookalike(i, x.v, items, sane) : null));
+  });
+
+  const nq = normName(q);
+  const tq = q.trim();
+  const exact = (it: SearchItem) => it.mint === tq || (!!nq && (normName(it.symbol) === nq || normName(it.name) === nq));
+  const keyed = items.map((it, i) => {
+    const x = graded.get(it);
+    const g = sane[i]!;
+    const tier = x?.unreal ? 3 : g.listed && !it.lookalikeOf && exact(it) ? 0 : x ? 1 : 2;
+    return { it, i, tier, liq: g.totalUsd };
+  });
+  keyed.sort((a, b) => a.tier - b.tier || b.liq - a.liq || a.i - b.i);
+  return keyed.map((k) => k.it);
+}
+
+/** Search items with fast verdict levels for the matching ones, look-alike marks and an order that trusts them. */
 export async function searchItems(s: Services, r: PoolListResponse, q: string, limit: number): Promise<SearchItem[]> {
+  const now = s.now();
   const groups = searchGroups(r, limit);
-  const marks = markLookalikes(groups, s.now());
+  // First marks from the pool list alone: look-alikes are among the items graded.
+  const marks = markLookalikes(groups, now);
   const items: SearchItem[] = groups.map((g, i) => ({ ...g.item, lookalikeOf: marks[i] ?? null }));
-  const graded = new Set(gradeTargets(items, q).map((i) => items[i]!));
-  await addLevels(s, items, graded.size, (item) => graded.has(item));
-  return items;
+  const targets = new Set(gradeTargets(items, q).map((i) => items[i]!));
+  const graded = new Map<SearchItem, Graded>();
+  await addLevels(s, items, targets.size, (item) => targets.has(item), (item, v, unreal) => graded.set(item, { v, unreal }));
+  return settleSearch(groups, items, graded, q, now);
 }

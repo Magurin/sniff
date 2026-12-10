@@ -57,6 +57,8 @@ export interface SearchGroup {
   listed: boolean;
   /** Creation time (ms) of its oldest matched pool, or null. */
   oldestPoolAt: number | null;
+  /** Its fast verdict found its listed reserve unreal (set once graded, see `settleSearch`). */
+  unreal?: boolean;
 }
 
 /**
@@ -156,32 +158,58 @@ export function isPartial(v: VerdictResponse): boolean {
   return (v.verdict as { partial?: boolean }).partial === true;
 }
 
+/** What a list tile shows of a token's market, taken from its verdict when it has one (see `applyVerdict`). */
+type Market = Pick<TokenListItem, "priceUsd" | "priceChangeH24" | "liquidityUsd" | "poolAddress" | "dex" | "poolCreatedAt">;
+
+function marketOf(item: TokenListItem): Market {
+  const { priceUsd, priceChangeH24, liquidityUsd, poolAddress, dex, poolCreatedAt } = item;
+  return { priceUsd, priceChangeH24, liquidityUsd, poolAddress, dex, poolCreatedAt };
+}
+
 /**
- * The item's liquidity, level and headline from its `fast` verdict, so a list tile shows the same liquidity as
- * the token screen (fake, drained and lopsided reserves left out). Returns whether that verdict says the item's
- * listed reserve is not real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the
- * item showed (its main pool was emptied).
+ * The item's market, level and headline from its `fast` verdict, so a list tile shows what the token screen shows:
+ * liquidity with fake, drained and lopsided reserves left out, and the price, 24 h change and pool of the verdict's
+ * main pool (null change when the verdict has none), not those of whichever pool the list found (a dead copy's pool
+ * can read +364% while the token is down 100%). Returns whether that verdict says the item's listed reserve is not
+ * real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the item showed (its main pool was
+ * emptied).
  */
-function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
+export function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
   const shown = num(item.liquidityUsd);
   const real = num(v.market.liquidityUsd);
   item.level = v.verdict.level;
   item.headline = v.verdict.headline;
   if (real !== null) item.liquidityUsd = v.market.liquidityUsd;
+  if (v.market.priceUsd !== null) item.priceUsd = v.market.priceUsd;
+  item.priceChangeH24 = v.market.priceChange?.h24 ?? null;
+  const main = v.market.mainPool;
+  if (main) {
+    item.poolAddress = main.address;
+    item.dex = main.dex;
+    item.poolCreatedAt = main.createdAt;
+  }
   const fake = v.signals.some((x) => x.id === "fake_liquidity" && x.severity === "danger");
   return fake || (real !== null && shown !== null && shown > 0 && real < STALE_RESERVE_RATIO * shown);
 }
 
 /**
- * Fills `level`/`headline` (and liquidity, see `applyVerdict`) of the first `count` items that `eligible`
+ * Fills `level`/`headline` (and the market, see `applyVerdict`) of the first `count` items that `eligible`
  * allows from `fast` verdicts, reusing the verdict cache. A failed verdict leaves the item's level null; it
- * never fails the list.
+ * never fails the list. `onVerdict` sees each verdict applied, with `applyVerdict`'s answer.
  */
-export async function addLevels<T extends TokenListItem>(s: Services, items: T[], count: number, eligible: (item: T) => boolean = () => true): Promise<T[]> {
+export async function addLevels<T extends TokenListItem>(
+  s: Services,
+  items: T[],
+  count: number,
+  eligible: (item: T) => boolean = () => true,
+  onVerdict?: (item: T, v: VerdictResponse, unreal: boolean) => void,
+): Promise<T[]> {
   const targets = items.filter(eligible).slice(0, count);
   await mapLimit(targets, LEVEL_CONCURRENCY, async (item) => {
     try {
-      applyVerdict(item, await getCachedVerdict(s, item.mint, "fast"));
+      const v = await getCachedVerdict(s, item.mint, "fast");
+      const unreal = applyVerdict(item, v);
+      onVerdict?.(item, v, unreal);
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
@@ -193,6 +221,8 @@ interface Badge {
   level: Level;
   headline: string;
   liquidityUsd?: string | null;
+  /** The item's market as its verdict gave it (see `applyVerdict`); absent in badges kept by older builds. */
+  market?: Market;
   /** The verdict says the item's listed reserve is not real (see `applyVerdict`). */
   unreal?: boolean;
   /** epoch ms of the verdict */
@@ -273,6 +303,9 @@ export class ListMemo {
  * badge has aged out. Partial verdicts are shown but not kept.
  * With `dropUnreal`, items whose verdict finds a fake or emptied reserve are left out of the result, and the
  * next items are graded in their place.
+ * Past the first `count` (and those refills), items are graded lazily so the list carries no blank badges: an item
+ * with a kept badge shows it, up to LAZY_LEVELS_MAX more are graded while the request has subrequests to spare
+ * (their badges are kept, so the list fills up over rebuilds), and the rest are left out until they have one.
  */
 export async function addLevelsReusing<T extends TokenListItem>(
   s: Services,
@@ -282,30 +315,36 @@ export async function addLevelsReusing<T extends TokenListItem>(
   opts: { dropUnreal?: boolean } = {},
 ): Promise<T[]> {
   const unreal = new Set<string>();
-  const grade = async (item: T) => {
+  /** Applies a kept badge; false when there is none in date. */
+  const reuse = (item: T): boolean => {
     const b = memo.badge(item.mint);
-    if (b) {
-      item.level = b.level;
-      item.headline = b.headline;
-      if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
-      if (b.unreal) unreal.add(item.mint);
-      return;
-    }
+    if (!b) return false;
+    item.level = b.level;
+    item.headline = b.headline;
+    if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
+    if (b.market) Object.assign(item, b.market);
+    if (b.unreal) unreal.add(item.mint);
+    return true;
+  };
+  const grade = async (item: T) => {
+    if (reuse(item)) return;
     try {
       const v = await getCachedVerdict(s, item.mint, "fast");
       const bad = applyVerdict(item, v);
       if (bad) unreal.add(item.mint);
-      if (!isPartial(v)) memo.setBadge(item.mint, { level: v.verdict.level, headline: v.verdict.headline, liquidityUsd: item.liquidityUsd, unreal: bad, at: memo.now });
+      if (!isPartial(v))
+        memo.setBadge(item.mint, { level: v.verdict.level, headline: v.verdict.headline, liquidityUsd: item.liquidityUsd, market: marketOf(item), unreal: bad, at: memo.now });
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
   };
   await mapLimit(items.slice(0, count), LEVEL_CONCURRENCY, grade);
+  // Cold verdicts the request still has subrequests for (~10 each).
+  const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
+  let at = Math.min(count, items.length);
   if (opts.dropUnreal) {
     // Items left out make room: the next ones are graded so the list still opens with `count` badges, at most
-    // DROP_REFILL_MAX more and only while the request has subrequests to spare (~10 per cold verdict).
-    const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
-    let at = count;
+    // DROP_REFILL_MAX more and only while the request has subrequests to spare.
     let extra = 0;
     while (at < items.length && extra < DROP_REFILL_MAX) {
       const missing = count - items.slice(0, at).filter((i) => !unreal.has(i.mint)).length;
@@ -317,11 +356,18 @@ export async function addLevelsReusing<T extends TokenListItem>(
       extra += batch.length;
     }
   }
-  return opts.dropUnreal ? items.filter((i) => !unreal.has(i.mint)) : items;
+  const head = new Set(items.slice(0, at));
+  const cold = items.slice(at).filter((i) => !reuse(i));
+  const n = Math.min(LAZY_LEVELS_MAX, cold.length, room());
+  if (n > 0) await mapLimit(cold.slice(0, n), LEVEL_CONCURRENCY, grade);
+  // The graded head stays as it is (a failed verdict shows no badge); past it, only items with a level.
+  return items.filter((i) => (head.has(i) || i.level !== null) && !(opts.dropUnreal && unreal.has(i.mint)));
 }
 
 /** Extra verdicts `addLevelsReusing` may run to replace items it left out. */
 export const DROP_REFILL_MAX = 4;
+/** Verdicts `addLevelsReusing` may run per request for items past the graded head (lazy grading). */
+export const LAZY_LEVELS_MAX = 4;
 /** Upper bound of the subrequests one cold fast verdict makes (token, info, coin; cache reads and writes). */
 const VERDICT_SUBREQUESTS = 10;
 
