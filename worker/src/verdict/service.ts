@@ -1,12 +1,13 @@
 import { LIQUIDITY_EVENT_DEXES, type CgResult } from "../coingecko/client";
-import { idToAddress, type TokenInfoResponse, type TokenResponse } from "../coingecko/types";
+import { idToAddress, type OhlcvResponse, type TokenInfoResponse, type TokenResponse } from "../coingecko/types";
 import { ApiError } from "../lib/errors";
 import { isoNow } from "../lib/num";
 import { TTL } from "../lib/cache";
 import type { Services } from "../services";
-import { buildVerdict } from "./engine";
-import { mainPoolOf, poolsOf, type PoolView } from "./pools";
-import type { Facts } from "./signals";
+import { coinMeta, searchCoins, twitterHandle, type CoinMeta } from "./coins";
+import { buildVerdict, PARTIAL_TTL_SEC } from "./engine";
+import { mainPoolOf, poolsOf } from "./pools";
+import { coinIdOf, isEstablished, lpCheckApplies, needsCoin, T, type Facts, type InfoAttrs, type Lookalike } from "./signals";
 import type { Depth, VerdictResponse } from "./types";
 
 export interface MainPoolRef {
@@ -59,67 +60,169 @@ function notFound(): ApiError {
   return new ApiError("NOT_FOUND", "Address is neither a known token nor a pool on Solana.");
 }
 
-export async function getVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
-  const v = await getCachedVerdict(s, address, depth);
-  // Votes change faster than market data, so community counts are always read fresh.
-  return { ...v, community: await s.votes.community(v.mint) };
+// ---------------------------------------------------------------- facts snapshot
+
+/**
+ * The raw facts both depths are graded on (token with top pools and composition, info, coin record), cached for
+ * a minute so a full check right after a fast one sees the very same numbers.
+ */
+export interface Snapshot {
+  mint: string;
+  resolvedFrom: "token" | "pool";
+  token: TokenResponse;
+  info: InfoAttrs | null;
+  coin: CoinMeta | null;
+  /** Core calls that failed ("info:429"): the verdict is partial. */
+  missing: string[];
+  /** Main pool of the previous verdict (kept unless another pool is 1.5x deeper). */
+  prevMainPool: string | null;
+  /** Epoch ms the facts were fetched. */
+  at: number;
 }
 
-/** Verdict from the shared cache (or computed and cached), without community counts. */
-export async function getCachedVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
-  const key = `verdict:${depth}:${address}`;
-  let v = await s.cache.get<VerdictResponse>(key);
-  if (!v) {
-    v = await computeVerdict(s, address, depth);
-    await Promise.all([
-      s.cache.put(key, v, v.cacheTtlSec),
-      s.cache.put(`dec:${v.mint}`, v.token.decimals, TTL.decimals),
-      v.market.mainPool
-        ? s.cache.put<MainPoolRef>(`mainpool:${v.mint}`, { mint: v.mint, pool: v.market.mainPool.address, dex: v.market.mainPool.dex, reserveUsd: Number(v.market.liquidityUsd ?? 0) }, TTL.mainPool)
-        : Promise.resolve(),
-    ]);
-  }
-  return v;
+export const SNAPSHOT_TTL_SEC = 60;
+
+/** Info fields the verdict never reads; dropped to keep the cached snapshot small. */
+const INFO_DROP = ["description", "gt_score_details", "websites", "image", "banner_image_url", "discord_url", "farcaster_url", "zora_url"];
+
+function slimInfo(info: InfoAttrs | null): InfoAttrs | null {
+  if (!info) return null;
+  const out = { ...info } as Record<string, unknown>;
+  for (const k of INFO_DROP) delete out[k];
+  return out as InfoAttrs;
 }
 
-export async function computeVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
+/** Statuses that mean "CoinGecko could not answer now" (as opposed to "there is no such record"). */
+function transient(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+export async function loadSnapshot(s: Services, address: string): Promise<Snapshot> {
+  const key = `facts:${address}`;
+  const cached = await s.cache.get<Snapshot>(key);
+  if (cached) return cached;
   const r = await resolveToken(s, address);
   const missing: string[] = [];
-  const info = value(r.info, "info", missing);
-  const pools = poolsOf(r.token, r.mint);
-  const mainPool = mainPoolOf(pools);
-
-  const facts: Facts = {
+  const info = slimInfo(value(r.info, "info", missing)?.data?.attributes ?? null);
+  const prev = await s.cache.get<MainPoolRef>(`mainpool:${r.mint}`);
+  const snap: Snapshot = {
     mint: r.mint,
-    now: s.now(),
-    token: r.token.data.attributes,
-    info: info?.data?.attributes ?? null,
+    resolvedFrom: r.resolvedFrom,
+    token: r.token,
+    info,
+    coin: null,
+    missing,
+    prevMainPool: prev?.pool ?? null,
+    at: s.now(),
+  };
+  const f = factsOf(snap);
+  if (needsCoin(f)) {
+    const c = await coinMeta(s, coinIdOf(f)!);
+    if (c?.ok) snap.coin = c.data;
+    else if (c && transient(c.status)) missing.push(`coin:${c.status}`);
+  }
+  await s.cache.put(key, snap, missing.length ? PARTIAL_TTL_SEC : SNAPSHOT_TTL_SEC);
+  return snap;
+}
+
+/** Fast facts of a snapshot. */
+export function factsOf(snap: Snapshot): Facts {
+  const pools = poolsOf(snap.token, snap.mint);
+  return {
+    mint: snap.mint,
+    now: snap.at,
+    token: snap.token.data.attributes,
+    info: snap.info,
     pools,
-    mainPool,
+    mainPool: mainPoolOf(pools, snap.prevMainPool),
     poolDetail: null,
     topHolders: null,
     holdersChart: null,
     topTraders: null,
     trades: null,
     liquidityEvents: null,
+    coin: snap.coin,
   };
-
-  if (depth === "full" && pools.length > 0) await addFullFacts(s, facts, mainPool, missing);
-  if (missing.length) console.warn("verdict partial", r.mint, depth, missing.join(","));
-
-  return buildVerdict({ facts, depth, resolvedFrom: r.resolvedFrom, asOf: isoNow(s.now()) });
 }
 
-async function addFullFacts(s: Services, f: Facts, main: PoolView | null, missing: string[]): Promise<void> {
+// ---------------------------------------------------------------- verdicts
+
+export async function getVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
+  const v = await getCachedVerdict(s, address, depth);
+  // Votes change faster than market data, so community counts are always read fresh.
+  return { ...v, community: await s.votes.community(v.mint) };
+}
+
+/**
+ * Verdict from the shared cache (or computed and cached), without community counts. Computing a full verdict
+ * also refreshes the cached fast one from the same facts, so the two never tell different stories.
+ */
+export async function getCachedVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
+  const key = `verdict:${depth}:${address}`;
+  const hit = await s.cache.get<VerdictResponse>(key);
+  if (hit) return hit;
+  const { fast, full } = await computeVerdicts(s, address, depth);
+  const main = fast.market.mainPool;
+  await Promise.all([
+    s.cache.put(`verdict:fast:${address}`, fast, fast.cacheTtlSec),
+    full ? s.cache.put(`verdict:full:${address}`, full, full.cacheTtlSec) : Promise.resolve(),
+    s.cache.put(`dec:${fast.mint}`, fast.token.decimals, TTL.decimals),
+    main
+      ? s.cache.put<MainPoolRef>(`mainpool:${fast.mint}`, { mint: fast.mint, pool: main.address, dex: main.dex, reserveUsd: Number(fast.market.liquidityUsd ?? 0) }, TTL.mainPool)
+      : Promise.resolve(),
+  ]);
+  return full ?? fast;
+}
+
+export async function computeVerdict(s: Services, address: string, depth: Depth): Promise<VerdictResponse> {
+  const { fast, full } = await computeVerdicts(s, address, depth);
+  return full ?? fast;
+}
+
+/**
+ * The fast verdict, and with `depth=full` the full one, both graded on one snapshot of the token. The full level
+ * is `max(fast level, level of all signals)`, and the fast verdict is what `verdict.fastLevel` reports.
+ */
+export async function computeVerdicts(s: Services, address: string, depth: Depth): Promise<{ fast: VerdictResponse; full?: VerdictResponse }> {
+  const snap = await loadSnapshot(s, address);
+  const base = factsOf(snap);
+  const partial = snap.missing.length > 0;
+  const asOf = isoNow(snap.at);
+  const common = { resolvedFrom: snap.resolvedFrom, asOf, partial };
+  if (partial) console.warn("verdict partial", snap.mint, snap.missing.join(","));
+
+  if (depth === "fast") {
+    // Never a network call for the look-alike check at fast depth: only what a full check already cached.
+    base.lookalike = base.pools.length > 0 ? await resolveLookalike(s, base, true) : undefined;
+    return { fast: buildVerdict({ facts: base, depth: "fast", ...common }) };
+  }
+
+  const full: Facts = { ...base };
+  const missing: string[] = [];
+  if (base.pools.length > 0) await addFullFacts(s, full, missing);
+  if (missing.length) console.warn("full verdict without", snap.mint, missing.join(","));
+  base.lookalike = full.lookalike;
+  const fast = buildVerdict({ facts: base, depth: "fast", ...common });
+  const fullV = buildVerdict({ facts: full, depth: "full", ...common, fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
+  return { fast, full: fullV };
+}
+
+async function addFullFacts(s: Services, f: Facts, missing: string[]): Promise<void> {
   const none = Promise.resolve(null);
+  const main = f.mainPool;
+  const established = isEstablished(f);
   const largeTradeUsd = Math.max(500, ((main?.reserveUsd ?? 0) * 5) / 100);
-  const [pool, topHolders, holdersChart, topTraders, trades, liq] = await Promise.all([
-    main ? s.cg.pool(main.address) : none,
+  const [pool, topHolders, holdersChart, topTraders, trades, liq, closes, lookalike] = await Promise.all([
+    // The pool detail (volume breakdown, LP lock) only feeds lp_unlocked and sell-volume context.
+    main && lpCheckApplies(f) ? s.cg.pool(main.address) : none,
     s.analyst ? s.cg.topHolders(f.mint) : none,
     s.analyst ? s.cg.holdersChart(f.mint) : none,
-    s.analyst ? s.cg.topTraders(f.mint) : none,
+    // early_traders_exited is not shown for established tokens.
+    s.analyst && !established ? s.cg.topTraders(f.mint) : none,
     s.analyst ? s.cg.tokenTrades(f.mint, largeTradeUsd) : none,
     s.analyst && main && LIQUIDITY_EVENT_DEXES.has(main.dex) ? s.cg.liquidityEvents(main.address) : none,
+    established ? none : loadCloses(s, f.mint, missing),
+    resolveLookalike(s, f, false),
   ]);
   f.poolDetail = pool ? (value(pool, "pool", missing)?.data?.attributes ?? null) : null;
   f.topHolders = topHolders ? value(topHolders, "top_holders", missing) : null;
@@ -128,6 +231,64 @@ async function addFullFacts(s: Services, f: Facts, main: PoolView | null, missin
   f.trades = trades ? value(trades, "trades", missing) : null;
   // 400 = DEX not supported for liquidity events; not an error.
   f.liquidityEvents = liq ? (liq.ok ? liq.data : (liq.status === 400 ? null : value(liq, "liquidity_events", missing))) : null;
+  f.closes = closes;
+  f.lookalike = lookalike;
+}
+
+interface ChartBody {
+  candles?: Array<[number, string | null, string | null, string | null, string | null, string | null]>;
+}
+
+/** Hourly closes of the last 7 days: from the chart cache when the chart was just shown, else token OHLCV. */
+async function loadCloses(s: Services, mint: string, missing: string[]): Promise<Array<[number, number]> | null> {
+  const chart = await s.cache.get<ChartBody>(`chart:hour:${mint}`);
+  if (chart?.candles && chart.candles.length >= 24) {
+    return chart.candles
+      .slice(-168)
+      .map(([t, , , , c]) => [t, Number(c)] as [number, number])
+      .filter(([t, c]) => Number.isFinite(t) && Number.isFinite(c));
+  }
+  const r = await s.cg.get<OhlcvResponse>(`/networks/solana/tokens/${mint}/ohlcv/hour`, { limit: 168, currency: "usd" });
+  const data = value(r, "token_ohlcv", missing);
+  if (!data) return null;
+  return [...(data.data?.attributes?.ohlcv_list ?? [])]
+    .sort((a, b) => a[0] - b[0])
+    .map((row) => [row[0], Number(row[4])] as [number, number])
+    .filter(([t, c]) => Number.isFinite(t) && Number.isFinite(c));
+}
+
+const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
+
+/**
+ * A coin CoinGecko ranks in the top 500 with this token's ticker or name (either way round) but a different
+ * contract. undefined = not checked (established token, nothing cached at fast depth, or search failed).
+ */
+export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean): Promise<Lookalike | null | undefined> {
+  if (isEstablished(f)) return undefined;
+  const symbol = f.token.symbol ?? f.info?.symbol;
+  const name = f.token.name ?? f.info?.name;
+  if (!symbol?.trim()) return undefined;
+  const r = await searchCoins(s, symbol, { cacheOnly });
+  if (!r?.ok) return undefined;
+  const own = coinIdOf(f);
+  const mine = new Set([norm(symbol), norm(name)].filter((x) => x.length > 0));
+  const hits = r.data
+    .filter((c) => c.rank !== null && c.rank <= T.impersonationMaxRank && c.id !== own)
+    .filter((c) => mine.has(norm(c.symbol)) || mine.has(norm(c.name)))
+    .sort((a, b) => a.rank! - b.rank!);
+  const best = hits[0];
+  if (!best) return null;
+  const meta = await coinMeta(s, best.id, { cacheOnly });
+  // CoinGecko maps that coin to this very mint: not a look-alike, just not linked on the onchain side yet.
+  if (meta?.ok && meta.data.solanaMint === f.mint) return null;
+  const handle = twitterHandle((f.info as { twitter_handle?: string | null } | null)?.twitter_handle);
+  return {
+    id: best.id,
+    name: best.name,
+    symbol: best.symbol,
+    rank: best.rank!,
+    sameTwitter: !!handle && meta?.ok === true && meta.data.twitter === handle,
+  };
 }
 
 /** Main pool for chart/activity endpoints: cached from a verdict, else one token call. */

@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+    "type": "token",
+    "attributes": {
+      "address": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+      "name": "Marinade staked SOL (mSOL)",
+      "symbol": "mSOL",
+      "decimals": 9,
+      "image_url": "https://coin-images.coingecko.com/coins/images/17752/large/mSOL.png?1696517278",
+      "image": {
+        "thumb": "https://coin-images.coingecko.com/coins/images/17752/thumb/mSOL.png?1696517278",
+        "small": "https://coin-images.coingecko.com/coins/images/17752/small/mSOL.png?1696517278",
+        "large": "https://coin-images.coingecko.com/coins/images/17752/large/mSOL.png?1696517278"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": "msol",
+      "websites": [
+        "https://marinade.finance"
+      ],
+      "discord_url": "https://discord.gg/6EtUf4Euu6",
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "MarinadeFinance",
+      "description": "Marinade.finance is the first Liquid staking protocol built on Solana, and is supported by the Solana Foundation. The users stake their SOL tokens with Marinade-, which is using automatic staking strategies to delegate the SOL to validators, -and the user receive \"staked SOL\" tokens called mSOL that they can use in the world of DeFi or to swap any time back to original SOL tokens to unstake.",
+      "gt_score": 35.45454545454545,
+      "gt_score_details": {
+        "pool": 48.571,
+        "transaction": 100,
+        "creation": 100,
+        "info": 100,
+        "holders": 75
+      },
+      "gt_verified": true,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 132439,
+        "distribution_percentage": {
+          "top_10": "37.3171",
+          "11_20": "8.3566",
+          "21_40": "9.5467",
+          "rest": "44.7796"
+        },
+        "last_updated": "2026-12-10T01:00:36Z"
+      },
+      "mint_authority": "yes",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": null,
+      "developer_holding_percentage": null
+    }
+  }
+}

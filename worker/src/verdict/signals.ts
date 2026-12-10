@@ -1,4 +1,5 @@
 import type {
+  Dec,
   HoldersChartResponse,
   LiquidityEventsResponse,
   PoolAttributes,
@@ -9,7 +10,8 @@ import type {
   TradesResponse,
 } from "../coingecko/types";
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
-import { sellImpactPct, type PoolView } from "./pools";
+import type { CoinMeta } from "./coins";
+import { realReserveUsd, sellImpactPct, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
 export type InfoAttrs = TokenInfoResponse["data"]["attributes"];
@@ -29,6 +31,22 @@ export interface Facts {
   topTraders: TopTradersResponse | null;
   trades: TradesResponse | null;
   liquidityEvents: LiquidityEventsResponse | null;
+  /** v1.2: CoinGecko coin (rank, categories) of a listed token, when it had to be looked up. */
+  coin?: CoinMeta | null;
+  /** v1.2: well-known coin sharing this token's ticker or name; undefined = not checked, null = none. */
+  lookalike?: Lookalike | null;
+  /** v1.2: hourly closes of the last 7 days, oldest first (full depth). */
+  closes?: Array<[number, number]> | null;
+}
+
+/** A CoinGecko-ranked coin with the same ticker or name but another contract. */
+export interface Lookalike {
+  id: string;
+  name: string;
+  symbol: string;
+  rank: number;
+  /** The token's X handle is that coin's. */
+  sameTwitter: boolean;
 }
 
 /** Starting thresholds from PLAN.md section 6, calibrated on recorded fixtures (see README). */
@@ -52,36 +70,115 @@ export const T = {
   largeSellMinLiquidityUsd: 1_000,
   liquidityRemovedPct: { warn: 10, danger: 30 },
   topHolderSample: 10,
+  // v1.2. Almost nobody sells: a honeypot or a wallet-limited token (sellers per buyer, main pool, 24 h).
+  fewSellers: { minBuyers: 100, warnRatio: 0.35, dangerRatio: 0.2 },
+  // v1.2. Fall of the main pool's price within 24 h (or 6 h), not-established tokens.
+  priceCrashPct: { warn: -50, danger: -80 },
+  // v1.2. Last hourly close below the highest close of the last 7 days (full depth).
+  drawdownPct: { warn: 75, danger: 90 },
+  // v1.2. Pools holding less of the supply than this are not assumed to be among the 10 largest holders.
+  poolShareMinPct: 1,
+  top40Pct: { warn: 80 },
+  lpUnlocked: { maxPoolAgeDays: 7, warnBelowLockedPct: 50 },
+  // v1.2. Same ticker or name as a coin CoinGecko ranks this high.
+  impersonationMaxRank: 500,
 } as const;
 
 /** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
 export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
 
+/**
+ * v1.2: a listing alone is not enough (young tokens get CoinGecko ids and GeckoTerminal checkmarks within days):
+ * a listed token is established once its main pool is a month old or CoinGecko ranks it in the top 1000.
+ */
+export const ESTABLISHED_LISTED = { minPoolAgeDays: 30, maxRank: 1000 } as const;
+
+/** CoinGecko categories of issuer-backed assets, whose issuers keep mint and freeze authority on purpose. */
+const ISSUER_CATEGORY = /stablecoin|liquid stak|wrapped|bridged/i;
+
+export function coinIdOf(f: Facts): string | null {
+  return f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id ?? null;
+}
+
 /** CoinGecko lists it (coin id) or GeckoTerminal verified it. */
 export function isListed(f: Facts): boolean {
-  return f.info?.gt_verified === true || !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+  return f.info?.gt_verified === true || !!coinIdOf(f);
+}
+
+/** Age of the main pool in days, or null. */
+export function mainPoolAgeDays(f: Facts): number | null {
+  const created = f.mainPool?.createdAt ? Date.parse(f.mainPool.createdAt) : NaN;
+  return Number.isFinite(created) ? (f.now - created) / 86_400_000 : null;
+}
+
+/**
+ * Whether the verdict needs the CoinGecko coin record (one `/coins/{id}` call, cached a day): to rank a listed
+ * token whose main pool is younger than a month, or to read the categories of one with an active authority.
+ */
+export function needsCoin(f: Facts): boolean {
+  if (!coinIdOf(f)) return false;
+  const age = mainPoolAgeDays(f);
+  if (age === null || age < ESTABLISHED_LISTED.minPoolAgeDays) return true;
+  return authorityActive(f.info?.mint_authority) === true || authorityActive(f.info?.freeze_authority) === true;
 }
 
 /**
  * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint and freeze authority on
- * purpose. Only tokens that CoinGecko both lists and GeckoTerminal verifies count: a coin id alone is too
- * easy for a scam to obtain to excuse a live mint authority.
+ * purpose. v1.2: CoinGecko files it under one of those categories and GeckoTerminal verifies it; a listing or a
+ * checkmark alone is too easy for a scam to obtain to excuse a live mint authority.
  */
 export function isIssuerBacked(f: Facts): boolean {
-  return f.info?.gt_verified === true && !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+  return f.info?.gt_verified === true && !!coinIdOf(f) && (f.coin?.categories ?? []).some((c) => ISSUER_CATEGORY.test(c));
 }
 
-/** Contract v1.1: CoinGecko-listed, or `gtVerified`, or a main pool older than 180 days holding at least $1M. */
+/**
+ * Contract v1.1/v1.2: CoinGecko-listed or `gtVerified`, with a main pool at least 30 days old or a CoinGecko
+ * rank within the top 1000; or a main pool older than 180 days holding at least $1M.
+ */
 export function isEstablished(f: Facts): boolean {
-  if (isListed(f)) return true;
+  const age = mainPoolAgeDays(f);
+  if (isListed(f)) {
+    if (age !== null && age >= ESTABLISHED_LISTED.minPoolAgeDays) return true;
+    const rank = f.coin?.rank;
+    if (typeof rank === "number" && rank <= ESTABLISHED_LISTED.maxRank) return true;
+  }
   const p = f.mainPool;
-  const created = p?.createdAt ? Date.parse(p.createdAt) : NaN;
-  return (
-    !!p &&
-    Number.isFinite(created) &&
-    f.now - created >= ESTABLISHED_POOL.minAgeDays * 86_400_000 &&
-    p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd
-  );
+  return !!p && age !== null && age >= ESTABLISHED_POOL.minAgeDays && p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd;
+}
+
+/** Still trading on a launchpad bonding curve (pump.fun and the like). */
+export function onBondingCurve(f: Facts): boolean {
+  const lp = f.info?.launchpad_details ?? f.token.launchpad_details;
+  return lp?.completed === false || f.mainPool?.bondingCurve === true;
+}
+
+/**
+ * Share of the supply (%) sitting in the token's own liquidity pools, from live pool composition
+ * (`base_token_balance` / `normalized_total_supply`). Fake pools are left in: their creator controls them.
+ */
+export function poolSharePct(f: Facts): number | null {
+  const supply = num((f.token as TokenAttributes & { normalized_total_supply?: Dec }).normalized_total_supply);
+  if (supply === null || supply <= 0) return null;
+  let pct = 0;
+  let known = false;
+  for (const p of f.pools) {
+    if (p.fake || p.tokenBalance === null) continue;
+    known = true;
+    const share = (100 * p.tokenBalance) / supply;
+    // Small pools are unlikely to be among the 10 largest holders, so they are not subtracted.
+    if (share >= T.poolShareMinPct && share <= 100) pct += share;
+  }
+  return known ? Math.min(100, pct) : null;
+}
+
+/** USD liquidity that can be real: the main pool, or (without one) the sane part of the listed pools. */
+export function realLiquidityUsd(f: Facts): number | null {
+  if (f.mainPool) return f.mainPool.reserveUsd;
+  if (f.pools.length === 0) return null;
+  // Without fake pools CoinGecko's total is the better number: it covers more pools than the top ones listed.
+  const total = num(f.token.total_reserve_in_usd);
+  if (!f.pools.some((p) => p.fake) && total !== null) return total;
+  return f.pools.reduce((s, p) => s + realReserveUsd(p), 0);
 }
 
 /**
@@ -105,6 +202,8 @@ const SRC = {
   topTraders: "tokens/{mint}/top_traders",
   trades: "tokens/{mint}/trades",
   liquidityEvents: "pools/{pool}/liquidity_events",
+  tokenOhlcv: "tokens/{mint}/ohlcv/hour",
+  coinSearch: "search?query={symbol}",
 } as const;
 
 /**
@@ -132,6 +231,14 @@ export const WHY: Record<SignalId, string> = {
   early_traders_exited: "When the most profitable early traders have sold, later buyers are often their exit.",
   large_sells: "Single sells this large relative to liquidity can crash the price in one block.",
   liquidity_removed: "Pulling liquidity out of the pool is how most rug pulls end.",
+  few_sellers: "When hundreds buy but almost nobody sells, selling is often blocked or limited to insiders.",
+  price_crash: "A price that fell this far this fast usually means insiders sold out; buyers who stay carry the rest of the fall.",
+  drawdown: "A token far below its recent peak has already cost most of its buyers their money; dead tokens look like this.",
+  fake_liquidity: "A pool that claims more money than its trading could hold makes a near-worthless token look valuable.",
+  impersonation: "Copycat tokens borrow a famous coin's name so buyers think they are getting the real one.",
+  lp_unlocked: "Liquidity that is not locked can be withdrawn by its owner at any moment, which ends the market for everyone else.",
+  top40_share: "When a few dozen wallets hold nearly all of the supply, they set the price, not the market.",
+  bonding_curve: "Bonding-curve tokens are minutes or hours old, and most never reach a DEX listing.",
 };
 
 function sig(
@@ -185,11 +292,13 @@ export function honeypot(f: Facts): RichSignal | null {
 
 export function liquidity(f: Facts): RichSignal | null {
   const p = f.mainPool;
+  const curve = onBondingCurve(f);
   if (!p) {
-    const total = num(f.token.total_reserve_in_usd);
-    if (f.pools.length === 0 || total === null) return null;
-    // Only lopsided pools are listed; fall back to the token's total reserve.
-    return grade(total, `Its pools hold ${usdShort(total)} of this token in total.`, "its pools");
+    const real = realLiquidityUsd(f);
+    if (real === null) return null;
+    // Only lopsided pools are listed: the token's total reserve, or only the sane part of its pools when some are fake.
+    const fake = f.pools.some((x) => x.fake);
+    return grade(real, fake ? `Leaving out pools with a reserve that cannot be real, its pools hold ${usdShort(real)}.` : `Its pools hold ${usdShort(real)} of this token in total.`, "its pools");
   }
   const spread = spreadLiquidityUsd(f);
   if (spread !== null) {
@@ -197,12 +306,15 @@ export function liquidity(f: Facts): RichSignal | null {
   }
   const impact = sellImpactPct(p.tokenLiqUsd, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
-  return grade(p.reserveUsd, `The main pool holds ${usdShort(p.reserveUsd)}${tail}.`, "the main pool");
+  const where = curve ? "its bonding curve" : "the main pool";
+  return grade(p.reserveUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.reserveUsd)}${tail}.`, where);
 
   function grade(usd: number, detail: string, where: string): RichSignal {
     const v = usdShort(usd);
-    if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, `Thin liquidity: only ${v} in ${where}`);
-    if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, `Modest liquidity: ${v} in ${where}`);
+    // v1.2: thin liquidity is what a bonding curve is; the headline names the cause.
+    const thin = curve ? "Still on a bonding curve" : `Thin liquidity: only ${v} in ${where}`;
+    if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, thin);
+    if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, curve ? "Still on a bonding curve" : `Modest liquidity: ${v} in ${where}`);
     return sig("liquidity", "ok", "Deep liquidity", detail, v, SRC.topPools);
   }
 }
@@ -222,10 +334,78 @@ export function poolAge(f: Facts): RichSignal | null {
 /** v1.1: a not-established token whose price multiplied within 24 hours. */
 export function priceSpike(f: Facts): RichSignal | null {
   if (isEstablished(f)) return null;
-  const ch = num(f.mainPool?.attrs.price_change_percentage?.h24);
+  const ch = basePriceChange(f, "h24");
   if (ch == null || ch < T.priceSpikeH24Pct.warn) return null;
   const v = `+${Math.round(ch).toLocaleString("en-US")}%`;
   return sig("price_spike", "warn", "Price spike", `The price rose ${v} in 24 hours.`, v, SRC.topPools, `Price up ${v} in 24 hours`);
+}
+
+/** Main pool's price change (%) of the judged token; null when the token is the pool's quote (the number is the other token's). */
+function basePriceChange(f: Facts, w: "h1" | "h6" | "h24"): number | null {
+  const p = f.mainPool;
+  if (!p || p.tokenSide !== "base") return null;
+  return num(p.attrs.price_change_percentage?.[w]);
+}
+
+/** v1.2: a not-established token whose price collapsed within 24 hours (or 6). */
+export function priceCrash(f: Facts): RichSignal | null {
+  if (isEstablished(f)) return null;
+  const changes = [basePriceChange(f, "h24"), basePriceChange(f, "h6")].filter((x): x is number => x !== null);
+  if (!changes.length) return null;
+  const worst = Math.min(...changes);
+  if (worst > T.priceCrashPct.warn) return null;
+  const v = `-${pctShort(-worst)}`;
+  const span = worst === basePriceChange(f, "h6") ? "6 hours" : "24 hours";
+  const detail = `The price fell ${pctShort(-worst)} in ${span}.`;
+  if (worst <= T.priceCrashPct.danger) return sig("price_crash", "danger", "Price crashed", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
+  return sig("price_crash", "warn", "Price falling hard", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
+}
+
+/**
+ * v1.2: almost nobody sells while many buy (24 h), in the pool where most wallets buy this token: the main pool,
+ * or a lopsided one when that is where the buying happens (fake-reserve scams trade there). Bonding curves and
+ * pools quoting this token against another (their buyers are this token's sellers) are skipped.
+ */
+export function fewSellers(f: Facts): RichSignal | null {
+  if (onBondingCurve(f)) return null;
+  const buyersOf = (p: PoolView) => p.attrs.transactions?.h24?.buyers ?? 0;
+  const pool = f.pools
+    .filter((p) => p.tokenSide === "base" && !p.bondingCurve)
+    .reduce<PoolView | null>((a, b) => (!a || buyersOf(b) > buyersOf(a) ? b : a), null);
+  if (!pool) return null;
+  const tx = pool.attrs.transactions?.h24;
+  const buyers = tx?.buyers ?? 0;
+  const sellers = tx?.sellers ?? 0;
+  if (buyers < T.fewSellers.minBuyers) return null;
+  const ratio = sellers / buyers;
+  const v = ratio.toFixed(2);
+  const detail = `${buyers.toLocaleString("en-US")} wallets bought in its ${pool === f.mainPool ? "main pool" : `${pool.dex} pool`} in 24 hours, but only ${sellers.toLocaleString("en-US")} sold.`;
+  const headline = `${buyers.toLocaleString("en-US")} buyers but only ${sellers.toLocaleString("en-US")} sellers in 24h`;
+  if (ratio < T.fewSellers.dangerRatio) return sig("few_sellers", "danger", "Almost nobody can sell", detail, v, SRC.topPools, headline);
+  if (ratio < T.fewSellers.warnRatio) return sig("few_sellers", "warn", "Few sellers", detail, v, SRC.topPools, headline);
+  return sig("few_sellers", "ok", "Buyers and sellers both active", detail, v, SRC.topPools);
+}
+
+/** v1.2: a pool of this token claims a reserve its other side and its trading cannot back. */
+export function fakeLiquidity(f: Facts): RichSignal | null {
+  if (isEstablished(f)) return null;
+  const fake = f.pools.filter((p) => p.fake);
+  if (!fake.length) return null;
+  const top = fake.reduce((a, b) => (b.reserveUsd > a.reserveUsd ? b : a));
+  const v = usdShort(top.reserveUsd);
+  const backing = usdShort(Math.max(0, top.otherLiqUsd ?? 0));
+  const detail = `A ${top.dex} pool claims ${v} of reserve, nearly all of it this token, against ${backing} on the other side${fake.length > 1 ? `; ${fake.length} pools look like this` : ""}. That reserve is left out of liquidity.`;
+  return sig("fake_liquidity", "danger", "Fake liquidity", detail, v, SRC.topPools, `Pool claims ${v} of liquidity that is not real`);
+}
+
+/** v1.2: same ticker or name as a coin CoinGecko ranks in the top 500 (not-established tokens). */
+export function impersonation(f: Facts): RichSignal | null {
+  const l = f.lookalike;
+  if (!l || isEstablished(f)) return null;
+  const who = `${l.name} (${l.symbol.toUpperCase()}, CoinGecko rank ${l.rank})`;
+  if (l.sameTwitter)
+    return sig("impersonation", "danger", "Impersonates a known coin", `This token uses the name or ticker of ${who} and even its X account, but it is a different contract.`, l.symbol.toUpperCase(), SRC.coinSearch, `Poses as ${l.name}, but it is a different token`);
+  return sig("impersonation", "warn", "Look-alike of a known coin", `This token shares the name or ticker of ${who}, but it is a different contract.`, l.symbol.toUpperCase(), SRC.coinSearch, `Same name as ${l.name}, but a different token`);
 }
 
 function humanAge(ms: number): string {
@@ -239,13 +419,34 @@ function humanAge(ms: number): string {
 }
 
 export function top10Share(f: Facts): RichSignal | null {
-  const pct = num(f.info?.holders?.distribution_percentage?.top_10);
-  if (pct === null) return null;
+  const raw = num(f.info?.holders?.distribution_percentage?.top_10);
+  if (raw === null) return null;
+  // v1.2: the token's own pools are among the largest holders; their live share comes from pool composition
+  // (top_holders labels can be hours old and once halved a real 76% to "ok").
+  const inPools = poolSharePct(f);
+  const pct = inPools !== null && inPools > 0 ? Math.max(0, raw - inPools) : raw;
   const v = pctShort(pct);
-  const detail = `The 10 largest wallets hold ${v} of the supply.`;
-  if (pct > T.top10Pct.danger) return sig("top10_share", "danger", "Concentrated supply", detail, v, SRC.info, `Top 10 wallets hold ${v} of supply`);
-  if (pct > T.top10Pct.warn) return sig("top10_share", "warn", "Top-heavy supply", detail, v, SRC.info, `Top 10 wallets hold ${v} of supply`);
+  const detail =
+    pct === raw
+      ? `The 10 largest wallets hold ${v} of the supply.`
+      : `The 10 largest wallets hold ${pctShort(raw)} of the supply; leaving out the ${pctShort(inPools!)} in its liquidity pools, ${v}.`;
+  const headline = pct === raw ? `Top 10 wallets hold ${v} of supply` : `Top 10 wallets outside pools hold ${v} of supply`;
+  if (pct > T.top10Pct.danger) return sig("top10_share", "danger", "Concentrated supply", detail, v, SRC.info, headline);
+  if (pct > T.top10Pct.warn) return sig("top10_share", "warn", "Top-heavy supply", detail, v, SRC.info, headline);
   return sig("top10_share", "ok", "Spread-out supply", detail, v, SRC.info);
+}
+
+/** v1.2 (full depth): the 40 largest wallets, pools left out, hold nearly everything. */
+export function top40Share(f: Facts): RichSignal | null {
+  const d = f.info?.holders?.distribution_percentage;
+  const top10 = num(d?.top_10);
+  if (!d || top10 === null) return null;
+  const raw = top10 + (num(d["11_20"]) ?? 0) + (num(d["21_40"]) ?? 0);
+  const pct = Math.max(0, raw - (poolSharePct(f) ?? 0));
+  const v = pctShort(pct);
+  const detail = `The 40 largest wallets outside its liquidity pools hold ${v} of the supply.`;
+  if (pct > T.top40Pct.warn) return sig("top40_share", "warn", "Supply held by a few dozen wallets", detail, v, SRC.info, `Top 40 wallets hold ${v} of supply`);
+  return sig("top40_share", "ok", "Supply spread beyond the top 40", detail, v, SRC.info);
 }
 
 export function devShare(f: Facts): RichSignal | null {
@@ -261,30 +462,25 @@ export function devShare(f: Facts): RichSignal | null {
 export function sellPressure(f: Facts): RichSignal | null {
   const p = f.mainPool;
   if (!p) return null;
-  const priceH1 = num(f.poolDetail?.price_change_percentage?.h1 ?? p.attrs.price_change_percentage?.h1);
-  let ratio: number | null = null;
-  let basis = "";
-  let source: string = SRC.topPools;
+  // v1.2: graded on trade counts at both depths (same numbers, same grade); volume only adds context at full depth.
+  const priceH1 = num(p.attrs.price_change_percentage?.h1);
+  const tx = p.attrs.transactions?.h1;
+  const buys = tx?.buys ?? 0;
+  const sells = tx?.sells ?? 0;
+  if (buys + sells < T.sellPressure.minTxH1) return null;
+  const ratio = sells / Math.max(buys, 1);
+  const v = ratioShort(ratio);
+  const what = `Sells outnumbered buys ${ratio.toFixed(1)} to 1 in the last hour`;
   const buyVol = num(f.poolDetail?.buy_volume_usd?.h1);
   const sellVol = num(f.poolDetail?.sell_volume_usd?.h1);
-  if (buyVol !== null && sellVol !== null && buyVol + sellVol >= T.sellPressure.minVolumeUsdH1) {
-    ratio = sellVol / Math.max(buyVol, 1);
-    basis = "Sell volume";
-    source = SRC.pool;
-  } else {
-    const tx = (f.poolDetail?.transactions ?? p.attrs.transactions)?.h1;
-    const buys = tx?.buys ?? 0;
-    const sells = tx?.sells ?? 0;
-    if (buys + sells < T.sellPressure.minTxH1) return null;
-    ratio = sells / Math.max(buys, 1);
-    basis = "Sells";
-  }
-  const v = ratioShort(ratio);
-  const what = basis === "Sells" ? `Sells outnumbered buys ${ratio.toFixed(1)} to 1 in the last hour` : `Sell volume was ${ratio.toFixed(1)} times buy volume in the last hour`;
+  const volume =
+    buyVol !== null && sellVol !== null && buyVol + sellVol >= T.sellPressure.minVolumeUsdH1
+      ? ` By volume, ${usdShort(sellVol)} was sold and ${usdShort(buyVol)} bought.`
+      : "";
   if (ratio > T.sellPressure.dangerRatio && priceH1 !== null && priceH1 <= T.sellPressure.dangerPriceChangeH1)
-    return sig("sell_pressure", "danger", "Heavy selling", `${what} and the price fell ${pctShort(-priceH1)}.`, v, source, `Heavy selling: price down ${pctShort(-priceH1)} in an hour`);
-  if (ratio > T.sellPressure.warnRatio) return sig("sell_pressure", "warn", "Heavy selling", `${what}.`, v, source, `Sells outpace buys ${ratioShort(ratio)} in the last hour`);
-  return sig("sell_pressure", "ok", "Balanced trading", `${what}.`, v, source);
+    return sig("sell_pressure", "danger", "Heavy selling", `${what} and the price fell ${pctShort(-priceH1)}.${volume}`, v, SRC.topPools, `Heavy selling: price down ${pctShort(-priceH1)} in an hour`);
+  if (ratio > T.sellPressure.warnRatio) return sig("sell_pressure", "warn", "Heavy selling", `${what}.${volume}`, v, SRC.topPools, `Sells outpace buys ${ratioShort(ratio)} in the last hour`);
+  return sig("sell_pressure", "ok", "Balanced trading", `${what}.${volume}`, v, SRC.topPools);
 }
 
 export function fdvToLiquidity(f: Facts): RichSignal | null {
@@ -313,18 +509,22 @@ export function gtScore(f: Facts): RichSignal | null {
   const detail = `GeckoTerminal trust score is ${v} out of 100.`;
   if (s < T.gtScore.danger) return sig("gt_score", "danger", "Very low trust score", detail, v, SRC.info, `GeckoTerminal trust score is only ${v}/100`);
   if (s < T.gtScore.warn) return sig("gt_score", "warn", "Low trust score", detail, v, SRC.info, `Low GeckoTerminal trust score: ${v}/100`);
+  // v1.2: a fair score is mostly pool age and filled-in metadata, which any new token can have; it is shown
+  // (and counted as a check) only for established tokens.
+  if (!isEstablished(f)) return null;
   return sig("gt_score", "ok", "Fair trust score", detail, v, SRC.info);
 }
 
-export function launchpad(f: Facts): RichSignal | null {
+/** v1.2 `bonding_curve` (replaces v1.0 `launchpad`, same fact): the token still trades on its launchpad curve. */
+export function bondingCurve(f: Facts): RichSignal | null {
+  if (!onBondingCurve(f)) return null;
   const lp = f.info?.launchpad_details ?? f.token.launchpad_details;
-  if (!lp || lp.completed !== false) return null;
-  const g = num(lp.graduation_percentage);
+  const g = num(lp?.graduation_percentage);
   const v = g === null ? null : pctShort(Math.min(100, Math.max(0, g)));
   const detail = v === null
     ? "The token still trades on its launchpad bonding curve."
     : `The token still trades on its launchpad bonding curve, ${v} of the way to a DEX listing.`;
-  return sig("launchpad", "info", "Still on the launchpad", detail, v, SRC.info, "Still trading on its launchpad bonding curve");
+  return sig("bonding_curve", "info", "Still on a bonding curve", detail, v, SRC.info, "Still on a bonding curve");
 }
 
 export function exitCost(f: Facts): RichSignal | null {
@@ -348,7 +548,8 @@ export function exitCost(f: Facts): RichSignal | null {
 }
 
 export function uniqueBuyers(f: Facts): RichSignal | null {
-  const tx = (f.poolDetail?.transactions ?? f.mainPool?.attrs.transactions)?.h24;
+  // Same snapshot at both depths (the token's top_pools), so fast and full agree.
+  const tx = f.mainPool?.attrs.transactions?.h24;
   const buys = tx?.buys ?? 0;
   const buyers = tx?.buyers ?? 0;
   if (buys < T.uniqueBuyers.minBuys24h) return null;
@@ -361,7 +562,7 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
     "Few distinct buyers",
     `${buys} buys in 24 hours came from only ${buyers} wallets, a sign of bot or wash trading.`,
     v,
-    SRC.pool,
+    SRC.topPools,
     `${buys} buys came from only ${buyers} wallets`,
   );
 }
@@ -394,7 +595,7 @@ export function topHoldersLabeled(f: Facts): RichSignal | null {
   const detail = adj.infraInTop10 > 0
     ? `${adj.infraInTop10} of the 10 largest holders ${adj.infraInTop10 === 1 ? "is a pool, exchange or program" : "are pools, exchanges or programs"}; the 10 largest other wallets hold ${v}.`
     : `None of the 10 largest holders is a known pool or exchange; together they hold ${v}.`;
-  // Refines top10_share (the engine re-grades it from this number); never a second warning for the same fact.
+  // Context for top10_share, which is graded on live pool composition at both depths: labels can be hours old. Never a warning.
   return sig("top_holders_labeled", adj.pct > T.top10Pct.warn ? "info" : "ok", "Largest private wallets", detail, v, SRC.topHolders);
 }
 
@@ -473,6 +674,52 @@ export function liquidityRemoved(f: Facts): RichSignal | null {
   return sig("liquidity_removed", "ok", "Little liquidity withdrawn", detail, v, SRC.liquidityEvents);
 }
 
+/** Constant-product DEXes, whose LP tokens CoinGecko can report as locked or burned. */
+const CONSTANT_PRODUCT_DEX = /^(raydium|raydium-cp.*|pumpswap|meteora-damm.*|fluxbeam|saros-amm)$/;
+
+/**
+ * The LP lock check applies (and the pool detail call is worth making): a constant-product main pool younger
+ * than 7 days that a launchpad did not create (launchpads burn or lock the LP when they migrate a token).
+ */
+export function lpCheckApplies(f: Facts): boolean {
+  const p = f.mainPool;
+  if (!p || !CONSTANT_PRODUCT_DEX.test(p.dex)) return false;
+  const lp = f.info?.launchpad_details ?? f.token.launchpad_details;
+  if (lp?.completed === true || lp?.migrated_destination_pool_address) return false;
+  const age = mainPoolAgeDays(f);
+  return age !== null && age < T.lpUnlocked.maxPoolAgeDays;
+}
+
+/** v1.2 (full depth): a young constant-product pool whose LP tokens are mostly not locked or burned. */
+export function lpUnlocked(f: Facts): RichSignal | null {
+  const d = f.poolDetail;
+  if (!d || !lpCheckApplies(f)) return null;
+  const locked = num(d.locked_liquidity_percentage);
+  if (locked === null) return null;
+  const v = pctShort(Math.min(100, Math.max(0, locked)));
+  if (locked < T.lpUnlocked.warnBelowLockedPct)
+    return sig("lp_unlocked", "warn", "Liquidity not locked", `Only ${v} of the main pool's liquidity is locked or burned; the rest can be withdrawn at any time.`, v, SRC.pool, `Only ${v} of pool liquidity is locked`);
+  return sig("lp_unlocked", "ok", "Liquidity locked", `${v} of the main pool's liquidity is locked or burned.`, v, SRC.pool);
+}
+
+/** v1.2 (full depth): last hourly close far below the highest close of the last 7 days. */
+export function drawdown(f: Facts): RichSignal | null {
+  const closes = f.closes;
+  if (isEstablished(f) || !closes || closes.length < 6) return null;
+  // The first candle often opens at a launchpad or migration price; leave it out.
+  const body = closes.slice(1).filter(([, c]) => c > 0);
+  if (body.length < 5) return null;
+  const peak = body.reduce((a, b) => (b[1] > a[1] ? b : a));
+  const last = body[body.length - 1]!;
+  const fall = 100 * (1 - last[1] / peak[1]);
+  const v = `-${pctShort(fall)}`;
+  const when = humanAge(Math.max(0, last[0] - peak[0]) * 1000);
+  const detail = `The price is ${pctShort(fall)} below its peak of the last 7 days, reached ${when} earlier.`;
+  if (fall >= T.drawdownPct.danger) return sig("drawdown", "danger", "Collapsed from its peak", detail, v, SRC.tokenOhlcv, `Price ${pctShort(fall)} below its 7-day peak`);
+  if (fall >= T.drawdownPct.warn) return sig("drawdown", "warn", "Far below its peak", detail, v, SRC.tokenOhlcv, `Price ${pctShort(fall)} below its 7-day peak`);
+  return sig("drawdown", "ok", "Holding up vs its peak", detail, v, SRC.tokenOhlcv);
+}
+
 export function holdersTrend(f: Facts): RichSignal | null {
   const list = f.holdersChart?.data?.attributes?.token_holders_list;
   if (!list || list.length < 2) return null;
@@ -503,21 +750,29 @@ function spanDays(ms: number): string {
   return `${d} day${d === 1 ? "" : "s"}`;
 }
 
+/**
+ * Read only the fast facts (token with top pools and composition, info, coin record) plus `lookalike` when it is
+ * known, so a full verdict always contains the fast signals with the same severities.
+ */
 export const FAST_SIGNALS = [
   mintAuthority,
   freezeAuthority,
   honeypot,
   liquidity,
+  fakeLiquidity,
   poolAge,
   priceSpike,
+  priceCrash,
   top10Share,
   devShare,
   sellPressure,
+  fewSellers,
   fdvToLiquidity,
   gtScore,
-  launchpad,
+  bondingCurve,
   exitCost,
   uniqueBuyers,
+  impersonation,
 ];
 
-export const FULL_SIGNALS = [holdersTrend, topHoldersLabeled, insiderPnl, earlyTradersExited, largeSells, liquidityRemoved];
+export const FULL_SIGNALS = [holdersTrend, topHoldersLabeled, insiderPnl, earlyTradersExited, largeSells, liquidityRemoved, lpUnlocked, drawdown, top40Share];

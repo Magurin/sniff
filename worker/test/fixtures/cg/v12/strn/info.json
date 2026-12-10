@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_BbDNAy6X1B9XpSaSt6NG5HiUvbaKjkWEZLPRn5ZdcgXG",
+    "type": "token",
+    "attributes": {
+      "address": "BbDNAy6X1B9XpSaSt6NG5HiUvbaKjkWEZLPRn5ZdcgXG",
+      "name": "Saturn",
+      "symbol": "STRN",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/ykclrektq7f28dhlu38508key0xh",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/9mo9pnn63sdupkoorwcn68ljn16z",
+        "small": "https://assets.geckoterminal.com/yvfr22uokk65fc3qyaf2wmm2uhti",
+        "large": "https://assets.geckoterminal.com/ykclrektq7f28dhlu38508key0xh"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [
+        "https://t.co/qWfMSmi7Gf"
+      ],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "saturn_credit",
+      "description": "STRN has launched on Solana.",
+      "gt_score": 77.66233766233765,
+      "gt_score_details": {
+        "pool": 77.143,
+        "transaction": 100,
+        "creation": 0,
+        "info": 60,
+        "holders": 72.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 1956,
+        "distribution_percentage": {
+          "top_10": "75.7623",
+          "11_20": "13.1971",
+          "21_40": "8.9732",
+          "rest": "2.0674"
+        },
+        "last_updated": "2026-12-10T01:02:41Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "CGzsTE93YhArry3QaUcEMsv9a2Jv1YtPdGFunnMjGoxE",
+      "developer_holding_percentage": "18.47"
+    }
+  }
+}

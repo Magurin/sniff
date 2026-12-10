@@ -1,0 +1,63 @@
+{
+  "coins": [
+    {
+      "id": "stellar",
+      "name": "Stellar",
+      "api_symbol": "stellar",
+      "symbol": "XLM",
+      "market_cap_rank": 20,
+      "thumb": "https://coin-images.coingecko.com/coins/images/100/thumb/fmpFRHHQ_400x400.jpg",
+      "large": "https://coin-images.coingecko.com/coins/images/100/large/fmpFRHHQ_400x400.jpg"
+    },
+    {
+      "id": "stellar-synthetic-usd",
+      "name": "Stellar Synthetic USD",
+      "api_symbol": "stellar-synthetic-usd",
+      "symbol": "SUSD",
+      "market_cap_rank": null,
+      "thumb": "https://coin-images.coingecko.com/coins/images/54339/thumb/susd.jpg",
+      "large": "https://coin-images.coingecko.com/coins/images/54339/large/susd.jpg"
+    },
+    {
+      "id": "interstellar-domain-order",
+      "name": "Interstellar Domain Order",
+      "api_symbol": "interstellar-domain-order",
+      "symbol": "IDO",
+      "market_cap_rank": null,
+      "thumb": "https://coin-images.coingecko.com/coins/images/20523/thumb/logo_-_2021-11-18T065417.612.png",
+      "large": "https://coin-images.coingecko.com/coins/images/20523/large/logo_-_2021-11-18T065417.612.png"
+    }
+  ],
+  "rwas": [],
+  "exchanges": [
+    {
+      "id": "stellar_term",
+      "name": "StellarTerm",
+      "market_type": "spot",
+      "thumb": "https://coin-images.coingecko.com/markets/images/233/thumb/stellarterm-decentralized-exchange.png",
+      "large": "https://coin-images.coingecko.com/markets/images/233/large/stellarterm-decentralized-exchange.png"
+    },
+    {
+      "id": "sushiswap-v3-stellar",
+      "name": "Sushiswap V3 (Stellar)",
+      "market_type": "spot",
+      "thumb": "https://coin-images.coingecko.com/markets/images/22236/thumb/open-uri20260331-5844-aukatf.",
+      "large": "https://coin-images.coingecko.com/markets/images/22236/large/open-uri20260331-5844-aukatf."
+    }
+  ],
+  "icos": [],
+  "categories": [
+    {
+      "id": "stellar-ecosystem",
+      "name": "Stellar Ecosystem"
+    }
+  ],
+  "nfts": [
+    {
+      "id": "arc-stellars",
+      "name": "ARCStellars",
+      "symbol": "ARS",
+      "thumb": "https://coin-images.coingecko.com/nft_contracts/images/3717/thumb/arc-stellars.png"
+    }
+  ]
+}

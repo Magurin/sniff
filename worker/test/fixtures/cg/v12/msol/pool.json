@@ -1,0 +1,164 @@
+{
+  "data": {
+    "id": "solana_HcjZvfeSNJbNkfLD4eEcRBr96AD3w1GpmMppaeRZf7ur",
+    "type": "pool",
+    "attributes": {
+      "base_token_price_usd": "87.237341044381919227814290535404543330637297388126215898212513",
+      "base_token_price_native_currency": "1.42017283765155",
+      "base_token_balance": "9271.623891816",
+      "base_token_liquidity_usd": "808850.0110928300213888422501579916187208040463533344512",
+      "quote_token_price_usd": "61.427287933854439358485521544613364695957148649",
+      "quote_token_price_native_currency": "1.0",
+      "quote_token_balance": "3504.106917583",
+      "quote_token_liquidity_usd": "215252.5657071722114631037714806724545266969832",
+      "base_token_price_quote_token": "1.4201728377",
+      "quote_token_price_base_token": "0.7041396466",
+      "address": "HcjZvfeSNJbNkfLD4eEcRBr96AD3w1GpmMppaeRZf7ur",
+      "name": "mSOL / SOL",
+      "pool_name": "mSOL / SOL",
+      "pool_fee_percentage": null,
+      "pool_created_at": "2026-05-01T00:01:49Z",
+      "fdv_usd": "134546829.065756",
+      "market_cap_usd": "134546848.991506",
+      "price_change_percentage": {
+        "m5": "0",
+        "m15": "-0.414",
+        "m30": "-0.83",
+        "h1": "-1.366",
+        "h6": "-0.489",
+        "h24": "2.553"
+      },
+      "transactions": {
+        "m5": {
+          "buys": 3,
+          "sells": 0,
+          "buyers": 2,
+          "sellers": 0,
+          "unique_traders": 2
+        },
+        "m15": {
+          "buys": 15,
+          "sells": 0,
+          "buyers": 6,
+          "sellers": 0,
+          "unique_traders": 6
+        },
+        "m30": {
+          "buys": 31,
+          "sells": 1,
+          "buyers": 16,
+          "sellers": 1,
+          "unique_traders": 17
+        },
+        "h1": {
+          "buys": 65,
+          "sells": 2,
+          "buyers": 29,
+          "sellers": 2,
+          "unique_traders": 31
+        },
+        "h6": {
+          "buys": 524,
+          "sells": 356,
+          "buyers": 137,
+          "sellers": 189,
+          "unique_traders": 308
+        },
+        "h24": {
+          "buys": 1290,
+          "sells": 1476,
+          "buyers": 455,
+          "sellers": 764,
+          "unique_traders": 1157
+        }
+      },
+      "volume_usd": {
+        "m5": "5.3248639677",
+        "m15": "89.7630663145",
+        "m30": "141.0769789888",
+        "h1": "403.7872746311",
+        "h6": "120727.940990026",
+        "h24": "198024.495466691"
+      },
+      "net_buy_volume_usd": {
+        "m5": "5.3248639677",
+        "m15": "89.7630663145",
+        "m30": "140.99391700502",
+        "h1": "403.4200936023",
+        "h6": "-27036.0435871575",
+        "h24": "-47671.9389759391"
+      },
+      "buy_volume_usd": {
+        "m5": "5.3248639677",
+        "m15": "89.7630663145",
+        "m30": "141.0354479969",
+        "h1": "403.6036841167",
+        "h6": "46845.9487014344",
+        "h24": "75176.2782453759"
+      },
+      "sell_volume_usd": {
+        "m5": "0.0",
+        "m15": "0.0",
+        "m30": "0.04153099188",
+        "h1": "0.1835905144",
+        "h6": "73881.9922885919",
+        "h24": "122848.217221315"
+      },
+      "reserve_in_usd": "1024102.5768",
+      "locked_liquidity_percentage": "0.00596798591482097"
+    },
+    "relationships": {
+      "base_token": {
+        "data": {
+          "id": "solana_mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+          "type": "token"
+        }
+      },
+      "quote_token": {
+        "data": {
+          "id": "solana_So11111111111111111111111111111111111111112",
+          "type": "token"
+        }
+      },
+      "dex": {
+        "data": {
+          "id": "meteora",
+          "type": "dex"
+        }
+      }
+    }
+  },
+  "included": [
+    {
+      "id": "solana_mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+      "type": "token",
+      "attributes": {
+        "address": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+        "name": "Marinade staked SOL (mSOL)",
+        "symbol": "mSOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/17752/large/mSOL.png?1696517278",
+        "coingecko_coin_id": "msol"
+      }
+    },
+    {
+      "id": "solana_So11111111111111111111111111111111111111112",
+      "type": "token",
+      "attributes": {
+        "address": "So11111111111111111111111111111111111111112",
+        "name": "Wrapped SOL",
+        "symbol": "SOL",
+        "decimals": 9,
+        "image_url": "https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989",
+        "coingecko_coin_id": "wrapped-solana"
+      }
+    },
+    {
+      "id": "meteora",
+      "type": "dex",
+      "attributes": {
+        "name": "Meteora"
+      }
+    }
+  ]
+}

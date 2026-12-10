@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_3TGn9f96ebkZ4URBSt3gZX5X6wLn1ARZarE4qsZYRiDH",
+    "type": "token",
+    "attributes": {
+      "address": "3TGn9f96ebkZ4URBSt3gZX5X6wLn1ARZarE4qsZYRiDH",
+      "name": "Starknet",
+      "symbol": "Starknet",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/p494qrl0fsp6umwpi2hmgc585kko",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/twj6kyfndrp1mon2nxlk4c81r12v",
+        "small": "https://assets.geckoterminal.com/mftj3taaqircm0kkphvybwgdp8e6",
+        "large": "https://assets.geckoterminal.com/p494qrl0fsp6umwpi2hmgc585kko"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [
+        "https://starknet.io"
+      ],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "Starknet",
+      "description": "The post-quantum, AI-ready blockchain.\n\nX run by \n@StarknetFndn",
+      "gt_score": 70.9090909090909,
+      "gt_score_details": {
+        "pool": 77.143,
+        "transaction": 100,
+        "creation": 0,
+        "info": 60,
+        "holders": 56.25
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 45,
+        "distribution_percentage": {
+          "top_10": "83.1588",
+          "11_20": "12.3941",
+          "21_40": "4.4467",
+          "rest": "0.0004"
+        },
+        "last_updated": "2026-12-10T01:05:15Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "F8ntVEs9uk53qBQqEbuTy7VHpGw3Y7FAkWQ8fxS3SoNZ",
+      "developer_holding_percentage": "19.35"
+    }
+  }
+}

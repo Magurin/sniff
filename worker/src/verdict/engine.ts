@@ -1,6 +1,6 @@
-import { fixed, num, pctShort, sig as sigDigits } from "../lib/num";
+import { fixed, num, sig as sigDigits } from "../lib/num";
 import { sellImpactPct } from "./pools";
-import { adjustedTop10, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, T, type Facts } from "./signals";
+import { coinIdOf, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, realLiquidityUsd, type Facts } from "./signals";
 
 export { ESTABLISHED_POOL, isEstablished, isIssuerBacked, isListed } from "./signals";
 import type { Depth, Level, RichSignal, Severity, Signal, SignalId, VerdictResponse } from "./types";
@@ -8,14 +8,25 @@ import { ATTRIBUTION, EMPTY_COMMUNITY } from "./types";
 
 const RANK: Record<Severity, number> = { danger: 3, warn: 2, info: 1, ok: 0 };
 const SORT_ORDER: Record<Severity, number> = { danger: 0, warn: 1, info: 2, ok: 3 };
+const LEVEL_RANK: Record<Level, number> = { UNKNOWN: 0, NO_RED_FLAGS: 1, CAUTION: 2, DANGER: 3 };
+
+/** The higher of two levels (UNKNOWN < NO_RED_FLAGS < CAUTION < DANGER). */
+export function maxLevel(a: Level, b: Level): Level {
+  return LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a;
+}
 
 /** Which signal speaks first in the headline when several share the top severity. */
-const HEADLINE_PRIORITY: SignalId[] = [
+export const HEADLINE_PRIORITY: SignalId[] = [
+  "fake_liquidity",
   "honeypot",
   "liquidity_removed",
+  "few_sellers",
+  "impersonation",
   "mint_authority",
+  "price_crash",
   "liquidity",
   "exit_cost",
+  "drawdown",
   "top10_share",
   "top_holders_labeled",
   "dev_share",
@@ -24,12 +35,15 @@ const HEADLINE_PRIORITY: SignalId[] = [
   "sell_pressure",
   "holders_trend",
   "large_sells",
+  "lp_unlocked",
+  "top40_share",
   "fdv_liquidity",
   "insider_pnl",
   "freeze_authority",
   "gt_score",
   "unique_buyers",
   "early_traders_exited",
+  "bonding_curve",
   "launchpad",
 ];
 
@@ -44,6 +58,10 @@ export const ESTABLISHED_CAP: Partial<Record<SignalId, { max: Severity; why: str
     max: "info",
     why: "For long-listed tokens the largest wallets are mostly exchanges, treasuries and vesting contracts, not single traders.",
   },
+  top40_share: {
+    max: "info",
+    why: "For long-listed tokens the largest wallets are mostly exchanges, treasuries and vesting contracts, not single traders.",
+  },
   fdv_liquidity: {
     max: "info",
     why: "Long-listed tokens also trade on centralized exchanges, so onchain pools show only part of the real liquidity.",
@@ -52,21 +70,35 @@ export const ESTABLISHED_CAP: Partial<Record<SignalId, { max: Severity; why: str
     max: "info",
     why: "Arbitrage bots trade long-listed tokens heavily, so few buyers per buy is normal here.",
   },
+  gt_score: {
+    max: "info",
+    why: "GeckoTerminal's score weighs onchain pools and holders; for long-listed tokens much of the trading and holding happens elsewhere, so a low score says little.",
+  },
 };
 
 /**
- * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint and freeze authority on
- * purpose. Only tokens that CoinGecko both lists and GeckoTerminal verifies get these downgraded:
- * a coin id alone is too easy for a scam to obtain to excuse a live mint authority.
+ * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets: CoinGecko category plus GeckoTerminal
+ * verification) keep mint and freeze authority on purpose. These signals become `info`.
  */
 export const ISSUER_CAP: Partial<Record<SignalId, { max: Severity; why: string }>> = {
   mint_authority: {
     max: "info",
-    why: "Issuer-backed tokens such as stablecoins keep mint authority to issue and redeem supply; you rely on the issuer.",
+    why: "Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint authority to issue and redeem supply; you rely on the issuer.",
   },
   freeze_authority: {
     max: "info",
-    why: "Issuer-backed tokens such as stablecoins keep freeze authority for compliance; you rely on the issuer.",
+    why: "Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep freeze authority for compliance; you rely on the issuer.",
+  },
+};
+
+/**
+ * v1.2: an established token that CoinGecko lists and GeckoTerminal verifies, not issuer-backed (e.g. SKR), with mint authority:
+ * a real power over holders, but one exercised in the open by a known team, so a warning rather than a danger.
+ */
+export const PROJECT_CAP: Partial<Record<SignalId, { max: Severity; why: string }>> = {
+  mint_authority: {
+    max: "warn",
+    why: "The project's team still holds mint authority, often to pay out emissions or rewards, so new supply depends on the team's own policy.",
   },
 };
 
@@ -88,24 +120,6 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
     }
   }
 
-  // With Analyst top holders, re-grade top-10 concentration without pools, exchanges and programs
-  // (e.g. a PumpSwap pool labeled "LP" holding half the supply). Only ever lowers the severity.
-  const adj = adjustedTop10(f);
-  if (adj && adj.infraInTop10 > 0) {
-    const regraded: Severity = adj.pct > T.top10Pct.danger ? "danger" : adj.pct > T.top10Pct.warn ? "warn" : "ok";
-    out = out.map((s) =>
-      s.id === "top10_share" && RANK[regraded] < RANK[s.severity]
-        ? {
-            ...s,
-            severity: regraded,
-            title: regraded === "danger" ? "Concentrated supply" : regraded === "warn" ? "Top-heavy supply" : "Spread-out supply",
-            detail: `${s.detail} Excluding pools, exchanges and programs, the 10 largest wallets hold ${pctShort(adj.pct)}.`,
-            headline: `Top 10 private wallets hold ${pctShort(adj.pct)} of supply`,
-          }
-        : s,
-    );
-  }
-
   if (isEstablished(f)) {
     out = out
       // Top traders of long-listed tokens include airdrop recipients and market makers: not informative.
@@ -113,6 +127,7 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
       .map((s) => cap(s, ESTABLISHED_CAP[s.id]));
   }
   if (isIssuerBacked(f)) out = out.map((s) => cap(s, ISSUER_CAP[s.id]));
+  else if (f.info?.gt_verified === true && !!coinIdOf(f) && isEstablished(f)) out = out.map((s) => cap(s, PROJECT_CAP[s.id]));
   return out;
 }
 
@@ -154,10 +169,16 @@ export function headlineOf(signals: RichSignal[], level: Level): string {
     signals
       .filter((s) => s.severity === sev)
       .sort((a, b) => HEADLINE_PRIORITY.indexOf(a.id) - HEADLINE_PRIORITY.indexOf(b.id))[0];
-  if (level === "DANGER") return worst("danger")!.headline;
-  if (level === "CAUTION") return worst("warn")!.headline;
+  // The level may sit above the signals (a partial verdict, or a full verdict held at its fast level): fall back.
+  if (level === "DANGER") return (worst("danger") ?? worst("warn"))?.headline ?? PARTIAL_HEADLINE;
+  if (level === "CAUTION") return worst("warn")?.headline ?? PARTIAL_HEADLINE;
   return noRedFlagsHeadline(signals);
 }
+
+/** Headline of a partial verdict that would otherwise have been NO_RED_FLAGS (contract v1.2). */
+export const PARTIAL_HEADLINE = "Some checks could not run right now";
+/** Cache TTL (s) of a partial verdict (contract v1.2). */
+export const PARTIAL_TTL_SEC = 10;
 
 /**
  * Contract v1.1: a NO_RED_FLAGS headline is a positive summary of what was checked, never a warning.
@@ -175,6 +196,10 @@ export interface BuildInput {
   depth: Depth;
   resolvedFrom: "token" | "pool";
   asOf: string;
+  /** v1.2: a core call (token info, coin record) failed: never NO_RED_FLAGS, short cache. */
+  partial?: boolean;
+  /** v1.2, full depth: the fast verdict on the same facts; the full level is never below it. */
+  fast?: { level: Level; headline: string };
 }
 
 function imageUrl(u: string | null | undefined): string | null {
@@ -182,7 +207,7 @@ function imageUrl(u: string | null | undefined): string | null {
   return u;
 }
 
-export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput): VerdictResponse {
+export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = false, fast }: BuildInput): VerdictResponse {
   const hasPools = f.pools.length > 0;
   const rich = computeSignals(f, depth);
   if (!hasPools) {
@@ -197,13 +222,27 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput
       headline: "No trading pools found for this token",
     });
   }
-  const level = youngPoolFloor(levelOf(rich, hasPools), rich, f);
+  let level = youngPoolFloor(levelOf(rich, hasPools), rich, f);
+  let headline = headlineOf(rich, level);
+  // v1.2: a full verdict is never below the fast one on the same facts.
+  if (fast && maxLevel(level, fast.level) !== level) {
+    level = fast.level;
+    headline = headlineOf(rich, level);
+    if (headline === PARTIAL_HEADLINE) headline = fast.headline;
+  }
+  // v1.2: with a core call missing, "no red flags" would only mean "not checked".
+  if (partial && level === "NO_RED_FLAGS") {
+    level = "CAUTION";
+    headline = PARTIAL_HEADLINE;
+  }
   const sorted = sortSignals(rich);
   const p = f.mainPool;
-  const pc = p?.attrs.price_change_percentage;
+  // A pool's price change is its base token's; for a token quoted against something else it says nothing.
+  const pc = p?.tokenSide === "base" ? p.attrs.price_change_percentage : undefined;
   const info = f.info;
   const t = f.token;
-  const liquidityUsd = p ? p.reserveUsd : hasPools ? num(t.total_reserve_in_usd) : null;
+  // v1.2: fake reserves are left out.
+  const liquidityUsd = realLiquidityUsd(f);
 
   return {
     mint: f.mint,
@@ -224,7 +263,14 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput
       priceChange: { m5: fixed(num(pc?.m5)), h1: fixed(num(pc?.h1)), h24: fixed(num(pc?.h24)) },
       mainPool: p ? { address: p.address, dex: p.dex, name: p.name, createdAt: p.createdAt } : null,
     },
-    verdict: { level, score: scoreOf(rich, level), headline: headlineOf(rich, level), depth },
+    verdict: {
+      level,
+      score: scoreOf(rich, level),
+      headline,
+      depth,
+      partial,
+      ...(depth === "full" && fast ? { fastLevel: fast.level } : {}),
+    },
     signals: sorted.map(({ headline: _h, ...s }) => s),
     exit: {
       impactPct100: fixed(p ? sellImpactPct(p.tokenLiqUsd, 100) : null),
@@ -233,6 +279,6 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput
     community: { ...EMPTY_COMMUNITY },
     attribution: { ...ATTRIBUTION },
     asOf,
-    cacheTtlSec: hasPools ? 60 : 30,
+    cacheTtlSec: partial ? PARTIAL_TTL_SEC : hasPools ? 60 : 30,
   };
 }

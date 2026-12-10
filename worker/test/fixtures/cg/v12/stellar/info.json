@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_78kK7ei8ZEcofUAv7Ruozh2CECbLVhD13Fz9wuzqjXLM",
+    "type": "token",
+    "attributes": {
+      "address": "78kK7ei8ZEcofUAv7Ruozh2CECbLVhD13Fz9wuzqjXLM",
+      "name": "XLM",
+      "symbol": "STELLAR",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/c41nhljcianq1i3bjowg1focwfom",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/cygy4egnb47d715h3ch1dmvpjoxe",
+        "small": "https://assets.geckoterminal.com/jybrkju6266nouccft843w91opv2",
+        "large": "https://assets.geckoterminal.com/c41nhljcianq1i3bjowg1focwfom"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [
+        "https://www.stellar.org"
+      ],
+      "discord_url": "https://discord.com/invite/zVYdY3ktTn",
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "StellarOrg",
+      "description": "Stellar（XLM）创始人发帖谈及支付网络升级。背景为传统金融系统效率低下。其标志展示了简洁的圆形设计。",
+      "gt_score": 72.46753246753246,
+      "gt_score_details": {
+        "pool": 57.143,
+        "transaction": 100,
+        "creation": 0,
+        "info": 60,
+        "holders": 77.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 202,
+        "distribution_percentage": {
+          "top_10": "100.0",
+          "11_20": "0.0",
+          "21_40": "0.0",
+          "rest": "0.0"
+        },
+        "last_updated": "2026-12-10T01:04:08Z"
+      },
+      "mint_authority": null,
+      "freeze_authority": null,
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": null,
+      "developer_holding_percentage": null
+    }
+  }
+}

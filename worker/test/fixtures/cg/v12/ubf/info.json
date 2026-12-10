@@ -1,0 +1,60 @@
+{
+  "data": {
+    "id": "solana_RZJskm7pApxMveHm7wZeUCcPv8a2UzPqQx52t6Npump",
+    "type": "token",
+    "attributes": {
+      "address": "RZJskm7pApxMveHm7wZeUCcPv8a2UzPqQx52t6Npump",
+      "name": "UBF",
+      "symbol": "UBF",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/qrtrm5hee67fuiptnx31anqpxxye",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/0fpxcj02fud2jgmvq5crfzeyoc3o",
+        "small": "https://assets.geckoterminal.com/sc83ji5b60er7ey6wudrjrh645l4",
+        "large": "https://assets.geckoterminal.com/qrtrm5hee67fuiptnx31anqpxxye"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": null,
+      "description": "UBF",
+      "gt_score": 87.53246753246754,
+      "gt_score_details": {
+        "pool": 88.571,
+        "transaction": 100,
+        "creation": 0,
+        "info": 20,
+        "holders": 92.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 5059,
+        "distribution_percentage": {
+          "top_10": "0.5",
+          "11_20": "0.5",
+          "21_40": "1.0",
+          "rest": "98.0"
+        },
+        "last_updated": "2026-12-10T01:04:30Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "Fx2d4Ggkrr2hs6q7psxx7fxQWLADCnxS4hYwsotV9RJh",
+      "developer_holding_percentage": "0.0",
+      "launchpad_details": {
+        "graduation_percentage": 100,
+        "completed": true,
+        "completed_at": "2026-12-07T16:48:15.000Z",
+        "migrated_destination_pool_address": "7vJUojJbgwuKXm41MYarBznfGKJV1qJiBMn3Dp2jRbBJ"
+      }
+    }
+  }
+}

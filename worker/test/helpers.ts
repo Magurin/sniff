@@ -11,6 +11,8 @@ export const RPC_FIXTURES = join(import.meta.dirname, "fixtures", "rpc", "record
 export const NOW = Date.parse("2026-12-08T20:45:00Z");
 /** Moment the v1.1 list fixtures (cg/lists, rpc) were recorded. */
 export const LISTS_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT"), "utf8").trim());
+/** Moment the v1.2 verdict fixtures (cg/v12, cg/coins) were recorded. */
+export const V12_NOW = Date.parse(readFileSync(join(FIXTURES, "v12", "RECORDED_AT"), "utf8").trim());
 /** Public wallet used in the .skr package README; holds a handful of tokens. */
 export const WALLET = "2c43Cag8oYcLKdSDKde9dj632LpejDAXB6DF32z9Ef7P";
 export const TEST_RPC = "https://rpc.test/?api-key=secret-test-key";
@@ -39,6 +41,8 @@ function buildIndex(): { tokens: Map<string, string>; pools: Map<string, string[
     ...readdirSync(FIXTURES),
     // Tokens recorded for list verdicts (discover, search, wallet).
     ...readdirSync(join(FIXTURES, "lists", "tokens")).map((m) => join("lists", "tokens", m)),
+    // v1.2 verdict cases (few sellers, fake liquidity, impersonation, ...).
+    ...readdirSync(join(FIXTURES, "v12")).filter((m) => m !== "RECORDED_AT").map((m) => join("v12", m)),
   ];
   for (const label of labels) {
     const dir = join(FIXTURES, label);
@@ -83,6 +87,10 @@ function fileResponse(label: string, name: string): Response {
 /** Classifies a CoinGecko URL into (endpoint name, fixture label). */
 export function route(url: string): { name: string; label: string | null } {
   const u = new URL(url);
+  // CoinGecko main API (v1.2 verdict: coin rank/categories, coin search), recorded under cg/coins.
+  let c: RegExpMatchArray | null;
+  if ((c = u.pathname.match(/^\/api\/v3\/coins\/([^/]+)$/))) return { name: `coin_${c[1]}`, label: "coins" };
+  if (u.pathname === "/api/v3/search") return { name: `search_${u.searchParams.get("query")}`, label: "coins" };
   if (/\/search\/pools$/.test(u.pathname)) return { name: `search_pools_${u.searchParams.get("query")}`, label: "lists" };
   const path = u.pathname.replace(/^\/api\/v[23](\/onchain)?\/networks\/solana/, "");
   let m: RegExpMatchArray | null;
@@ -91,6 +99,7 @@ export function route(url: string): { name: string; label: string | null } {
   if ((m = path.match(/^\/tokens\/([^/]+)\/(info|top_holders|holders_chart|top_traders|trades)$/)))
     return { name: m[2]!, label: INDEX.tokens.get(m[1]!) ?? labelForMissingToken(m[1]!) };
   if ((m = path.match(/^\/tokens\/([^/]+)$/))) return { name: "token", label: INDEX.tokens.get(m[1]!) ?? labelForMissingToken(m[1]!) };
+  if ((m = path.match(/^\/tokens\/([^/]+)\/ohlcv\/(\w+)$/))) return { name: `token_ohlcv_${m[2]}`, label: INDEX.tokens.get(m[1]!) ?? null };
   if ((m = path.match(/^\/pools\/([^/]+)\/ohlcv\/(\w+)$/))) return poolRoute(m[1]!, `ohlcv_${m[2]}`);
   if ((m = path.match(/^\/pools\/([^/]+)\/(trades|liquidity_events)$/)))
     return poolRoute(m[1]!, m[2] === "trades" ? "pool_trades" : "liquidity_events");

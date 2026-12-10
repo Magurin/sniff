@@ -1,0 +1,119 @@
+{
+  "id": "starknet",
+  "symbol": "strk",
+  "name": "Starknet",
+  "web_slug": "starknet",
+  "asset_platform_id": "ethereum",
+  "platforms": {
+    "ethereum": "0xca14007eff0db1f8135f4c25b34de49ab0d42766",
+    "starknet": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+    "solana": "HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz"
+  },
+  "detail_platforms": {
+    "ethereum": {
+      "decimal_place": 18,
+      "contract_address": "0xca14007eff0db1f8135f4c25b34de49ab0d42766",
+      "geckoterminal_url": "https://www.geckoterminal.com/eth/tokens/0xca14007eff0db1f8135f4c25b34de49ab0d42766"
+    },
+    "starknet": {
+      "decimal_place": 18,
+      "contract_address": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "geckoterminal_url": "https://www.geckoterminal.com/starknet-alpha/tokens/0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
+    },
+    "solana": {
+      "decimal_place": 9,
+      "contract_address": "HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz",
+      "geckoterminal_url": "https://www.geckoterminal.com/solana/tokens/HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz"
+    }
+  },
+  "block_time_in_minutes": 0,
+  "hashing_algorithm": null,
+  "categories": [
+    "Infrastructure",
+    "Smart Contract Platform",
+    "Solana Ecosystem",
+    "Ethereum Ecosystem",
+    "Layer 2 (L2)",
+    "Zero Knowledge (ZK)",
+    "Starknet Ecosystem",
+    "Paradigm Portfolio",
+    "Coinbase Ventures Portfolio",
+    "Rollup",
+    "Multicoin Capital Portfolio",
+    "Bitcoin Sidechains",
+    "SideChain",
+    "Alameda Research Portfolio",
+    "Pantera Capital Portfolio",
+    "GMCI Layer 2 Index",
+    "Consensys Portfolio",
+    "Sequoia Capital Portfolio",
+    "GMCI Index",
+    "Privacy Blockchain",
+    "Polychain Capital Portfolio",
+    "Quantum-Resistant",
+    "Privacy Infrastructure",
+    "Privacy"
+  ],
+  "preview_listing": false,
+  "public_notice": null,
+  "additional_notices": [],
+  "description": {
+    "en": "StarkNet is a permissionless decentralized Layer 2 (L2) validity rollup, built to allow Ethereum to scale via cryptographic protocols called STARKs, without compromising Ethereum’s core principles of decentralization, transparency, inclusivity and security. The StarkNet Token is needed to operate the ecosystem, maintain and secure it, decide on its values and strategic goals, and direct its evolution. This token will be required for (i) governance, (ii) payment of transaction fees on StarkNet, and (iii) participation in StarkNet’s consensus mechanism."
+  },
+  "links": {
+    "homepage": [
+      "https://starknet.io/"
+    ],
+    "whitepaper": "https://docs.starknet.io/learn/protocol/intro",
+    "blockchain_site": [
+      "https://starkscan.co/",
+      "https://intel.arkm.com/explorer/token/starknet",
+      "https://voyager.online/",
+      "https://etherscan.io/token/0xca14007eff0db1f8135f4c25b34de49ab0d42766",
+      "https://ethplorer.io/address/0xca14007eff0db1f8135f4c25b34de49ab0d42766",
+      "https://starkscan.co/token/0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "https://voyager.online/token/0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "https://voyager.online/token/0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "https://solscan.io/token/HsRpHQn6VbyMs5b5j5SV6xQ2VvpvvCCzu19GjytVSCoz"
+    ],
+    "official_forum_url": [],
+    "chat_url": [
+      "http://starknet.io/discord",
+      "https://starkware.medium.com/"
+    ],
+    "announcement_url": [],
+    "snapshot_url": null,
+    "twitter_screen_name": "Starknet",
+    "facebook_username": "",
+    "bitcointalk_thread_identifier": null,
+    "telegram_channel_identifier": "",
+    "subreddit_url": null,
+    "repos_url": {
+      "github": [
+        "https://github.com/starkware-libs/starknet-specs"
+      ],
+      "bitbucket": []
+    }
+  },
+  "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/26433/thumb/starknet.png?1696525507",
+    "small": "https://coin-images.coingecko.com/coins/images/26433/small/starknet.png?1696525507",
+    "large": "https://coin-images.coingecko.com/coins/images/26433/large/starknet.png?1696525507"
+  },
+  "country_origin": "",
+  "genesis_date": null,
+  "listing_price": null,
+  "listing_currency": null,
+  "listing_timestamp": null,
+  "listing_source": null,
+  "listing_source_url": null,
+  "contract_address": "0xca14007eff0db1f8135f4c25b34de49ab0d42766",
+  "has_supply_breakdown": false,
+  "sentiment_votes_up_percentage": 53.85,
+  "sentiment_votes_down_percentage": 46.15,
+  "watchlist_portfolio_users": 73962,
+  "market_cap_rank": 108,
+  "market_cap_rank_with_rehypothecated": 151,
+  "status_updates": [],
+  "last_updated": "2026-12-10T01:04:58.000Z"
+}

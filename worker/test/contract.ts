@@ -33,6 +33,8 @@ export const SIGNAL_IDS = [
   "mint_authority", "freeze_authority", "honeypot", "liquidity", "pool_age", "top10_share", "dev_share",
   "sell_pressure", "fdv_liquidity", "gt_score", "launchpad", "exit_cost", "unique_buyers", "holders_trend",
   "top_holders_labeled", "insider_pnl", "early_traders_exited", "large_sells", "liquidity_removed", "price_spike",
+  // v1.2
+  "few_sellers", "price_crash", "drawdown", "fake_liquidity", "impersonation", "lp_unlocked", "top40_share", "bonding_curve",
 ];
 
 const verdict = obj({
@@ -52,6 +54,8 @@ const verdict = obj({
     score: (v, p, e) => (int(v, p, e), typeof v === "number" && (v < 0 || v > 100) ? e.push(`${p}: out of 0..100`) : 0),
     headline: str,
     depth: oneOf("fast", "full"),
+    partial: optional(bool),
+    fastLevel: optional(oneOf("DANGER", "CAUTION", "NO_RED_FLAGS", "UNKNOWN")),
   }),
   signals: arr(obj({ id: oneOf(...SIGNAL_IDS), severity: oneOf("danger", "warn", "ok", "info"), title: str, detail: str, value: nullable(str), source: str, why: optional(nullable(str)) })),
   exit: obj({ impactPct100: nullable(decStr), impactPct1000: nullable(decStr) }),
@@ -78,6 +82,12 @@ export function verdictErrors(v: unknown, opts: { checkOrder?: boolean; requireW
       errs.push(`$.signals: not sorted at ${i} (${a.severity}/${a.id} before ${b.severity}/${b.id})`);
   }
   if (/\b(safe|guarantee)/i.test(JSON.stringify(v))) errs.push("$: contains a forbidden word (safe/guaranteed)");
+  // v1.2: a full verdict is never below its fastLevel; a partial one is never NO_RED_FLAGS.
+  const vd = (v as { verdict: { level: string; depth: string; partial?: boolean; fastLevel?: string } }).verdict;
+  const rank: Record<string, number> = { UNKNOWN: 0, NO_RED_FLAGS: 1, CAUTION: 2, DANGER: 3 };
+  if (vd.fastLevel !== undefined && vd.depth !== "full") errs.push("$.verdict.fastLevel: only on full verdicts");
+  if (vd.fastLevel !== undefined && rank[vd.level]! < rank[vd.fastLevel]!) errs.push(`$.verdict.level ${vd.level} is below fastLevel ${vd.fastLevel}`);
+  if (vd.partial === true && vd.level === "NO_RED_FLAGS") errs.push("$.verdict: a partial verdict is NO_RED_FLAGS");
   return errs;
 }
 

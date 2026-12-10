@@ -1,0 +1,82 @@
+{
+  "id": "msol",
+  "symbol": "msol",
+  "name": "Marinade Staked SOL",
+  "web_slug": "marinade-staked-sol",
+  "asset_platform_id": "solana",
+  "platforms": {
+    "solana": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So"
+  },
+  "detail_platforms": {
+    "solana": {
+      "decimal_place": 9,
+      "contract_address": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+      "geckoterminal_url": "https://www.geckoterminal.com/solana/tokens/mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So"
+    }
+  },
+  "block_time_in_minutes": 0,
+  "hashing_algorithm": null,
+  "categories": [
+    "Decentralized Finance (DeFi)",
+    "Solana Ecosystem",
+    "Liquid Staking Tokens",
+    "Liquid Staked SOL",
+    "Liquid Staking"
+  ],
+  "preview_listing": false,
+  "public_notice": null,
+  "additional_notices": [],
+  "description": {
+    "en": "Marinade.finance is the first Liquid staking protocol built on Solana, and is supported by the Solana Foundation. The users stake their SOL tokens with Marinade-, which is using automatic staking strategies to delegate the SOL to validators, -and the user receive \"staked SOL\" tokens called mSOL that they can use in the world of DeFi or to swap any time back to original SOL tokens to unstake."
+  },
+  "links": {
+    "homepage": [
+      "https://marinade.finance/"
+    ],
+    "whitepaper": "",
+    "blockchain_site": [
+      "https://solscan.io/token/mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+      "https://intel.arkm.com/explorer/token/msol"
+    ],
+    "official_forum_url": [],
+    "chat_url": [
+      "https://discord.gg/6EtUf4Euu6"
+    ],
+    "announcement_url": [
+      "https://medium.com/marinade-finance"
+    ],
+    "snapshot_url": null,
+    "twitter_screen_name": "MarinadeFinance",
+    "facebook_username": "",
+    "bitcointalk_thread_identifier": null,
+    "telegram_channel_identifier": "",
+    "subreddit_url": null,
+    "repos_url": {
+      "github": [
+        "https://github.com/marinade-finance/"
+      ],
+      "bitbucket": []
+    }
+  },
+  "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/17752/thumb/mSOL.png?1696517278",
+    "small": "https://coin-images.coingecko.com/coins/images/17752/small/mSOL.png?1696517278",
+    "large": "https://coin-images.coingecko.com/coins/images/17752/large/mSOL.png?1696517278"
+  },
+  "country_origin": "",
+  "genesis_date": null,
+  "listing_price": null,
+  "listing_currency": null,
+  "listing_timestamp": null,
+  "listing_source": null,
+  "listing_source_url": null,
+  "contract_address": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+  "has_supply_breakdown": false,
+  "sentiment_votes_up_percentage": null,
+  "sentiment_votes_down_percentage": null,
+  "watchlist_portfolio_users": 7294,
+  "market_cap_rank": null,
+  "market_cap_rank_with_rehypothecated": 261,
+  "status_updates": [],
+  "last_updated": "2026-12-10T01:05:57.000Z"
+}
