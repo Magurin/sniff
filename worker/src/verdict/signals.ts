@@ -503,8 +503,10 @@ export function priceCrash(f: Facts): RichSignal | null {
   const span = worst === h1 ? "1 hour" : worst === h6 ? "6 hours" : "24 hours";
   const detail = `The price fell ${pctShort(-worst)} in ${span}.`;
   if (worst <= T.priceCrashPct.danger) return sig("price_crash", "danger", "Price crashed", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
-  // A price that halved says more than who bought and sold: among warnings it speaks before few_sellers.
-  return { ...sig("price_crash", "warn", "Price falling hard", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`), headlineBefore: "few_sellers" };
+  // A price that halved says more than who bought and sold: among warnings it speaks before few_sellers. Clients
+  // keep their own copy of the headline order, which does not know that, so this headline quotes the value as it is
+  // ("-76%", as price_spike does): they look for the signal a headline is about by its title or its value first.
+  return { ...sig("price_crash", "warn", "Price falling hard", detail, v, SRC.topPools, `Price ${v} in ${span}`), headlineBefore: "few_sellers" };
 }
 
 /**

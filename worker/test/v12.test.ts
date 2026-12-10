@@ -151,7 +151,8 @@ describe("v1.2 new fast signals on recorded tokens", () => {
       title: "Price falling hard",
       value: "-76%",
       detail: "The price fell 76% in 1 hour.",
-      headline: "Price down 76% in 1 hour",
+      // The warning's headline quotes the value as it is, so a client can tell which signal it is about.
+      headline: "Price -76% in 1 hour",
     });
     expect(crash({ h1: "-85", h6: "-20", h24: "40" })).toMatchObject({ severity: "danger", title: "Price crashed", value: "-85%", detail: "The price fell 85% in 1 hour.", headline: "Price down 85% in 1 hour" });
     // Same lines as the longer windows: -50 warns, -80 is danger.
@@ -162,10 +163,10 @@ describe("v1.2 new fast signals on recorded tokens", () => {
     // Never for established tokens.
     expect(crash({ h1: "-85", h6: "-85", h24: "-85" }, listed)).toBeNull();
     // The worst window is the one named.
-    expect(crash({ h1: "-60", h6: "-70", h24: "-65" })!.headline).toBe("Price down 70% in 6 hours");
+    expect(crash({ h1: "-60", h6: "-70", h24: "-65" })!.headline).toBe("Price -70% in 6 hours");
     expect(crash({ h1: "-60", h6: "-70", h24: "-90" })!.headline).toBe("Price down 90% in 24 hours");
     // Windows that tie name the shortest one: a pool minutes old reports the same change in all three.
-    expect(crash({ h1: "-76", h6: "-76", h24: "10" })!.headline).toBe("Price down 76% in 1 hour");
+    expect(crash({ h1: "-76", h6: "-76", h24: "10" })!.headline).toBe("Price -76% in 1 hour");
     expect(crash({ h1: "-88", h6: "-88", h24: "-88" })).toMatchObject({ severity: "danger", detail: "The price fell 88% in 1 hour.", headline: "Price down 88% in 1 hour" });
     expect(crash({ h1: "-10", h6: "-90", h24: "-90" })!.headline).toBe("Price down 90% in 6 hours");
     // On a pool that quotes other tokens in this one the change is the other token's.
@@ -186,7 +187,7 @@ describe("v1.2 new fast signals on recorded tokens", () => {
     const signals = computeSignals(warned, "fast");
     expect(signals.find((s) => s.id === "price_crash")).toMatchObject({ severity: "warn", headlineBefore: "few_sellers" });
     expect(signals.find((s) => s.id === "few_sellers")).toMatchObject({ severity: "warn", headline: "260 sellers for 1,000 buyers in 24h" });
-    expect(verdictOf(warned)).toMatchObject({ level: "CAUTION", headline: "Price down 76% in 1 hour" });
+    expect(verdictOf(warned)).toMatchObject({ level: "CAUTION", headline: "Price -76% in 1 hour" });
     // Almost nobody selling is a danger and heads the verdict, as before.
     expect(verdictOf(facts({ pool: pool(100) }))).toMatchObject({ level: "DANGER", headline: "1,000 buyers but only 100 sellers in 24h" });
     // A danger crash keeps its own place in the order (after few_sellers): only the warning is moved up.
@@ -196,6 +197,43 @@ describe("v1.2 new fast signals on recorded tokens", () => {
     // The serialized signal carries neither helper field.
     const out = buildVerdict({ facts: warned, depth: "fast", resolvedFrom: "token", asOf: "x" }).signals.find((s) => s.id === "price_crash")!;
     expect(Object.keys(out).sort()).toEqual(["detail", "id", "severity", "source", "title", "value", "why"]);
+  });
+
+  it("a headline moved ahead of the order still names its signal to a client: by its title or its quoted value", () => {
+    // Released clients keep a copy of HEADLINE_PRIORITY without `headlineBefore`. They look for the headline's flag
+    // by title, then by a value the headline quotes as a whole token, and only then by that order, where
+    // price_crash comes after few_sellers, impersonation, borrowed_name and mint_authority.
+    const quotes = (headline: string, value: string | null) => {
+      if (!value || value.length < 2) return false;
+      for (let i = headline.indexOf(value); i >= 0; i = headline.indexOf(value, i + 1)) {
+        const before = headline[i - 1];
+        const after = headline[i + value.length];
+        if ((before === undefined || !/[\p{L}\p{N}.]/u.test(before)) && (after === undefined || !/[\p{L}\p{N}]/u.test(after))) return true;
+      }
+      return false;
+    };
+    const clientPick = (v: ReturnType<typeof buildVerdict>) => {
+      const flags = v.signals.filter((s) => s.severity === "danger" || s.severity === "warn");
+      const h = v.verdict.headline;
+      return (flags.find((s) => s.title.toLowerCase() === h.toLowerCase()) ?? flags.find((s) => quotes(h, s.value)))?.id ?? null;
+    };
+    const pool: Partial<PoolAttributes> = {
+      price_change_percentage: { h1: "-76", h6: "5", h24: "63" } as any,
+      transactions: { h1: { buys: 50, sells: 50 }, h24: { buys: 3000, sells: 900, buyers: 1000, sellers: 260 } },
+    };
+    // A warn crash next to a warn few_sellers and a look-alike warning.
+    const f = facts({ pool, lookalike: { id: "x", name: "Other", symbol: "oth", rank: 10, sameTwitter: false } });
+    const v = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    const rich = computeSignals(f, "fast");
+    expect(rich.find((s) => s.id === "few_sellers")?.severity).toBe("warn");
+    expect(rich.find((s) => s.id === "impersonation")?.severity).toBe("warn");
+    expect(v.verdict.headline).toBe("Price -76% in 1 hour");
+    expect(clientPick(v)).toBe("price_crash");
+    // Every signal that asks for a place of its own says which one it is in its headline.
+    for (const s of rich.filter((x) => x.headlineBefore)) expect(s.headline === s.title || quotes(s.headline!, s.value), s.id).toBe(true);
+    const drained = computeSignals(facts({ pool: { reserve_in_usd: "400" } }), "fast").find((s) => s.id === "liquidity")!;
+    expect(drained.headlineBefore).toBe("few_sellers");
+    expect(drained.headline === drained.title || quotes(drained.headline!, drained.value)).toBe(true);
   });
 });
 
