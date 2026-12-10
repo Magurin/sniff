@@ -150,7 +150,7 @@ internal object VerdictCardFiles {
                     .size(LOGO_PX)
                     .allowHardware(false)
                     .build()
-                val result = SingletonImageLoader.get(context).execute(request)
+                val result = app.sniff.ui.components.TokenImages.loader(context).execute(request)
                 (result as? SuccessResult)?.image?.toBitmap()?.asImageBitmap()
             }
         } catch (e: CancellationException) {
