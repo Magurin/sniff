@@ -11,6 +11,7 @@ import app.sniff.core.model.WalletErrorKind
 import app.sniff.core.model.WalletException
 import app.sniff.core.model.WalletGateway
 import app.sniff.core.model.WalletSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -88,12 +89,20 @@ class WalletViewModel(
             } catch (e: WalletException) {
                 // Cancelling is the user's own choice: no red text.
                 if (e.kind == WalletErrorKind.CANCELLED) null else e.message
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Anything else (a wallet app misbehaving, a bug below): the buttons must come back.
+                GENERIC_ERROR
             }
             local.value = local.value.copy(busy = false, error = error)
         }
     }
 
     companion object {
+        /** Shown for a failure that is not a [WalletException]. */
+        const val GENERIC_ERROR = "Couldn't reach the wallet. Try again."
+
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer { WalletViewModel(container.wallet, SeekerDevice.isSeeker) }
         }
