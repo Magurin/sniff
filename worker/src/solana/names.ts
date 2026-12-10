@@ -1,4 +1,6 @@
-import { kitTransport } from "./rpc";
+import { TTL } from "../lib/cache";
+import type { Services } from "../services";
+import { kitTransport, rpcUrlsOf } from "./rpc";
 
 /**
  * `.skr` name of a wallet via @solana-mobile/skr-domain: the wallet's primary name (a choice the wallet
@@ -18,4 +20,20 @@ export async function skrNameOf(fetchFn: typeof fetch, rpcUrls: string[], wallet
     console.warn("skr name listing failed", (e as Error)?.message ?? String(e));
     return null;
   }
+}
+
+/** Cached body of GET /v1/name/{address}. */
+export interface NameBody {
+  address: string;
+  skr: string | null;
+}
+
+/** `skrNameOf` through the 1-day `name:` cache shared by /v1/name and /v1/seeker. Throws like `skrNameOf`. */
+export async function cachedSkrName(s: Services, address: string): Promise<NameBody> {
+  const key = `name:${address}`;
+  const cached = await s.cache.get<NameBody>(key);
+  if (cached) return cached;
+  const body: NameBody = { address, skr: await skrNameOf(s.fetch, rpcUrlsOf(s.env), address) };
+  await s.cache.put(key, body, TTL.name);
+  return body;
 }
