@@ -139,7 +139,7 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 
 - `NO_RED_FLAGS` headlines are positive summaries of what was checked (e.g. "No red flags in 9 checks"), never a warning; the most notable caveat goes into a signal instead.
 - Each signal may carry `why` (see verdict schema).
-- Established tokens are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries. Current rule (since v1.2): CoinGecko-listed (`coingeckoCoinId != null`) or `gtVerified`, **and** a main pool at least 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M. (v1.1 counted any listing or checkmark; young tokens get those within days.)
+- Established tokens are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries. Current rule (since v1.2): CoinGecko-listed (`coingeckoCoinId != null`) or `gtVerified`, **and** a main pool at least 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M. (v1.1 counted any listing or checkmark; young tokens get those within days.) Wrapped SOL, USDC and USDT (the settlement assets) always count as established.
 - A token that is not established and whose main pool is younger than 24 hours, or (since v1.4) whose 24 h rise triggers `price_spike`, is at least `CAUTION`, never `NO_RED_FLAGS`: a day-old pool has no track record yet, and a pump that steep on a young token usually reverses.
 - `price_spike` (`warn`): not-established token whose main-pool price rose ≥ 300% in 24 hours.
 
@@ -155,7 +155,7 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
   "headline": "string|null"
 }
 ```
-`level`/`headline` come from a `fast` verdict when available (server may leave them `null` to stay within rate limits; the client then shows no badge).
+`level`/`headline` come from a `fast` verdict when available (server may leave them `null` to stay within rate limits, or when the item's verdict was partial only because a call failed; the client then shows no badge).
 Since v1.4, an item with a `fast` verdict also takes its market from it, so the tile matches the token screen: `priceUsd`, `liquidityUsd` (each kept from the list when the verdict has none), `priceChangeH24` (`market.priceChange.h24`, `null` when the verdict has none) and `poolAddress`/`dex`/`poolCreatedAt` (`market.mainPool`, kept from the list when it is `null`). `dex` is `null` when CoinGecko does not name the pool's DEX (never `"unknown"`).
 Search items' `lookalikeOf` (see Search items (v1.2)) also comes from that verdict's name check since v1.4: a `borrowed_name` or `impersonation` signal (any severity but `ok`) marks the item as a look-alike of the token it names.
 
@@ -169,7 +169,8 @@ A kept badge brings back the verdict's level, liquidity and pool, not a stale pr
 ### GET /v1/search?q=
 
 `q`: 2–64 chars (ticker, name, or address). Uses `search/pools?network=solana`, de-duplicated by base token, ≤ 20 items; levels for up to 10 items that match the query (at least the top 5).
-`200 { "q": "", "items": [TokenListItem], "attribution": {...} }`. Cache 300 s. `BAD_REQUEST` if `q` is out of range.
+`200 { "q": "", "items": [TokenListItem], "attribution": {...} }`. Cache 300 s (30 s when the request ran out of subrequests before every match was graded, or when CoinGecko's pool search was slow and only the first matches were graded). `BAD_REQUEST` if `q` is out of range.
+An item's `liquidityUsd` is the liquidity its verdict would count (the main pool, or the real reserves), not the pool list's raw reserve. Copies whose pool reserve is fake are listed last and are never a `lookalikeOf` target, whether or not they were graded.
 
 ### GET /v1/wallet/{address}/tokens
 
@@ -200,9 +201,9 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 
 ### Verdict (v1.2)
 
-- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped, or (since v1.4, `depth=full`) when a full-depth input failed transiently (429/5xx/timeout: holders, trades, liquidity events, OHLCV, pool detail, or the look-alike check's coin search or coin record); a full-depth input that does not apply (400/404) does not count. When only the matched coin's record fails, the look-alike the search found is kept as a plain look-alike (`impersonation` `warn`: its X account could not be compared), and the verdict is partial. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s. A `fast` verdict is not made partial by a full-depth input.
-- `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more".
-- New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info). `bonding_curve` replaces `launchpad`, which is no longer emitted.
+- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped, or (since v1.4, `depth=full`) when a full-depth input failed transiently (429/5xx/timeout: holders, trades, liquidity events, OHLCV, pool detail, or the look-alike check's coin search or coin record); a full-depth input that does not apply (400/404) does not count. When only the matched coin's record fails, the look-alike the search found is kept as a plain look-alike (`impersonation` `warn`: its X account could not be compared), and the verdict is partial. While the CoinGecko coin record is unavailable for a verified, CoinGecko-listed token, `mint_authority` and `freeze_authority` are reported as `info` with a "could not confirm" `why`; the verdict is partial. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s. A `fast` verdict is not made partial by a full-depth input.
+- `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more". Absent when the level was raised only because the verdict is partial.
+- New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h / 1 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info). `bonding_curve` replaces `launchpad`, which is no longer emitted. `bonding_curve` is not emitted when the main pool is on a regular DEX (PumpSwap, Raydium, Orca, Meteora), even if the launchpad flag says the curve is unfinished.
 
 ### Search items (v1.2)
 
@@ -214,7 +215,7 @@ Order (v1.4): after grading, CoinGecko-listed items that match the query exactly
 
 Batch re-check for a watchlist. Body `{ "mints": ["base58", ...] }` (1–50 unique mints).
 `200 { "items": [ { "mint": "", "level": "DANGER|CAUTION|NO_RED_FLAGS|UNKNOWN|null", "headline": "string|null", "signalIds": ["ids of danger and warn signals"], "depth": "fast", "asOf": "ISO" } ], "attribution": {...} }`
-The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 1 h (0.4.1; was 6 h), or which have none, at most 10 per request; the others return their last known verdict (`level: null` only for a mint never computed). Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
+The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 1 h (0.4.1; was 6 h), or which have none, at most 10 per request and only while the request has subrequests left (about 5 cold verdicts on the Free plan); the others return their last known verdict. `level` is `null` for a mint not computed yet, including mints whose part of the list was just edited, and for a verdict that was partial only because a call failed (`headline` is then `null` and `signalIds` empty). Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
 
 ### Caching (v1.2)
 
@@ -272,3 +273,4 @@ Titles only: severities, values and scores are unchanged. A pass (`ok`) title ne
 - `exit_cost` `ok` (both the main-pool and the spread-pools estimate): $1,000 price impact under 1% "Cheap to exit", from 1% up to the 5% warning line "Moderate exit cost".
 - `top40_share` `ok` (up to 80%): 50% or less "Supply spread beyond the top 40", above 50% "Top 40 hold most of the supply".
 - `drawdown` `ok` (below the 75% warning line; not emitted for established tokens): a fall under 20% "Near its 7-day peak", 20–50% "Below its 7-day peak", 50% or more "Well below its 7-day peak" (was "Holding up vs its peak"). It is shown next to `price_crash` as before.
+- `holders_trend` `ok` (Worker builds after 0.5.2), on the change over the shown span: +1% or more "Holders growing", between −2% and +1% "Holders stable", −2% or lower "Holders slowly declining".

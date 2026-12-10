@@ -102,7 +102,7 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | GET | `/v1/discover?list=trending\|new` | 120 s |
 | GET | `/v1/search?q=` | 300 s |
 | GET | `/v1/wallet/{address}/tokens` | 60 s |
-| POST | `/v1/watch/check` | per mint: last verdict kept 7 days, recomputed on a move or after 1 h |
+| POST | `/v1/watch/check` | per mint (stored per shard of the list): last verdict kept 7 days, recomputed on a move or after 1 h |
 | GET | `/v1/name/{address}` | 1 day |
 | GET | `/v1/seeker/{wallet}` | 10 min (30 s when the SKR price or the name lookup failed) |
 | GET | `/v1/swap/order?mint&lamports&taker` | none |
@@ -197,14 +197,20 @@ calls are retried; a refused call degrades like a failed one.
   ≤ 50 items, the 15 most valuable priced ones judged: 2 RPC calls + ≤ 3 + ≤ 30 CoinGecko calls.
 - `POST /v1/watch/check` (v1.2) re-checks a watchlist of 1–50 unique mints (duplicates are merged).
   It prices every mint with `tokens/multi` (one call per 30) and compares with the snapshot (price,
-  total reserve) stored with the mint's last watch verdict (`watch:{mint}`, kept 7 days). A `fast`
+  total reserve) stored with the mint's last watch verdict. The entries are kept 7 days in up to 4
+  shards of the list (`watchset:{shard}:{hash of the shard's mints}`, `watchSetKeys` in
+  `src/lists/watch.ts`; a mint's shard follows from its hash), read once and written once per shard,
+  so adding or removing a token resets only its own shard, about a quarter of the list. A `fast`
   verdict (token + info, 2 calls) is recomputed only when the reserve moved ≥ 20% or the price ≥ 30%
   since then, the verdict is older than 1 h (authority, honeypot and LP changes need not move the price)
-  or was partial, or there is none; at most 10 per request, biggest moves first, then new mints, then
-  the oldest; the rest return their last known level (null only when never computed) and are picked up
-  by the next check. A check costs ⌈n/30⌉ + 2 × recomputed calls: 1–2 for an unchanged
-  watchlist. Items: `level`, `headline`, `signalIds` (ids of the danger and warn signals), always
-  `depth: "fast"`, `asOf` = time of that verdict. Mints CoinGecko does not know get `level: null`.
+  or was partial, or there is none; at most 10 per request and only while the request has
+  subrequests left (about 5 cold verdicts on the Free plan), biggest moves first, then new mints,
+  then the oldest; the rest return their last known level and are picked up by the next check. A
+  check costs ⌈n/30⌉ + 2 × recomputed calls: 1–2 for an unchanged watchlist. Items: `level`,
+  `headline`, `signalIds` (ids of the danger and warn signals), always `depth: "fast"`, `asOf` =
+  time of that verdict. `level` is `null` for a mint not computed yet, including mints whose part of
+  the list was just edited, for a verdict that was partial only because a call failed, and for mints
+  CoinGecko does not know.
 - `/name/{address}` returns the wallet's primary `.skr` name (`@solana-mobile/skr-domain`
   `getPrimarySkrDomain`, two `getAccountInfo` calls), else the first name it owns
   (`getSkrDomains`, best effort: `getProgramAccounts` is blocked by public endpoints). The library
