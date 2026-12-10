@@ -10,6 +10,12 @@
   <meta property="og:image" content="brand/banner-1200x600.png">
   <link rel="icon" type="image/png" href="brand/icon-512.png">
   <link rel="stylesheet" href="style.css">
+  <style>
+    .shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 24px 0 0; padding: 0; list-style: none; }
+    .shots figure { margin: 0; }
+    .shots img { display: block; width: 100%; height: auto; border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.08); }
+    .shots figcaption { margin-top: 8px; font-size: 0.9em; opacity: 0.8; }
+  </style>
 </head>
 <body>
   <header class="site">
@@ -31,6 +37,12 @@
         <a class="button" href="https://github.com/Magurin/sniff/releases/latest">Download APK</a>
         <a class="button secondary" href="#how">How it works</a>
       </div>
+      <p class="muted">Android 8.0+ APK from the latest GitHub Release. Demo video: coming soon (link will be added here).</p>
+      <ul class="shots">
+        <li><figure><img src="screenshots/notification-heads-up.png" alt="A heads-up alert titled Danger with the token's ticker, its main red flag, and Full report and Vote actions" loading="lazy" width="1080" height="2400"><figcaption>Heads-up Danger alert</figcaption></figure></li>
+        <li><figure><img src="screenshots/sheet-danger-actions.png" alt="The verdict sheet for a Danger token: red-flag count, signals with values and explanations, and the Warn your chat, Vote scam, Full report and Buy anyway buttons" loading="lazy" width="1080" height="2400"><figcaption>Verdict sheet: red flags and Warn your chat</figcaption></figure></li>
+        <li><figure><img src="screenshots/search-lookalike.png" alt="Search results for bonk: the real Bonk first with No red flags, copies marked Danger and labelled Look-alike of $Bonk" loading="lazy" width="1080" height="2400"><figcaption>Search flags look-alikes</figcaption></figure></li>
+      </ul>
     </section>
 
     <h2>Who it is for</h2>
@@ -42,7 +54,7 @@
       <li><strong>Sniff extracts the token address on the device.</strong> Only that address is sent to the Sniff server. Message text never leaves the phone.</li>
       <li><strong>The server reads CoinGecko on-chain data</strong> and turns it into a verdict with the facts behind it.</li>
       <li><strong>You see the verdict</strong> as a notification, a sheet on top of the app you are in, or a full token screen.</li>
-      <li><strong>Act on it</strong> with your wallet: vote, or buy with SOL through Jupiter.</li>
+      <li><strong>Act on it:</strong> warn your chat with a verdict card, vote with your wallet, or buy with SOL or SKR through Jupiter.</li>
     </ol>
 
     <h2>Ways to capture an address</h2>
@@ -58,7 +70,8 @@
     <div class="grid">
       <div class="card"><h3>Discover and search</h3><p>Trending and new Solana tokens with verdict badges. Search by ticker ranks the real token above look-alikes.</p></div>
       <div class="card"><h3>Watchlist</h3><p>Sniff re-checks watched tokens in the background and alerts you only when one gets worse, for example when liquidity is removed.</p></div>
-      <div class="card"><h3>My wallet</h3><p>Every token you hold with a verdict, risky ones first, and your .skr name.</p></div>
+      <div class="card"><h3>My wallet</h3><p>Every token you hold with a verdict, risky ones first, and your .skr name. Seeker Genesis Token holders get a Seeker verified badge and see their SKR balance.</p></div>
+      <div class="card"><h3>Home-screen widget</h3><p>"Sniff watch" shows your watched tokens and their levels on the home screen, and checks the address in your clipboard with one tap.</p></div>
       <div class="card"><h3>Share a verdict</h3><p>Send a verdict card to a chat before your friends ape in.</p></div>
     </div>
 
@@ -80,7 +93,7 @@
     </div>
 
     <h2>Privacy</h2>
-    <p>Only the extracted token address leaves your phone when you check a token. Notification text and screenshots stay on the device. Your public wallet address is sent only when you vote or buy. Read the full <a href="privacy.html">Privacy Policy</a>.</p>
+    <p>Only the extracted token address leaves your phone when you check a token. Notification text and screenshots stay on the device. Your public wallet address is sent only when you use a wallet feature: when you vote, buy or sell, or open My wallet (balances, .skr name and Seeker status). Read the full <a href="privacy.html">Privacy Policy</a>.</p>
 
     <h2>Data</h2>
     <p>Market and on-chain data provided by <a href="https://www.coingecko.com" rel="noopener">CoinGecko</a>. Swaps by Jupiter. Sniff is an independent app, not affiliated with or endorsed by CoinGecko, Solana Mobile or Jupiter.</p>
