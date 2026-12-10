@@ -114,6 +114,18 @@ export const PROJECT_CAP: Partial<Record<SignalId, { max: Severity; why: string 
   },
 };
 
+const COIN_MISSING_WHY = "Could not confirm right now whether this is an issuer-backed token (stablecoin, wrapped or staked asset); check again in a moment.";
+
+/**
+ * The CoinGecko coin record (categories) could not be read just now for a token GeckoTerminal verifies and CoinGecko
+ * lists (`Facts.coinMissing`): it may be issuer-backed (USDC and USDT read "Mint authority is still active" whenever
+ * the record was lost), so its authorities are notes until the record is back. The verdict is partial meanwhile.
+ */
+export const COIN_MISSING_CAP: Partial<Record<SignalId, { max: Severity; why: string }>> = {
+  mint_authority: { max: "info", why: COIN_MISSING_WHY },
+  freeze_authority: { max: "info", why: COIN_MISSING_WHY },
+};
+
 const ESTABLISHED_SELL_CAP = {
   max: "info" as Severity,
   why: "Arbitrage bots trade long-listed tokens all day, so a run of small sells is normal unless the price is also falling.",
@@ -154,8 +166,11 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
       // noise. Heavy selling stays a warning only while the price is actually falling.
       .map((s) => (s.id === "sell_pressure" && !priceFalling(f) ? cap(s, ESTABLISHED_SELL_CAP) : s));
   }
+  const listedAndVerified = f.info?.gt_verified === true && !!coinIdOf(f);
   if (isIssuerBacked(f)) out = out.map((s) => cap(s, ISSUER_CAP[s.id]));
-  else if (f.info?.gt_verified === true && !!coinIdOf(f) && isEstablished(f)) out = out.map((s) => cap(s, PROJECT_CAP[s.id]));
+  // Not known to be issuer-backed only because its coin record is missing: not graded as if it were known not to be.
+  else if (f.coinMissing && listedAndVerified) out = out.map((s) => cap(s, COIN_MISSING_CAP[s.id]));
+  else if (listedAndVerified && isEstablished(f)) out = out.map((s) => cap(s, PROJECT_CAP[s.id]));
   return out;
 }
 
@@ -269,7 +284,10 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = fa
     if (headline === PARTIAL_HEADLINE) headline = fast.headline;
   }
   // v1.2: with a core call missing, "no red flags" would only mean "not checked".
-  if (partial && level === "NO_RED_FLAGS") {
+  // Raised by that rule alone, the level says nothing the fast check did not: no `fastLevel` then, so a client does
+  // not read "the full check found more" into a call that failed.
+  const raisedByPartial = partial && level === "NO_RED_FLAGS";
+  if (raisedByPartial) {
     level = "CAUTION";
     headline = PARTIAL_HEADLINE;
   }
@@ -307,7 +325,7 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = fa
       headline,
       depth,
       partial,
-      ...(depth === "full" && fast ? { fastLevel: fast.level } : {}),
+      ...(depth === "full" && fast && !raisedByPartial ? { fastLevel: fast.level } : {}),
     },
     signals: sorted.map(({ headline: _h, headlineBefore: _b, ...s }) => s),
     exit: {

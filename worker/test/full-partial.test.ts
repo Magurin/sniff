@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { PARTIAL_HEADLINE } from "../src/verdict/engine";
 import type { VerdictResponse } from "../src/verdict/types";
-import { harness, MINTS, V12_NOW, type Harness } from "./helpers";
+import { harness, LISTS_NOW, MINTS, V12_NOW, type Harness } from "./helpers";
 
 /**
  * Contract v1.2 `verdict.partial`, full depth: a full-depth input that failed for now (429, 5xx, timeout) makes the
@@ -36,6 +37,9 @@ function cached(h: Pick<Harness, "edge">, key: string): VerdictResponse | null {
 }
 
 const sev = (v: VerdictResponse | null, id: string) => v?.signals.find((s) => s.id === id)?.severity ?? null;
+
+/** FUNNY (v1.1 list fixture): no red flags at fast depth, CAUTION at full (top 40 wallets). */
+const FUNNY = "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump";
 
 describe("full verdict with a full-depth input failing for now", () => {
   it("Starknet impersonator, coin search 429: partial for 10 s instead of a complete verdict without the impersonation", async () => {
@@ -145,5 +149,75 @@ describe("full verdict with a full-depth input failing for now", () => {
     const v = await verdict(h, STARKNET_COPY);
     expect(h.cg.calls.some((u) => u.includes("/api/v3/"))).toBe(false);
     expect(v.verdict.partial).toBe(false);
+  });
+});
+
+describe("fastLevel of a partial full verdict", () => {
+  it("BONK, top holders 503: raised to CAUTION only by the failed call, so no fastLevel (not 'the full check found more')", async () => {
+    const h = harness();
+    h.cg.fail.top_holders = 503;
+    const v = await verdict(h, MINTS.bonk);
+    expect(v.verdict).toMatchObject({ depth: "full", partial: true, level: "CAUTION", headline: PARTIAL_HEADLINE });
+    expect("fastLevel" in v.verdict).toBe(false);
+    expect(v.cacheTtlSec).toBe(10);
+    // The fast verdict of the same pass is complete and says what the fast check found.
+    expect(cached(h, `verdict:fast:${MINTS.bonk}`)?.verdict).toMatchObject({ level: "NO_RED_FLAGS", partial: false });
+    // With the call back, the full verdict carries fastLevel again.
+    h.cg.fail = {};
+    h.clock.now += 11_000;
+    const again = await verdict(h, MINTS.bonk);
+    expect(again.verdict).toMatchObject({ partial: false, level: "NO_RED_FLAGS", fastLevel: "NO_RED_FLAGS" });
+  });
+
+  it("a complete full verdict above its fast one still carries fastLevel", async () => {
+    const h = harness();
+    h.clock.now = LISTS_NOW;
+    const v = await verdict(h, FUNNY);
+    expect(v.verdict).toMatchObject({ partial: false, level: "CAUTION", fastLevel: "NO_RED_FLAGS" });
+  });
+
+  it("a partial full verdict whose level comes from its own signals keeps fastLevel", async () => {
+    const h = harness();
+    h.cg.fail.liquidity_events = 429;
+    const v = await verdict(h, MINTS.rug_pumpswap);
+    expect(v.verdict).toMatchObject({ partial: true, level: "DANGER", fastLevel: "DANGER" });
+    // FUNNY with a failed call: CAUTION comes from its top-40 signal, not from the failure.
+    const f = harness();
+    f.clock.now = LISTS_NOW;
+    f.cg.fail.trades = 504;
+    const funny = await verdict(f, FUNNY);
+    expect(funny.verdict).toMatchObject({ partial: true, level: "CAUTION", fastLevel: "NO_RED_FLAGS" });
+    expect(funny.verdict.headline).not.toBe(PARTIAL_HEADLINE);
+  });
+});
+
+describe("coin record unavailable for a verified, CoinGecko-listed token", () => {
+  const COIN_MISSING_WHY = "Could not confirm right now whether this is an issuer-backed token (stablecoin, wrapped or staked asset); check again in a moment.";
+
+  it("USDC (no main pool), coin lookup refused (599): authorities are notes and the verdict is partial, not 'Mint authority is still active'", async () => {
+    const h = harness();
+    h.cg.fail["coin_usd-coin"] = 599;
+    const fast = await verdict(h, MINTS.usdc, "fast");
+    expect(h.cg.calls.some((u) => u.includes("/api/v3/coins/usd-coin"))).toBe(true);
+    expect(fast.market.mainPool).toBeNull();
+    expect(fast.verdict).toMatchObject({ level: "CAUTION", headline: PARTIAL_HEADLINE, partial: true });
+    expect(fast.cacheTtlSec).toBe(10);
+    for (const id of ["mint_authority", "freeze_authority"]) {
+      expect(fast.signals.find((s) => s.id === id), id).toMatchObject({ severity: "info", why: COIN_MISSING_WHY });
+    }
+    // Nothing else speaks as a red flag either: USDC is established as a settlement asset, with or without its rank.
+    expect(fast.signals.filter((s) => s.severity === "danger" || s.severity === "warn")).toEqual([]);
+
+    const full = await verdict(h, MINTS.usdc, "full");
+    expect(full.verdict).toMatchObject({ level: "CAUTION", partial: true });
+    expect(full.signals.filter((s) => s.severity === "danger")).toEqual([]);
+    expect(sev(full, "mint_authority")).toBe("info");
+
+    // With the record back (10 s later), the issuer rule applies again.
+    h.cg.fail = {};
+    h.clock.now += 11_000;
+    const again = await verdict(h, MINTS.usdc, "fast");
+    expect(again.verdict).toMatchObject({ level: "NO_RED_FLAGS", partial: false });
+    expect(again.signals.find((s) => s.id === "mint_authority")).toMatchObject({ severity: "info", why: expect.stringMatching(/stablecoins/) });
   });
 });

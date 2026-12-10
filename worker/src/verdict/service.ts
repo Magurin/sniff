@@ -146,6 +146,7 @@ export function factsOf(snap: Snapshot): Facts {
     trades: null,
     liquidityEvents: null,
     coin: snap.coin,
+    coinMissing: snap.missing.some((m) => m.startsWith("coin:")),
   };
 }
 
