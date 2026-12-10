@@ -10,6 +10,8 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 |---|---|---|---|
 | ![Heads-up Danger alert](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) | ![Shareable verdict card](docs/screenshots/share-card.png) |
 
+<sub>Screenshots from the Android emulator on 10 Dec 2026. The heads-up alert was triggered by a test chat message posted with `adb` (hence "Mute ADB shell"); on a phone the button names the chat app.</sub>
+
 **Judge quick test (60 seconds)** — no crypto chats, account or funds needed:
 
 1. Install the APK from the [latest release](https://github.com/Magurin/sniff/releases/latest) and open Sniff.
@@ -21,7 +23,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 
 More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [screenshot OCR](docs/screenshots/share-screenshot-ocr.png) (older build)
 
-- **APK:** [`sniff-v0.4.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.0/sniff-v0.4.0.apk) from the [v0.4.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.4.0)
+- **APK:** [`sniff-v0.4.1.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.1/sniff-v0.4.1.apk) from the [v0.4.1 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.4.1)
 - **Demo video:** (link will be added) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
@@ -72,7 +74,7 @@ Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/mai
 
 ## Install the APK
 
-1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.4.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.0/sniff-v0.4.0.apk).
+1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.4.1.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.1/sniff-v0.4.1.apk).
 2. Open it and allow installs from this source when Android asks ("Install unknown apps").
 3. Launch Sniff and go through the four onboarding steps:
    - **Welcome** and **what chat alerts do** (what leaves the phone and what does not).
@@ -160,7 +162,7 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
 
 ## Status / known limitations
 
-Run on an Android emulator against the production backend (v0.3.0–v0.4.0): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, the shared verdict card, and the home-screen widget (placed from the launcher, refreshing after a live check); shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
+Run on an Android emulator against the production backend (v0.3.0–v0.4.1): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, the shared verdict card, and the home-screen widget (placed from the launcher, refreshing after a live check); shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
 
 Not verified yet:
 - **A completed Jupiter swap or sell.** The flows up to signing are built and unit-tested against Jupiter's transaction format, but no swap has been executed from a funded wallet, and the sign-and-send fallback has not met a real wallet that lacks `signTransactions`.
