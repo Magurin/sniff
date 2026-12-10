@@ -12,7 +12,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 
 More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [screenshot OCR](docs/screenshots/share-screenshot-ocr.png) (older build)
 
-- **APK:** [`sniff-v0.3.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.3.0/sniff-v0.3.0.apk) from the [v0.3.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.3.0)
+- **APK:** [`sniff-v0.4.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.0/sniff-v0.4.0.apk) from the [v0.4.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.4.0)
 - **Demo video:** coming soon
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
@@ -49,19 +49,21 @@ Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/mai
 
 **Watchlist.** Watch any token from its screen; bought tokens are added automatically. A background job re-checks the whole list about once an hour with one batch request and alerts only when a token gets worse (e.g. "Caution → Danger", or a new red flag such as removed liquidity).
 
-**My wallet.** Tokens in the connected wallet with their value, verdicts for the most valuable ones, risky ones first, the wallet's `.skr` name, and "Watch all risky".
+**My wallet.** Tokens in the connected wallet with their value, verdicts for the most valuable ones, risky ones first, the wallet's `.skr` name, and "Watch all risky". Seeker owners see a **Seeker verified** badge (the wallet holds a Seeker Genesis Token) and their **SKR** balance.
+
+**Home-screen widget.** "Sniff watch" shows the watched tokens (or the latest checks) with their levels and a "worse" marker, straight on the home screen; a row opens the token, **Paste** checks the address in the clipboard. It only reads local data and refreshes after every check and background re-check. ([screenshot](docs/screenshots/widget.png))
 
 **Act from the verdict.**
 - **On `DANGER`** the primary action is **Warn your chat** (shares the verdict card), then **Vote scam**, then **Buy anyway**.
 - **Vote** "scam" or "legit" by signing a message with your wallet. Free; works with an empty wallet. Votes from Seeker Genesis Token holders are shown first.
-- **Buy** with SOL through Jupiter: 0.01 / 0.05 / 0.1 SOL presets or a custom amount. The quote shows "you get ≈ X, at least Y" (Jupiter's slippage limit), price impact and fee. The app checks the SOL balance first.
+- **Buy** with SOL or **SKR** through Jupiter: 0.01 / 0.05 / 0.1 SOL (or 100 / 500 / 1,000 SKR) presets or a custom amount. The quote shows "you get ≈ X, at least Y" (Jupiter's slippage limit), price impact and fee. The app checks the SOL balance first.
 - **Sell** 25 / 50 / 100 % or a custom amount of a token the wallet holds, back to SOL, with the same quote and checks.
 - **Check before signing.** Before the wallet opens, Sniff decodes Jupiter's transaction, checks every instruction against an allowlist and dry-runs it on Solana (see [How Solana Mobile is used](#how-solana-mobile-is-used)); after signing it checks that the wallet changed nothing but its own signature.
 - **Share** the verdict as an image card: level, headline, red-flag count, top signals, liquidity / sell cost / pool age, when it was checked, the full mint, "Checked with Sniff" and the CoinGecko attribution.
 
 ## Install the APK
 
-1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.3.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.3.0/sniff-v0.3.0.apk).
+1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.4.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.0/sniff-v0.4.0.apk).
 2. Open it and allow installs from this source when Android asks ("Install unknown apps").
 3. Launch Sniff and go through the four onboarding steps:
    - **Welcome** and **what chat alerts do** (what leaves the phone and what does not).
@@ -88,7 +90,7 @@ Endpoint paths are relative to `/api/v3/onchain`, except the two main-API ones (
 
 | CoinGecko endpoint | When | What Sniff reads | Signals / feature | Code |
 |---|---|---|---|---|
-| `/networks/solana/tokens/{mint}?include=top_pools&include_composition=true` | every verdict | price, FDV, total reserve, 24 h volume, top pools with reserves, composition, transactions, price changes, creation time | `liquidity`, `fake_liquidity`, `pool_age`, `price_spike`, `price_crash`, `few_sellers`, `sell_pressure`, `fdv_liquidity`, `exit_cost` (price impact of selling $100 / $1,000), `unique_buyers`; supply held by the token's own pools (taken out of `top10_share` / `top40_share`); main-pool choice; market block | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/pools.ts`](worker/src/verdict/pools.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
+| `/networks/solana/tokens/{mint}?include=top_pools&include_composition=true` | every verdict | price, FDV, total reserve, 24 h volume, top pools with reserves, composition, transactions, price changes, creation time | `liquidity`, `fake_liquidity`, `pool_age`, `price_spike`, `price_crash`, `few_sellers`, `sell_pressure`, `fdv_liquidity`, `exit_cost` (price impact of selling $100 / $1,000 against the pool's SOL/USDC side; a pool whose two sides hold under 10 % of its listed reserve is treated as drained), `unique_buyers`; supply held by the token's own pools (taken out of `top10_share` / `top40_share`); main-pool choice; market block | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/pools.ts`](worker/src/verdict/pools.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
 | `/networks/solana/tokens/{mint}/info` | every verdict; holders tab | `gt_score`, `gt_verified`, `coingecko_coin_id`, holder count and distribution, `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `launchpad_details`, X handle | `mint_authority`, `freeze_authority`, `honeypot`, `top10_share`, `top40_share`, `dev_share`, `gt_score`, `bonding_curve`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
 | `/coins/{id}` (main API) | a listed token whose main pool is younger than 30 days or that has an active mint or freeze authority; the coin a token may imitate | market-cap rank, categories, X handle, Solana contract | "established" (rank ≤ 1000), issuer-backed categories, `impersonation` details | [`worker/src/verdict/coins.ts`](worker/src/verdict/coins.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
 | `/search?query={ticker}` (main API) | full depth, tokens that are not established (fast depth reuses a cached answer) | coins with the same ticker or name and their rank | `impersonation` (same ticker or name as a coin ranked ≤ 500; `danger` when it also uses that coin's X account) | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/coins.ts`](worker/src/verdict/coins.ts) |
@@ -139,14 +141,16 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
   - `simulateTransaction` dry-runs it and compares the wallet's balances before and after: a buy may not spend more than the amount plus fees and must deliver at least Jupiter's minimum; a sell may not spend more of the token than chosen and must return at least the minimum SOL; no other balance of the wallet may drop and no token account may change owner, delegate or close authority. When the RPC cannot simulate, the confirm screen says "Basic checks passed; simulation unavailable";
   - after signing, the message must be byte-identical and only the wallet's signature slot may have changed.
 - **Lost answers and wallets without `signTransactions`.** If `/execute`'s answer is lost, the app watches the signature with `getSignatureStatuses` until it lands, fails or its blockhash expires ([`Landing.kt`](android/app/src/main/java/app/sniff/trade/Landing.kt)). A wallet that can only sign and send gets the transaction to broadcast itself, for single-signer routes where it pays the fee; Jupiter Z (RFQ) and gasless routes need Jupiter's co-signature at `/execute` and are refused for such wallets.
+- **SKR.** Buys can be paid in SKR (`inputMint` = SKR on `/v1/swap/order`); the pre-sign check and the dry run then treat SKR as the input asset (SKR may drop by at most the chosen amount, SOL only by fees and rent). `GET /v1/seeker/{wallet}` returns the wallet's SKR balance priced with CoinGecko ([`worker/src/routes/seeker.ts`](worker/src/routes/seeker.ts)), and SKR is pinned in "Try one" on the home screen.
+- **Seeker perks.** Genesis Token holders get the "Seeker verified" badge on My wallet, a "Your vote counts as Seeker-verified" note when voting, and watchlist re-checks every 30 minutes instead of 60.
 - **`.skr` names.** My wallet shows the wallet's `.skr` domain via `@solana-mobile/skr-domain` ([`worker/src/solana/names.ts`](worker/src/solana/names.ts)); holdings come from `getTokenAccountsByOwner` for both token programs ([`worker/src/lists/wallet.ts`](worker/src/lists/wallet.ts)).
 - **dApp identity.** The wallet's connect dialog shows Sniff's name and icon from [the project site](https://magurin.github.io/sniff/).
-- **Phone-only by design.** Capturing addresses from notifications, the share sheet and text selection, the verdict sheet drawn over the app you are in, heads-up alerts with actions, background re-checks of a watchlist, on-device text recognition and signing in the phone's wallet only make sense on the phone.
+- **Phone-only by design.** Capturing addresses from notifications, the share sheet and text selection, the verdict sheet drawn over the app you are in, heads-up alerts with actions, a home-screen widget, background re-checks of a watchlist, on-device text recognition and signing in the phone's wallet only make sense on the phone.
 - **dApp Store readiness.** Release APK for `arm64-v8a` (plus `x86_64`), 512×512 icon and 1200×600 banner in [`docs/brand/`](docs/brand/), public [privacy](https://magurin.github.io/sniff/privacy.html) and [terms](https://magurin.github.io/sniff/terms.html) pages, app backups disabled. The listing (texts, reviewer notes, 9:16 screenshots) is in [`publishing/`](publishing/), and [`docs/dapp-store.md`](docs/dapp-store.md) has the submission steps, costs, permission justifications and the manifest review.
 
 ## Status / known limitations
 
-Run on an Android emulator against the production backend (v0.3.0): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, and the shared verdict card; shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
+Run on an Android emulator against the production backend (v0.3.0–v0.4.0): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, the shared verdict card, and the home-screen widget (placed from the launcher, refreshing after a live check); shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
 
 Not verified yet:
 - **A completed Jupiter swap or sell.** The flows up to signing are built and unit-tested against Jupiter's transaction format, but no swap has been executed from a funded wallet, and the sign-and-send fallback has not met a real wallet that lacks `signTransactions`.
@@ -154,6 +158,7 @@ Not verified yet:
 - **A vote from a real Seeker.** The Genesis Token check runs in production against a Solana RPC, but no vote has been signed by a wallet that actually holds a Genesis Token.
 - **Clipboard tile** is covered by unit tests only, not exercised on a device.
 - **QR scanner** ([`QrScanActivity.kt`](android/app/src/main/java/app/sniff/capture/QrScanActivity.kt)) opens from the home screen; scanning a real code was not tested on a device.
+- **Seeker badge and SKR payment on a real wallet.** The Seeker status endpoint was checked against a real Genesis-holding wallet; the app's badge, SKR row and SKR-paid buy are unit-tested but were not exercised with a wallet that holds a Genesis Token or SKR.
 - **Real Seeker hardware.** All testing so far was on an emulator.
 
 Other limitations:
