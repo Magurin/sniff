@@ -99,6 +99,8 @@ fun LevelBadge(level: VerdictLevel?, modifier: Modifier = Modifier, filled: Bool
  * @param partial some checks could not run (v1.2 `verdict.partial`)
  * @param onRefresh makes the partial notice a refresh button
  * @param stale the backend served cached data because CoinGecko was unreachable (v1.2 `stale`)
+ * @param note one line under the headline ("1 note: mint authority held by the issuer"), see
+ *   [VerdictSummary.heroNote]
  */
 @Composable
 fun VerdictHero(
@@ -111,6 +113,7 @@ fun VerdictHero(
     partial: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     stale: Boolean = false,
+    note: String? = null,
 ) {
     val color = SniffTheme.colors.level(level)
     val style = level.style()
@@ -140,6 +143,17 @@ fun VerdictHero(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(headline, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                        if (note != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                note,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SniffTheme.colors.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("heroNote"),
+                            )
+                        }
                     }
                     if (count != null) {
                         Spacer(Modifier.width(14.dp))
@@ -177,13 +191,17 @@ fun VerdictHero(
     }
 }
 
-/** [VerdictHero] for a whole response: count, fast-level change and partial flag filled in. */
+/**
+ * [VerdictHero] for a whole response: count, fast-level change, partial flag and the
+ * NO_RED_FLAGS note line filled in ([note] = null leaves the note out).
+ */
 @Composable
 fun VerdictHero(
     v: VerdictResponse,
     modifier: Modifier = Modifier,
     footnote: String? = null,
     onRefresh: (() -> Unit)? = null,
+    note: String? = VerdictSummary.heroNote(v),
 ) {
     VerdictHero(
         level = v.verdict.level,
@@ -195,6 +213,7 @@ fun VerdictHero(
         partial = v.verdict.partial,
         onRefresh = onRefresh,
         stale = v.stale,
+        note = note,
     )
 }
 

@@ -67,7 +67,7 @@ fun VerdictShareCard(verdict: VerdictResponse, logo: ImageBitmap?, modifier: Mod
                         Spacer(Modifier.height(18.dp))
                         TokenLine(verdict, logo, levelColor)
                         Spacer(Modifier.height(14.dp))
-                        VerdictHero(verdict)
+                        VerdictHero(verdict, note = null) // the card keeps its fixed layout
                         val top = verdict.headlineSignals(ShareText.CARD_SIGNALS)
                         if (top.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
