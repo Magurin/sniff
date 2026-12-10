@@ -2,7 +2,7 @@
 
 Changes are additive; clients must tolerate unknown fields, signal ids and enum values.
 
-Base URL: `https://<worker>.workers.dev` (dev: `http://10.0.2.2:8787` from the Android emulator).
+Base URL: `https://<worker>.workers.dev` (dev: `http://127.0.0.1:8787` from the Android emulator after `adb reverse tcp:8787 tcp:8787`).
 All responses are JSON, UTF-8. All numeric money/percent values are **strings** (decimal), to avoid float loss. Timestamps are ISO-8601 UTC.
 Network: Solana mainnet only.
 
@@ -26,12 +26,12 @@ Any non-2xx response has this body:
 
 ## GET /v1/health
 
-`200 { "ok": true, "version": "0.5.1", "analyst": true }` — `version` is the Worker release; `analyst` mirrors env flag `CG_ANALYST`.
+`200 { "ok": true, "version": "0.5.2", "analyst": true }` — `version` is the Worker release; `analyst` mirrors env flag `CG_ANALYST`.
 
 ## GET /v1/token/{address}/verdict?depth=fast|full
 
 `address`: base58, 32–44 chars. May be a token mint or a pool address (resolved to the pool's base token).
-`depth` default `fast`. `fast` = token + info calls only (target ≤ 1.5 s). `full` = all signals.
+`depth` default `fast`. `fast` = token + info calls, plus the coin record when the verdict needs it and a cached `/search` answer (target ≤ 1.5 s). `full` = all signals.
 
 ```json
 {
@@ -140,7 +140,7 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 - `NO_RED_FLAGS` headlines are positive summaries of what was checked (e.g. "No red flags in 9 checks"), never a warning; the most notable caveat goes into a signal instead.
 - Each signal may carry `why` (see verdict schema).
 - Established tokens are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries. Current rule (since v1.2): CoinGecko-listed (`coingeckoCoinId != null`) or `gtVerified`, **and** a main pool at least 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M. (v1.1 counted any listing or checkmark; young tokens get those within days.)
-- A token that is not established and whose main pool is younger than 24 hours is never `NO_RED_FLAGS` (at least `CAUTION`): it has no track record yet.
+- A token that is not established and whose main pool is younger than 24 hours, or (since v1.4) whose 24 h rise triggers `price_spike`, is at least `CAUTION`, never `NO_RED_FLAGS`: a day-old pool has no track record yet, and a pump that steep on a young token usually reverses.
 - `price_spike` (`warn`): not-established token whose main-pool price rose ≥ 300% in 24 hours.
 
 ### Token list item (shared shape)
@@ -200,7 +200,7 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 
 ### Verdict (v1.2)
 
-- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s.
+- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped, or (since v1.4, `depth=full`) when a full-depth input failed transiently (429/5xx/timeout: holders, trades, liquidity events, OHLCV, pool detail, or the look-alike check's coin search or coin record); a full-depth input that does not apply (400/404) does not count. When only the matched coin's record fails, the look-alike the search found is kept as a plain look-alike (`impersonation` `warn`: its X account could not be compared), and the verdict is partial. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s. A `fast` verdict is not made partial by a full-depth input.
 - `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more".
 - New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info). `bonding_curve` replaces `launchpad`, which is no longer emitted.
 
@@ -260,5 +260,15 @@ Same shapes and ids; these change what some signals say and, for holder shares w
   - Shares are never shown above 100%. When the reported shares add up to more than 100.5% (the top-40 distribution, or the list when it grades), `top10_share` is `info` with title "Holder data inconsistent", `value: null`, and nothing is graded on them; `top40_share` and `top_holders_labeled` are then not emitted. An inconsistent list next to a consistent distribution adds nothing: no note in the detail and no `top_holders_labeled`.
   - `top_holders_labeled` (full depth) is the 10 largest wallets by the list with exchanges, treasuries and team multisigs left out too. It is emitted only when it adds to `top10_share`: when it grades higher than `top10_share` (`warn` above 30%, `danger` above 50%, headline "Top 10 private wallets hold X of supply"; capped at `info` for established tokens), or else when an exchange or treasury is among the 10 largest wallets the list counts (`info` above 30%, else `ok`). A list that only lowers the figure is said in `top10_share`'s detail.
 - **Headline choice.** A `liquidity` danger under $1k (not a bonding curve) has title "Almost no liquidity" and headline "Almost no liquidity: $X left to sell into" (the amount rounded down, so it never reads "$1000"; `value` is the same amount), or title and headline "No liquidity left to sell into" when that amount is $0, and is chosen ahead of `few_sellers` (just before it in the order; `HEADLINE_PRIORITY` is unchanged). `liquidity_removed` with less than $1k withdrawn in 24 h is `info` ("Small liquidity withdrawal", above 10% of the pool) or `ok`, never a warning or the headline; `liquidity` grades what is left.
-- **Wording.** `gt_score` titles follow the shown score: ≥ 75 "High trust score", 50–74 "Fair trust score" (`ok`), under 50 "Low trust score" (`info` for an established token between 40 and 49; under 40 `warn`/`danger` as before). `fdv_liquidity` up to 20× is "Valuation in line with liquidity" (`ok`), above 20× up to 100× "Valuation well above liquidity" (`info`), above that as before. `sell_pressure` `value` is the ratio its detail names: sells per buy ("2.5x") or buys per sell ("34x" for "Buys outnumbered sells 34 to 1"), "even", "no buys" or "no sells". `drawdown` at the 7-day peak is "At its 7-day peak", `value` "0%". `exit_cost` below 0.01% says "under 0.01%" (`value` "<0.01%"). `unique_buyers` on an established or issuer-backed token says "aggregators and bots route many trades" instead of "bot or wash trading" (`info` for both). `price_spike` text carries one sign ("rose 2,826%"; `value` "+2,826%"), and its headline quotes the value as it is ("Price +2,826% in 24 hours").
+- **Wording.** `gt_score` titles follow the shown score: ≥ 75 "High trust score", 50–74 "Fair trust score" (`ok`), under 50 "Low trust score" (`info` for an established token between 40 and 49; under 40 `warn`/`danger` as before). `fdv_liquidity` up to 20× is "Valuation in line with liquidity" (`ok`), above 20× up to 100× "Valuation well above liquidity" (`info`), above that as before. `sell_pressure` `value` is the ratio its detail names: sells per buy ("2.5x") or buys per sell ("34x" for "Buys outnumbered sells 34 to 1"), "even", "no buys" or "no sells". Count values are written as counts, never as bare ratios: `few_sellers` sellers/buyers in 24 h ("25/1,970"), `unique_buyers` buys per wallet ("24/wallet"; `null` when no wallet is reported), `early_traders_exited` traders of the top 5 that the title counts ("3/5" cashed out, or still holding for "Top traders still holding"). `drawdown` at the 7-day peak is "At its 7-day peak", `value` "0%". `exit_cost` below 0.01% says "under 0.01%" (`value` "<0.01%"). `unique_buyers` on an established or issuer-backed token says "aggregators and bots route many trades" instead of "bot or wash trading" (`info` for both). `price_spike` text carries one sign ("rose 2,826%"; `value` "+2,826%"), and its headline quotes the value as it is ("Price +2,826% in 24 hours").
 - **`borrowed_name`** is not emitted for an issuer's tokenized asset: `gtVerified`, CoinGecko-listed, and filed by CoinGecko under a tokenized-assets or real-world-assets category (known when the verdict reads the coin record: a main pool under 30 days, or an active mint or freeze authority). Its warning names a known fact: the pool is under 30 days old, or liquidity is under $50k, or (when neither is known to be true) which of pool age and liquidity cannot be checked; it never says "new" when the pool's age is unknown.
+
+### Verdict wording (v1.4, pass titles; Worker 0.5.2)
+
+Titles only: severities, values and scores are unchanged. A pass (`ok`) title never claims more than its band. Title bands are read on the value as shown, so a title never contradicts its own `value` and detail: a pool shown as "7d" is "a few weeks old" and one shown as "30d" is "Established pool" (`pool_age` on the whole days shown; from 48 hours `value` is in days), $249.6k shown as "$250k" is "Deep liquidity", and the percent bands use the rounded percent. Severities, and the 30-day age in "established token", are still read on the actual numbers.
+
+- `pool_age` `ok` (24 hours or older): under 7 days "Pool under a week old", 7 to 30 days "Pool a few weeks old", 30 days or more "Established pool".
+- `liquidity` `ok` ($50k or more): under $250k "Fair liquidity", from $250k "Deep liquidity".
+- `exit_cost` `ok` (both the main-pool and the spread-pools estimate): $1,000 price impact under 1% "Cheap to exit", from 1% up to the 5% warning line "Moderate exit cost".
+- `top40_share` `ok` (up to 80%): 50% or less "Supply spread beyond the top 40", above 50% "Top 40 hold most of the supply".
+- `drawdown` `ok` (below the 75% warning line; not emitted for established tokens): a fall under 20% "Near its 7-day peak", 20–50% "Below its 7-day peak", 50% or more "Well below its 7-day peak" (was "Holding up vs its peak"). It is shown next to `price_crash` as before.
