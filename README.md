@@ -13,11 +13,11 @@ Sniff is a native Android app for the Solana Seeker. A token address that reache
 
 Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Data**.
 
-| Heads-up Danger alert | Verdict sheet: red flags and Warn your chat | Search ranks the real token first and flags look-alikes | Shareable verdict card |
+| Heads-up Danger alert | Verdict sheet: red flags and Warn your chat | Vote: sign a message in your wallet (MWA) | Search ranks the real token first and flags look-alikes |
 |---|---|---|---|
-| ![Heads-up Danger alert](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) | ![Shareable verdict card](docs/screenshots/share-card.png) |
+| ![Heads-up Danger alert](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Vote: the wallet shows the message to sign](docs/screenshots/vote-sign.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) |
 
-<sub>Screenshots from the Android emulator on 10 Dec 2026. The heads-up alert was triggered by a test chat message posted with `adb` (hence "Mute ADB shell"); on a phone the button names the chat app.</sub>
+<sub>Screenshots of the v0.5.2 release APK on the Android emulator, 10 Dec 2026 (UTC), on live data: the alert and sheet are the live demo's pick at that moment, a real token rated Danger; the vote was signed with Solana Mobile's mock MWA wallet.</sub>
 
 **Judge quick test (60 seconds)** — no crypto chats, account or funds needed:
 
@@ -28,7 +28,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 5. Type `bonk` in the home field: the real Bonk comes first; copies that reuse its ticker or name are labelled **Look-alike of $Bonk**, or **Not the real $Bonk** when their own quick check found no red flags (both in the warning colour).
 6. Optional: tap **Vote scam** (or **Vote** on the alert), connect a wallet (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet) and sign. A vote is a signed message: no transaction, no SOL needed.
 
-More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [home-screen widget](docs/screenshots/widget.png). Sharing a screenshot to Sniff works too: text recognition runs on the phone and an address split over two lines is rejoined. <!-- owner: add a current capture of the shared-screenshot flow here; the old one is in docs/screenshots/archive/ -->
+More: [vote counted](docs/screenshots/vote-counted.png) · [shareable verdict card](docs/screenshots/share-card.png) · [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [holders (CoinGecko top holders and 7-day trend)](docs/screenshots/token-holders.png) · [activity: liquidity pulled](docs/screenshots/token-activity.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [home-screen widget](docs/screenshots/widget.png). Sharing a screenshot to Sniff works too: text recognition runs on the phone and an address split over two lines is rejoined. <!-- owner: add a current capture of the shared-screenshot flow here; the old one is in docs/screenshots/archive/ -->
 
 - **APK:** [`sniff-v0.5.2.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.2/sniff-v0.5.2.apk) from the [v0.5.2 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.5.2)
 - **Demo video:** coming soon (the link will be added here) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
@@ -172,12 +172,13 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
 
 Everything below was built and tested without a Seeker or a funded wallet, so it is split three ways: what was run end to end, what is covered by tests only, and what still needs real hardware or real money.
 
-**Verified on the Android emulator** against the production backend (v0.3.0–v0.5.1):
+**Verified on the Android emulator** against the production backend (v0.3.0–v0.5.2):
 - onboarding ending in a live check; the live demo's heads-up **Danger · $SYM** alert and its Full report / Vote actions;
 - the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway; the verdict-first token screen; the shared verdict card;
 - search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist;
 - My wallet with a connected (empty) wallet; the home-screen widget, placed from the launcher and refreshing after a live check;
-- on the v0.1.0–v0.2.0 builds (captures in [`docs/screenshots/archive/`](docs/screenshots/archive/)): a shared screenshot read by on-device OCR, a vote signed with Solana Mobile's mock wallet, and the "Not enough SOL" pre-check before a buy.
+- on the v0.5.2 release APK: connecting Solana Mobile's mock MWA wallet from the verdict sheet, signing the vote message ([wallet prompt](docs/screenshots/vote-sign.png)) and the vote counted by the production backend ([result](docs/screenshots/vote-counted.png)); declining in the wallet shows "Declined in wallet. Nothing was signed.";
+- on the v0.1.0–v0.2.0 builds (captures in [`docs/screenshots/archive/`](docs/screenshots/archive/)): a shared screenshot read by on-device OCR and the "Not enough SOL" pre-check before a buy.
 
 **Covered by unit tests on recorded data**, not yet by a run on a device: the trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist's "got worse" rules, the clipboard Quick Settings tile, and the Seeker badge, SKR row and SKR-paid buy. The verdict engine, which every emulator run above goes through, is also unit-tested and graded by the [110-token backtest](docs/backtest.md).
 

@@ -44,7 +44,7 @@ and reviewer testing instructions. Copy from it into the portal.
 | Public support channel | https://github.com/Magurin/sniff/issues | linked from the website footer and in the reviewer notes |
 | App icon | `docs/brand/icon-512.png` | 512×512, opaque (no alpha channel), as required |
 | Banner | `docs/brand/banner-1200x600.png` | 1200×600, as required |
-| Screenshots | `publishing/media/screenshot-1…6-*.png` | 6 images (4–8 required), all 1080×1920 (9:16), about 300–900 KB each (limit 3 MB). Rebuild with `publishing/make-media.ps1` |
+| Screenshots | `publishing/media/screenshot-1…7-*.png` | 7 images (4–8 required), all 1080×1920 (9:16), about 300–900 KB each (limit 3 MB). Rebuild with `publishing/make-media.ps1` |
 | Feature graphic | not made | optional (1200×1200), only for Editor's Choice |
 | Preview video | not made | optional (`.mp4`, ≤ 30 MB, 1080p recommended) |
 | Reviewer testing instructions | `config.yaml` → `testing_instructions` | ready: onboarding → live demo, other capture paths, why Notification access is needed |
@@ -124,7 +124,7 @@ Fill in from `publishing/config.yaml`:
 | Short / long description | `release.catalog.en-US.short_description` / `long_description` |
 | Icon | `docs/brand/icon-512.png` |
 | Banner | `docs/brand/banner-1200x600.png` |
-| Screenshots, in this order | `publishing/media/screenshot-1-notification-heads-up.png` … `screenshot-6-watchlist.png` |
+| Screenshots, in this order | `publishing/media/screenshot-1-notification-heads-up.png` … `screenshot-7-watchlist.png` |
 | Testing instructions (if asked) | `solana_mobile_dapp_publisher_portal.testing_instructions` |
 
 Click **Save** and approve the wallet transaction. That mints the App NFT. "Save and continue
@@ -246,9 +246,9 @@ exported). Re-run `processReleaseMainManifest` on the build you submit:
    in `testing_instructions`, onboarding ("Android shows a strong warning here: Sniff only looks
    for addresses, and the message text stays on your phone") and the privacy policy. Do not
    widen the default allow-list beyond chat apps and browsers.
-4. **Named tokens in screenshots.** The store screenshots show real tokens rated Danger (Saturn
-   $STRN in the alert and sheet; Tiger Kumar in the widget under the alert, the live demo and
-   the watchlist). That is the app's normal output and is labelled as data, but if a reviewer
+4. **Named tokens in screenshots.** The store screenshots show real tokens rated Danger (United
+   Bitcoin Fund $UBF in the alert, sheet, vote prompt, token screen and live demo; Tiger Kumar
+   in the watchlist). That is the app's normal output and is labelled as data, but if a reviewer
    objects, regenerate the screenshots on a fixture or a clearly dead token.
 5. **Trading.** Buying and selling through Jupiter is non-custodial and signed in the user's
    wallet, so no financial-services licence documentation should apply. Keep the "not financial

@@ -18,8 +18,9 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 # Listing order: the first one is the store's lead image.
 $shots = @(
-    'notification-heads-up.png',   # Danger alert over the phone, live demo underneath
+    'notification-heads-up.png',   # Danger alert over the app, live demo underneath
     'sheet-danger-actions.png',    # verdict sheet: red flags, Warn your chat, Vote scam
+    'vote-sign.png',               # the wallet shows the vote message to sign (MWA)
     'token-verdict-first.png',     # token screen, verdict first
     'search-lookalike.png',        # search ranks the real token first, flags look-alikes
     'live-demo.png',               # try it without crypto chats

@@ -10,7 +10,7 @@
 # Paths are relative to this folder (run commands from publishing/).
 # Values in <angle brackets> are for the owner to fill in; never commit keys or keypair files.
 #
-# Media checks (all pass): icon 512x512, no transparency; banner 1200x600; 6 screenshots
+# Media checks (all pass): icon 512x512, no transparency; banner 1200x600; 7 screenshots
 # 1080x1920 (9:16, at least 1080 px on both sides, under 3 MB each), built by make-media.ps1.
 
 publisher:
@@ -48,13 +48,15 @@ release:
     - purpose: screenshot
       uri: ./media/screenshot-2-sheet-danger-actions.png
     - purpose: screenshot
-      uri: ./media/screenshot-3-token-verdict-first.png
+      uri: ./media/screenshot-3-vote-sign.png
     - purpose: screenshot
-      uri: ./media/screenshot-4-search-lookalike.png
+      uri: ./media/screenshot-4-token-verdict-first.png
     - purpose: screenshot
-      uri: ./media/screenshot-5-live-demo.png
+      uri: ./media/screenshot-5-search-lookalike.png
     - purpose: screenshot
-      uri: ./media/screenshot-6-watchlist.png
+      uri: ./media/screenshot-6-live-demo.png
+    - purpose: screenshot
+      uri: ./media/screenshot-7-watchlist.png
   files:
     - purpose: install
       # Signed release build (./gradlew :app:assembleRelease with android/keystore.properties).
