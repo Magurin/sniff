@@ -63,7 +63,7 @@ Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/mai
 
 **Try it without crypto chats.** Onboarding ends with a live check, and "Try a live demo" on the home screen does the same: Sniff makes up a chat message with a real token address (a risky one from "New on Solana" when it can find one) and runs it through the same pipeline as a real notification. The alert arrives in seconds.
 
-**Discover and search.** The home screen lists trending tokens and "New on Solana" (pools 1–24 hours old) with verdict badges. Search finds tokens by ticker, name or address, ranks them by the liquidity of their matching pools, and labels a result "Look-alike of $SYM" when it shares the ticker or name of a CoinGecko-listed token or a much deeper, older one in the same results.
+**Discover and search.** The home screen lists trending tokens and "New on Solana" (pools 1–24 hours old) with verdict badges. Search finds tokens by ticker, name or address and ranks them by what their verdicts find: the CoinGecko-listed token that matches the query exactly comes first, tokens are compared by the liquidity their verdict counts, and copies whose reserve is fake go last. A result is labelled "Look-alike of $SYM" when it shares the ticker or name of a CoinGecko-listed token or a much deeper, older one in the same results, or when its verdict finds it borrowing a famous token's name; a token flagged as a copy never counts as the original.
 
 **Watchlist.** Watch any token from its screen; bought tokens are added automatically. A background job re-checks the whole list about once an hour with one batch request and alerts only when a token gets worse (e.g. "Caution → Danger", or a new red flag such as removed liquidity).
 
