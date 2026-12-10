@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeBase58 } from "../src/lib/base58";
+import { feePayerOf, requiredSignersOf } from "../src/jupiter/orders";
 import { MAX_BUY_SKR_RAW, toUi } from "../src/routes/swap";
 import { SKR_MINT } from "../src/solana/seeker";
 import { harness, MINTS } from "./helpers";
@@ -288,6 +289,18 @@ function signedTx(payer: string): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
+/**
+ * A v0 transaction with `signers.length` required signatures (fee payer first), as gasless and Jupiter Z (RFQ)
+ * orders are built: Jupiter or the market maker pays the fee, the taker signs second.
+ */
+function multiSignerTx(signers: string[], extraKeys = 2): string {
+  const keys = signers.flatMap((k) => [...decodeBase58(k)!]);
+  const others = new Array<number>(32 * extraKeys).fill(5);
+  const n = signers.length;
+  const bytes = [n, ...new Array<number>(64 * n).fill(7), 0x80, n, 0, 1, n + extraKeys, ...keys, ...others, ...new Array<number>(32).fill(1), 0, 0];
+  return btoa(String.fromCharCode(...bytes));
+}
+
 /** Jupiter fake answering /order with ORDER_OK and /execute with `execute`. */
 function jupiterWithExecute(execute: { status?: number; body: unknown }) {
   return jupiter((url) => (url.pathname.endsWith("/order") ? { body: ORDER_OK } : execute));
@@ -345,6 +358,32 @@ describe("POST /v1/swap/execute", () => {
     expect(j.calls.filter((c) => c.url.pathname.endsWith("/execute"))).toEqual([]);
   });
 
+  it("accepts gasless / RFQ orders whose fee payer is not the taker, when the taker is a required signer", async () => {
+    const j = jupiterWithExecute({ body: { status: "Success", signature: "5sig", totalOutputAmount: "1" } });
+    const h = harness({ jupiter: j.fetchFn });
+    const requestId = await orderFor(h);
+    const MAKER = MINTS.jup;
+    const tx = multiSignerTx([MAKER, TAKER]);
+    expect(requiredSignersOf(tx)).toEqual([MAKER, TAKER]);
+    expect(feePayerOf(tx)).toBe(MAKER);
+    const r = await h.post("/v1/swap/execute", { requestId, signedTransaction: tx });
+    expect(r.status).toBe(200);
+    expect(JSON.parse(String(j.calls.find((c) => c.url.pathname.endsWith("/execute"))!.init?.body)).requestId).toBe("req-1");
+  });
+
+  it("rejects a transaction where the taker is only a non-signing account", async () => {
+    const j = jupiterWithExecute({ body: { status: "Success", signature: "5sig" } });
+    const h = harness({ jupiter: j.fetchFn });
+    const requestId = await orderFor(h);
+    // MAKER is the only signer; TAKER sits among the read-only, unsigned keys.
+    const pk = [...decodeBase58(TAKER)!];
+    const maker = [...decodeBase58(MINTS.jup)!];
+    const bytes = [1, ...new Array<number>(64).fill(7), 0x80, 1, 0, 1, 2, ...maker, ...pk, ...new Array<number>(32).fill(1), 0, 0];
+    const r = await h.post("/v1/swap/execute", { requestId, signedTransaction: btoa(String.fromCharCode(...bytes)) });
+    expect(r.status).toBe(400);
+    expect(j.calls.filter((c) => c.url.pathname.endsWith("/execute"))).toEqual([]);
+  });
+
   it("validates the body", async () => {
     const h = harness({ jupiter: jupiter(() => ({ body: {} })).fetchFn });
     expect((await h.post("/v1/swap/execute", { requestId: "", signedTransaction: "AQ==" })).status).toBe(400);
@@ -370,6 +409,16 @@ describe("swap limits and decimals", () => {
     const body = (await (await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`)).json()) as any;
     expect(body.outAmountUi).toBe("987654.321");
     expect(h.cg.calls.length).toBe(n);
+  });
+
+  it("unknown decimals: outAmountUi and minOutAmountUi are null, never the raw amount", async () => {
+    const h = harness({ jupiter: jupiter(() => ({ body: ORDER_OK })).fetchFn });
+    h.cg.fail.token = 503;
+    const body = (await (await h.get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`)).json()) as any;
+    expect(body.outAmount).toBe("98765432100");
+    expect(body.outAmountUi).toBeNull();
+    expect(body.minOutAmount).toBe("98271604939");
+    expect(body.minOutAmountUi).toBeNull();
   });
 
   it("persists decimals fetched for a swap to KV once", async () => {
