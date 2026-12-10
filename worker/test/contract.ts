@@ -105,10 +105,21 @@ const itemShape = {
 
 const tokenListItem = obj(itemShape);
 const walletItem = obj({ ...itemShape, amountUi: decStr, amountRaw: rawInt, decimals: int, valueUsd: nullable(decStr) });
+/** v1.2: search items may name the better-established token they imitate. */
+const searchItem = obj({ ...itemShape, lookalikeOf: optional(nullable(obj({ symbol: str, mint: str }))) });
+const watchItem = obj({
+  mint: str,
+  level: nullable(oneOf(...LEVELS)),
+  headline: nullable(str),
+  signalIds: arr(str),
+  depth: oneOf("fast"),
+  asOf: iso,
+});
 
 const SHAPES = {
   discover: obj({ list: oneOf("trending", "new"), items: arr(tokenListItem), attribution: ATTR, asOf: iso }),
-  search: obj({ q: str, items: arr(tokenListItem), attribution: ATTR }),
+  search: obj({ q: str, items: arr(searchItem), attribution: ATTR }),
+  watch: obj({ items: arr(watchItem), attribution: ATTR }),
   wallet: obj({ wallet: str, items: arr(walletItem), truncated: bool, attribution: ATTR }),
   name: obj({ address: str, skr: nullable(str) }),
 };

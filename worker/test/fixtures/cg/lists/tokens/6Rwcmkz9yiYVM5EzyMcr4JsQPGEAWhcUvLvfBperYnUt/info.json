@@ -1,0 +1,64 @@
+{
+ "data": {
+  "id": "solana_6Rwcmkz9yiYVM5EzyMcr4JsQPGEAWhcUvLvfBperYnUt",
+  "type": "token",
+  "attributes": {
+   "address": "6Rwcmkz9yiYVM5EzyMcr4JsQPGEAWhcUvLvfBperYnUt",
+   "name": "Kitten Wif Hat",
+   "symbol": "KWIF",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/51031/large/logoCG.jpg?1729792010",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/51031/thumb/logoCG.jpg?1729792010",
+    "small": "https://coin-images.coingecko.com/coins/images/51031/small/logoCG.jpg?1729792010",
+    "large": "https://coin-images.coingecko.com/coins/images/51031/large/logoCG.jpg?1729792010"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "kitten-wif-hat",
+   "websites": [
+    "https://kwif.io"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "kwifportal",
+   "twitter_handle": "KWIFOG",
+   "description": "Kitten Wif Hat (KWIF) is a memecoin collectible being the first token created by pumpfun cofounder, Alon. KWIF is the first ever Animal, Cat, Wif &amp; Hat token on pumpfun\n",
+   "gt_score": 26.88311688311688,
+   "gt_score_details": {
+    "pool": 54.286,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 66.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Pump Fun",
+    "With Something",
+    "Cto"
+   ],
+   "gt_category_ids": [
+    "pump-fun",
+    "with-something",
+    "cto"
+   ],
+   "holders": {
+    "count": 2371,
+    "distribution_percentage": {
+     "top_10": "36.5746",
+     "11_20": "14.7656",
+     "21_40": "18.1211",
+     "rest": "30.5387"
+    },
+    "last_updated": "2026-12-10T01:02:21Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

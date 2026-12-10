@@ -1,0 +1,62 @@
+{
+ "data": {
+  "id": "solana_4y3oUrsJfSp431R3wJrWiaLxRPsnYtpkVJmoV2bYpBiy",
+  "type": "token",
+  "attributes": {
+   "address": "4y3oUrsJfSp431R3wJrWiaLxRPsnYtpkVJmoV2bYpBiy",
+   "name": "wifejak",
+   "symbol": "WIFE",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/37066/large/wifejakcoversquaregecko.jpg?1713179609",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/37066/thumb/wifejakcoversquaregecko.jpg?1713179609",
+    "small": "https://coin-images.coingecko.com/coins/images/37066/small/wifejakcoversquaregecko.jpg?1713179609",
+    "large": "https://coin-images.coingecko.com/coins/images/37066/large/wifejakcoversquaregecko.jpg?1713179609"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "wifejak",
+   "websites": [
+    "https://wifejak.com"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "Wifejaksolana",
+   "description": "$WIFE is a tribute to Wifejak a stereotypical wife, maybe like you(rs)? Memecoin on Solana.",
+   "gt_score": 58.96103896103896,
+   "gt_score_details": {
+    "pool": 54.286,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 78.75
+   },
+   "gt_verified": true,
+   "categories": [
+    "With Something",
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "with-something",
+    "pump-fun"
+   ],
+   "holders": {
+    "count": 2008,
+    "distribution_percentage": {
+     "top_10": "35.531",
+     "11_20": "16.1164",
+     "21_40": "20.2275",
+     "rest": "28.1251"
+    },
+    "last_updated": "2026-12-10T01:02:37Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

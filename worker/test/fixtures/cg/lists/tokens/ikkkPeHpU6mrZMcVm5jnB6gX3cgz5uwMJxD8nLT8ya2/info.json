@@ -1,0 +1,66 @@
+{
+ "data": {
+  "id": "solana_ikkkPeHpU6mrZMcVm5jnB6gX3cgz5uwMJxD8nLT8ya2",
+  "type": "token",
+  "attributes": {
+   "address": "ikkkPeHpU6mrZMcVm5jnB6gX3cgz5uwMJxD8nLT8ya2",
+   "name": "bonkcoin",
+   "symbol": "bonk",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/2jkwo3sjgf2h6xu6wq8l6k0pxf5u",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/7iyukygfqxvm3718zkn5p5mw0iol",
+    "small": "https://assets.geckoterminal.com/3ekdc1zv5br6i1rq4rwlucmi13eu",
+    "large": "https://assets.geckoterminal.com/2jkwo3sjgf2h6xu6wq8l6k0pxf5u"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://x.com/jimcramer/status/2130654447131091051"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "bonk_inu/status/2130709074291655006",
+   "description": null,
+   "gt_score": 37.35064935064935,
+   "gt_score_details": {
+    "pool": 14.286,
+    "transaction": 48,
+    "creation": 0,
+    "info": 60,
+    "holders": 50
+   },
+   "gt_verified": false,
+   "categories": [
+    "Bonk Flippers"
+   ],
+   "gt_category_ids": [
+    "bonk-flippers"
+   ],
+   "holders": {
+    "count": 27,
+    "distribution_percentage": {
+     "top_10": "99.2747",
+     "11_20": "0.7223",
+     "21_40": "0.0031",
+     "rest": "-0.0001"
+    },
+    "last_updated": "2026-12-10T01:04:37Z"
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null,
+   "launchpad_details": {
+    "graduation_percentage": 5.25,
+    "completed": false,
+    "completed_at": null,
+    "migrated_destination_pool_address": null
+   }
+  }
+ }
+}

@@ -1,0 +1,62 @@
+{
+ "data": {
+  "id": "solana_2D7gw5HGD22r28fYqff8xoiNsK3ZCDJB6tpVrYempump",
+  "type": "token",
+  "attributes": {
+   "address": "2D7gw5HGD22r28fYqff8xoiNsK3ZCDJB6tpVrYempump",
+   "name": "wifofwallstreet",
+   "symbol": "WIF",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/aa982jwm2wwtnoao37urijcyhaxd",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/wgd9ve0npgl4kxqk3rhmmjfs7hy3",
+    "small": "https://assets.geckoterminal.com/96ks4h7pkqi54y7ftimr0yjfgdy5",
+    "large": "https://assets.geckoterminal.com/aa982jwm2wwtnoao37urijcyhaxd"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://www.google.com/search?q=FORBES+toro+digital+assets&sca_esv=bbb1d87537853384&biw=1728&bih=958&sxsrf=APpeQntpE4tlNrynaumtO6RY8G7h3JT7rg%253A1789879993681&ei=uWavarOVKbO4ruEPs7aukA0&uact=5&oq=FORBES+toro+digital+assets&gs_lp=Egxnd3Mtd2l6LXNlcnAiGkZPUkJFUyB0b3JvIGRpZ2l0YWwgYXNzZXRzMgUQIRigATIFECEYoAEyBRAhGKABMgUQIRigATIFECEYoAFIpyhQ_AtYwSdwCHgAkAEAmAGAAaABzBGqAQQyMC40sAEAuAEDyAEA-AEBmAIdoALhEMICChAAGEcY1gQYsAPCAgsQABiABBiKBRiRAsICBRAAGIAEwgIOEC4YxwEYsQMY0QMYgATCAggQABiABBi0B8ICCxAuGIAEGMcBGK8BwgIGEAAYFhgewgIFEAAY7wXCAggQABiABBiiBMICCxAAGIAEGIoFGIYDwgIFECEYqwLCAgcQIRgKGKABmAMA4gMEGAAgXeIDBBgAIF7iAwQYACBf4gMEGAAgYOIDBBgAIGHiAwQYACBiiAYBkAYIkgcEMjQuNaAHyF2yBwQxNy41uAfVEMIHBzEyLjE2LjHIByOACAE&sclient=gws-wiz-serp"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "Wintalt/status/2101535734788481403",
+   "description": null,
+   "gt_score": 19.74025974025974,
+   "gt_score_details": {
+    "pool": 14.286,
+    "transaction": 0,
+    "creation": 100,
+    "info": 60,
+    "holders": 37.5
+   },
+   "gt_verified": false,
+   "categories": [],
+   "gt_category_ids": [],
+   "holders": {
+    "count": 6,
+    "distribution_percentage": {
+     "top_10": "99.9835",
+     "11_20": null,
+     "21_40": null,
+     "rest": "0.0165"
+    },
+    "last_updated": "2026-12-09T22:30:25Z"
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "HZGx3LVGfG9L5Kx9NbmRKbxYEHcXeZKifvtB5WbSPe3Q",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 0.11,
+    "completed": false,
+    "completed_at": null,
+    "migrated_destination_pool_address": null
+   }
+  }
+ }
+}

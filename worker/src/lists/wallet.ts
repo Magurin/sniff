@@ -4,6 +4,7 @@ import { ApiError } from "../lib/errors";
 import { fixed, toUi } from "../lib/num";
 import type { Services } from "../services";
 import { rpcCall, rpcUrlsOf, RpcError, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "../solana/rpc";
+import { withBudget } from "./budget";
 import { addLevels, itemFromToken, mapLimit, type TokenListItem } from "./items";
 
 export interface WalletItem extends TokenListItem {
@@ -14,7 +15,10 @@ export interface WalletItem extends TokenListItem {
 }
 
 export const WALLET_MAX_ITEMS = 50;
-export const WALLET_LEVELS = 20;
+/** Fast verdicts per wallet: the 15 most valuable priced tokens (2 CoinGecko calls each). */
+export const WALLET_LEVELS = 15;
+/** tokens/multi calls per wallet (30 mints each); mints past that are left out and `truncated` is set. */
+export const WALLET_PRICE_CHUNKS = 3;
 /** Priced balances worth less than this are dust. */
 export const DUST_USD = 0.01;
 
@@ -92,8 +96,17 @@ function uiNumber(raw: bigint, decimals: number): number {
   return Number(toUi(raw.toString(), decimals));
 }
 
-export async function walletTokens(s: Services, owner: string): Promise<{ items: WalletItem[]; truncated: boolean }> {
-  const balances = await walletBalances(s, owner);
+/**
+ * Subrequests stay under the Free plan's 50 per request (see `withBudget`): 2 RPC calls (4 with the
+ * public fallback), ≤ 3 tokens/multi calls and ≤ 15 fast verdicts × 2 calls.
+ */
+export async function walletTokens(parent: Services, owner: string): Promise<{ items: WalletItem[]; truncated: boolean }> {
+  const { s } = withBudget(parent);
+  const all = await walletBalances(s, owner);
+  // Fungible balances first: unpriced 0-decimal tokens (NFTs) are dropped anyway.
+  const ordered = [...all].sort((a, b) => Number(b.decimals > 0) - Number(a.decimals > 0));
+  const balances = ordered.slice(0, WALLET_PRICE_CHUNKS * MULTI_MAX);
+  const skipped = all.length > balances.length;
   const priced = balances.length ? await priceTokens(s, balances.map((b) => b.mint)) : new Map();
 
   const items: WalletItem[] = [];
@@ -123,7 +136,7 @@ export async function walletTokens(s: Services, owner: string): Promise<{ items:
     const vb = b.valueUsd === null ? -1 : Number(b.valueUsd);
     return vb - va || (a.mint < b.mint ? -1 : a.mint > b.mint ? 1 : 0);
   });
-  const truncated = items.length > WALLET_MAX_ITEMS;
+  const truncated = skipped || items.length > WALLET_MAX_ITEMS;
   const shown = items.slice(0, WALLET_MAX_ITEMS);
   // Verdicts only for tokens CoinGecko knows (others would 404).
   await addLevels(s, shown, WALLET_LEVELS, (i) => i.priceUsd !== null || i.poolAddress !== null);

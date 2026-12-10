@@ -1,0 +1,64 @@
+{
+ "data": {
+  "id": "solana_Dpo18Qq3CE1cqJ4hHc39cRQgEGaWzmVCUCV53xRaa5go",
+  "type": "token",
+  "attributes": {
+   "address": "Dpo18Qq3CE1cqJ4hHc39cRQgEGaWzmVCUCV53xRaa5go",
+   "name": "Tiger Kumar",
+   "symbol": "Kumar",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/d2oq6hoj5vltop74irje9nvtb2mw",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/regwlfwitiyzda13yxayg1tuy8kw",
+    "small": "https://assets.geckoterminal.com/uf40yn19k3k9fds3jv1ilscs21tk",
+    "large": "https://assets.geckoterminal.com/d2oq6hoj5vltop74irje9nvtb2mw"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "captain__crunch/status/2130632770762285554",
+   "description": null,
+   "gt_score": 55.93500000000001,
+   "gt_score_details": {
+    "pool": 54.286,
+    "transaction": 100,
+    "creation": 0,
+    "info": 40,
+    "holders": 50
+   },
+   "gt_verified": false,
+   "categories": [
+    "Animal"
+   ],
+   "gt_category_ids": [
+    "animal"
+   ],
+   "holders": {
+    "count": 20,
+    "distribution_percentage": {
+     "top_10": "90.8441",
+     "11_20": "0.0",
+     "21_40": "0.0",
+     "rest": "9.1559"
+    },
+    "last_updated": "2026-12-10T01:02:42Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "EP5TcVbd94yrm7SC9uustYeufvVrUPNAqEtuLgi91Yr4",
+   "developer_holding_percentage": "10.49",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T12:26:29.000Z",
+    "migrated_destination_pool_address": "XjskrpEicwaEzeR5rPZm4eoCqfCWcDusFuK8AXeuWAc"
+   }
+  }
+ }
+}

@@ -1,0 +1,64 @@
+{
+ "data": {
+  "id": "solana_21AErpiB8uSb94oQKRcwuHqyHF93njAxBSbdUrpupump",
+  "type": "token",
+  "attributes": {
+   "address": "21AErpiB8uSb94oQKRcwuHqyHF93njAxBSbdUrpupump",
+   "name": "Dog wif hat",
+   "symbol": "Wif",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/38567/large/2024-06-07_16.20.09.jpg?1718007546",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/38567/thumb/2024-06-07_16.20.09.jpg?1718007546",
+    "small": "https://coin-images.coingecko.com/coins/images/38567/small/2024-06-07_16.20.09.jpg?1718007546",
+    "large": "https://coin-images.coingecko.com/coins/images/38567/large/2024-06-07_16.20.09.jpg?1718007546"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "wif-secondchance",
+   "websites": [
+    "https://secondchancecto.com"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "wifSecondchanceCTO",
+   "twitter_handle": "secondchancecto",
+   "description": "Do tou believe in second chances ?",
+   "gt_score": 58.96103896103896,
+   "gt_score_details": {
+    "pool": 54.286,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 78.75
+   },
+   "gt_verified": true,
+   "categories": [
+    "Dog",
+    "With Something",
+    "Animal"
+   ],
+   "gt_category_ids": [
+    "dog",
+    "with-something",
+    "animal"
+   ],
+   "holders": {
+    "count": 2938,
+    "distribution_percentage": {
+     "top_10": "63.4922",
+     "11_20": "9.1102",
+     "21_40": "9.1828",
+     "rest": "18.2148"
+    },
+    "last_updated": "2026-12-10T01:02:37Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

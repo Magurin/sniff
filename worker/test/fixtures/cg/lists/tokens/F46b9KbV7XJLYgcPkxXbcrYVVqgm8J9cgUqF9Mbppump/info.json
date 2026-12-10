@@ -1,0 +1,61 @@
+{
+ "data": {
+  "id": "solana_F46b9KbV7XJLYgcPkxXbcrYVVqgm8J9cgUqF9Mbppump",
+  "type": "token",
+  "attributes": {
+   "address": "F46b9KbV7XJLYgcPkxXbcrYVVqgm8J9cgUqF9Mbppump",
+   "name": "Bitcoin Reversal",
+   "symbol": "REVBTC",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/xfugcp23ffmawth3nppunm9ey6rh",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/eo2wq3ut1jw9gz3okluzqs7nqp3k",
+    "small": "https://assets.geckoterminal.com/enn0lhzktj5undltcap93ey2uw9a",
+    "large": "https://assets.geckoterminal.com/xfugcp23ffmawth3nppunm9ey6rh"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://revbtc.site"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "therevbtc",
+   "description": "bears were holding draw 4 and laughing. then bitcoin dropped the reverse card.",
+   "gt_score": 66.75324675324676,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 100,
+    "creation": 0,
+    "info": 60,
+    "holders": 56.25
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:05:53Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "EGGuvXireJ5CVbpBpkAFNFeo3x9yBG16P6ztQGcrYP9n",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T20:29:20.000Z",
+    "migrated_destination_pool_address": "6Vu44AUTKggQQWPd7iRigip827qvTXkwo7Lx7Jz6byDP"
+   }
+  }
+ }
+}

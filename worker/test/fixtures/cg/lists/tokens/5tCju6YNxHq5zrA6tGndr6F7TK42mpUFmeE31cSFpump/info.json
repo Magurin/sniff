@@ -1,0 +1,68 @@
+{
+ "data": {
+  "id": "solana_5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+  "type": "token",
+  "attributes": {
+   "address": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+   "name": "cat wif sword",
+   "symbol": "swordcat",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/102178914/large/465867mc59y7ppfmmuqe2nzqnx61.?1790687694",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/102178914/thumb/465867mc59y7ppfmmuqe2nzqnx61.?1790687694",
+    "small": "https://coin-images.coingecko.com/coins/images/102178914/small/465867mc59y7ppfmmuqe2nzqnx61.?1790687694",
+    "large": "https://coin-images.coingecko.com/coins/images/102178914/large/465867mc59y7ppfmmuqe2nzqnx61.?1790687694"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "cat-wif-sword-2",
+   "websites": [
+    "https://www.catwifsword.xyz"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "swordcatsolana",
+   "description": "Launched on discord.gg/uxento",
+   "gt_score": 34.57142857142857,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 32,
+    "creation": 100,
+    "info": 100,
+    "holders": 81.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Pump Fun",
+    "With Something"
+   ],
+   "gt_category_ids": [
+    "pump-fun",
+    "with-something"
+   ],
+   "holders": {
+    "count": 10336,
+    "distribution_percentage": {
+     "top_10": "31.1223",
+     "11_20": "13.4583",
+     "21_40": "13.3544",
+     "rest": "42.065"
+    },
+    "last_updated": "2026-12-10T01:08:17Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "GT5au36AvFTxc4yfRHh1dMWkLtsxDRHz2VW5MmvcKjM7",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-09-28T09:13:09.000Z",
+    "migrated_destination_pool_address": "8ewuF2o8ACro7fqWepZ3tKhkbBjndZU4Ldk9scRPw83d"
+   }
+  }
+ }
+}
