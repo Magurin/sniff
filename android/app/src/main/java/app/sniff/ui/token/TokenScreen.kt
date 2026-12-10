@@ -330,7 +330,7 @@ private fun LazyListScope.report(
     }
     val flags = VerdictSummary.redFlagsHeadlineFirst(v)
     if (flags.isNotEmpty()) {
-        item("flags") { RedFlagsCard(flags) }
+        item("flags") { RedFlagsCard(v.verdict.level, flags) }
     }
     // The rest of the evidence sits right under the verdict it backs, before market data.
     if (v.signals.any { it.severity == Severity.OK || it.severity == Severity.INFO }) {
@@ -405,14 +405,17 @@ private fun PriceLine(v: VerdictResponse) {
     }
 }
 
-/** Danger and warn signals, expanded: what was found, why it matters, where it came from. */
+/**
+ * Danger and warn signals, expanded: what was found, why it matters, where it came from. Headed
+ * "1 minor flag" under a NO_RED_FLAGS verdict, as the hero's note line says ([VerdictSummary.flagsHeading]).
+ */
 @Composable
-private fun RedFlagsCard(flags: List<app.sniff.core.model.Signal>) {
+private fun RedFlagsCard(level: VerdictLevel, flags: List<app.sniff.core.model.Signal>) {
     SniffCard(
         padding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
         border = SniffTheme.colors.line,
     ) {
-        SectionLabel("${flags.size} ${VerdictSummary.redFlagsLabel(flags.size)}")
+        SectionLabel(VerdictSummary.flagsHeading(level, flags))
         Spacer(Modifier.height(4.dp))
         flags.forEachIndexed { i, s ->
             if (i > 0) HorizontalDivider(color = SniffTheme.colors.line)

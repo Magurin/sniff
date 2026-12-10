@@ -142,6 +142,20 @@ object VerdictSummary {
 
     fun redFlagsLabel(n: Int): String = if (n == 1) "red flag" else "red flags"
 
+    /** "minor flag" / "minor flags": warn signals under a NO_RED_FLAGS verdict. */
+    fun minorFlagsLabel(n: Int): String = if (n == 1) "minor flag" else "minor flags"
+
+    /**
+     * The heading over the token screen's list of [flags]: "3 red flags", or "1 minor flag" under a
+     * NO_RED_FLAGS verdict (warn signals only there), so the card agrees with the hero's "No major
+     * red flags" and its note line ([heroNote]).
+     */
+    fun flagsHeading(level: VerdictLevel, flags: List<Signal>): String {
+        val n = flags.size
+        val minor = level == VerdictLevel.NO_RED_FLAGS && flags.none { it.severity == Severity.DANGER }
+        return "$n ${if (minor) minorFlagsLabel(n) else redFlagsLabel(n)}"
+    }
+
     fun checksPassed(n: Int): String = if (n == 1) "check passed" else "checks passed"
 
     /** "✓ 4 checks passed", with " · 1 note" when there are notes; null when both are zero. */
@@ -156,18 +170,25 @@ object VerdictSummary {
     }
 
     /**
+     * Lines the hero gives its note: two, so the "and N more" at its end survives a 360 dp phone
+     * and a large font (one line cut "1 minor flag: early wallets sitting on big gains" short).
+     */
+    const val HERO_NOTE_MAX_LINES = 2
+
+    /**
      * One line under a NO_RED_FLAGS headline saying what the checks did find, so "No major red
      * flags" is not a riddle: "1 minor flag: modest liquidity" (warn signals, the reason for
      * "major"), else "1 note: early traders cashed out"; "and N more" when there are several.
-     * Null for other levels and when every check passed.
+     * With [includeWarns] false only notes are named (the sheet, whose first rows already show
+     * every warn signal). Null for other levels and when there is nothing to name.
      */
-    fun heroNote(level: VerdictLevel, signals: List<Signal>): String? {
+    fun heroNote(level: VerdictLevel, signals: List<Signal>, includeWarns: Boolean = true): String? {
         if (level != VerdictLevel.NO_RED_FLAGS) return null
-        val warns = signals.filter { it.severity == Severity.WARN }
+        val warns = if (includeWarns) signals.filter { it.severity == Severity.WARN } else emptyList()
         val group = warns.ifEmpty { notes(signals) }
         val top = group.firstOrNull { it.title.isNotBlank() } ?: return null
         val noun = if (warns.isNotEmpty()) {
-            if (group.size == 1) "minor flag" else "minor flags"
+            minorFlagsLabel(group.size)
         } else {
             if (group.size == 1) "note" else "notes"
         }
@@ -175,7 +196,16 @@ object VerdictSummary {
         return "${group.size} $noun: ${lowerFirst(top.title.trim())}$more"
     }
 
+    /** [heroNote] for the token screen: none for a partial verdict. */
     fun heroNote(v: VerdictResponse): String? = if (v.verdict.partial) null else heroNote(v.verdict.level, v.signals)
+
+    /**
+     * [heroNote] for the verdict sheet: notes only. At NO_RED_FLAGS the engine allows one warn
+     * signal at most and the sheet always shows it as a row right under the hero, so naming it in
+     * the note too would say the same thing twice, one line apart. None for a partial verdict.
+     */
+    fun sheetHeroNote(v: VerdictResponse): String? =
+        if (v.verdict.partial) null else heroNote(v.verdict.level, v.signals, includeWarns = false)
 
     /** "Modest liquidity" → "modest liquidity"; acronyms keep their case ("LP unlocked"). */
     private fun lowerFirst(s: String): String =
@@ -184,14 +214,25 @@ object VerdictSummary {
     /**
      * The sheet's link to what it leaves out, named by what is hidden: "+7 more red flags" (only
      * red flags), "+2 more notes" (only notes), "+3 more checks" (both). Warn rows under a
-     * NO_RED_FLAGS verdict are "minor flags", as in [heroNote]. Null when nothing is hidden.
+     * NO_RED_FLAGS verdict are "minor flags", as in [heroNote]. With [notesInHero] (the hero's
+     * note line already counted the notes, [sheetHeroNote]) notes are not "more": the link reads
+     * "Read the note in the full report", or counts only the hidden flags. Null when nothing is
+     * hidden.
      */
-    fun moreLabel(level: VerdictLevel, hiddenFlags: Int, hiddenNotes: Int): String? =
-        moreCount(level, hiddenFlags, hiddenNotes)?.let { "+$it" }
+    fun moreLabel(level: VerdictLevel, hiddenFlags: Int, hiddenNotes: Int, notesInHero: Boolean = false): String? =
+        readNotes(hiddenFlags, hiddenNotes, notesInHero)
+            ?: moreCount(level, hiddenFlags, if (notesInHero) 0 else hiddenNotes)?.let { "+$it" }
 
     /** Screen-reader text for [moreLabel], without the "+": "7 more red flags in the full report". */
-    fun moreDescription(level: VerdictLevel, hiddenFlags: Int, hiddenNotes: Int): String? =
-        moreCount(level, hiddenFlags, hiddenNotes)?.let { "$it in the full report" }
+    fun moreDescription(level: VerdictLevel, hiddenFlags: Int, hiddenNotes: Int, notesInHero: Boolean = false): String? =
+        readNotes(hiddenFlags, hiddenNotes, notesInHero)
+            ?: moreCount(level, hiddenFlags, if (notesInHero) 0 else hiddenNotes)?.let { "$it in the full report" }
+
+    /** "Read the note in the full report" when the hero named the notes and no flag is hidden. */
+    private fun readNotes(hiddenFlags: Int, hiddenNotes: Int, notesInHero: Boolean): String? {
+        if (!notesInHero || hiddenFlags > 0 || hiddenNotes <= 0) return null
+        return if (hiddenNotes == 1) "Read the note in the full report" else "Read the $hiddenNotes notes in the full report"
+    }
 
     private fun moreCount(level: VerdictLevel, hiddenFlags: Int, hiddenNotes: Int): String? {
         val flags = hiddenFlags.coerceAtLeast(0)
@@ -199,7 +240,7 @@ object VerdictSummary {
         val n = flags + notes
         if (n == 0) return null
         val noun = when {
-            notes == 0 && level == VerdictLevel.NO_RED_FLAGS -> if (n == 1) "minor flag" else "minor flags"
+            notes == 0 && level == VerdictLevel.NO_RED_FLAGS -> minorFlagsLabel(n)
             notes == 0 -> redFlagsLabel(n)
             flags == 0 -> if (n == 1) "note" else "notes"
             else -> "checks" // both kinds: at least two

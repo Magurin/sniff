@@ -88,9 +88,47 @@ class VerdictSummaryTest {
         assertNull(VerdictSummary.heroNote(VerdictLevel.CAUTION, listOf(warn, note)))
         assertNull(VerdictSummary.heroNote(VerdictLevel.DANGER, listOf(note)))
         assertNull(VerdictSummary.heroNote(VerdictLevel.UNKNOWN, listOf(note)))
-        val fixture = Fixtures.verdict("no-red-flags")
-        assertEquals(VerdictSummary.heroNote(fixture.verdict.level, fixture.signals), VerdictSummary.heroNote(fixture))
         assertNull(VerdictSummary.heroNote(Fixtures.verdict("danger")))
+    }
+
+    @Test fun partialVerdictsGetNoHeroNote() {
+        val note = sig("early_traders_exited", Severity.INFO, "Early traders cashed out")
+        val base = Fixtures.verdict("no-red-flags")
+        val withNote = base.copy(signals = base.signals + note)
+        assertEquals("1 note: early traders cashed out", VerdictSummary.heroNote(withNote))
+        assertEquals("1 note: early traders cashed out", VerdictSummary.sheetHeroNote(withNote))
+        val partial = withNote.copy(verdict = withNote.verdict.copy(partial = true))
+        assertNull(VerdictSummary.heroNote(partial))
+        assertNull(VerdictSummary.sheetHeroNote(partial))
+    }
+
+    @Test fun sheetHeroNoteLeavesTheMinorFlagToItsRow() {
+        // The sheet shows a NO_RED_FLAGS warn as its first row: the hero must not repeat it.
+        val warn = sig("liquidity", Severity.WARN, "Modest liquidity")
+        val note = sig("early_traders_exited", Severity.INFO, "Early traders cashed out")
+        val base = Fixtures.verdict("no-red-flags")
+        val v = base.copy(signals = base.signals + warn + note)
+        assertEquals("1 minor flag: modest liquidity", VerdictSummary.heroNote(v))
+        assertEquals("1 note: early traders cashed out", VerdictSummary.sheetHeroNote(v))
+        assertNull("a warn alone: the row says it", VerdictSummary.sheetHeroNote(base.copy(signals = base.signals + warn)))
+        assertNull(VerdictSummary.sheetHeroNote(Fixtures.verdict("danger")))
+    }
+
+    @Test fun heroNoteHasTwoLines() {
+        // 48 characters from a real signal title: more than one bodyMedium line on a 360 dp phone.
+        val line = VerdictSummary.heroNote(VerdictLevel.NO_RED_FLAGS, listOf(sig("insider_pnl", Severity.WARN, "Early wallets sitting on big gains")))
+        assertEquals("1 minor flag: early wallets sitting on big gains", line)
+        assertEquals(2, VerdictSummary.HERO_NOTE_MAX_LINES)
+    }
+
+    @Test fun flagsHeadingSaysMinorUnderNoRedFlags() {
+        val warn = sig("liquidity", Severity.WARN, "Modest liquidity")
+        val danger = sig("honeypot", Severity.DANGER, "Cannot sell")
+        assertEquals("1 minor flag", VerdictSummary.flagsHeading(VerdictLevel.NO_RED_FLAGS, listOf(warn)))
+        assertEquals("2 minor flags", VerdictSummary.flagsHeading(VerdictLevel.NO_RED_FLAGS, listOf(warn, warn)))
+        assertEquals("1 red flag", VerdictSummary.flagsHeading(VerdictLevel.CAUTION, listOf(warn)))
+        assertEquals("2 red flags", VerdictSummary.flagsHeading(VerdictLevel.DANGER, listOf(danger, warn)))
+        assertEquals("a danger signal is never minor", "1 red flag", VerdictSummary.flagsHeading(VerdictLevel.NO_RED_FLAGS, listOf(danger)))
     }
 
     @Test fun moreLabelNamesWhatIsHidden() {
@@ -105,6 +143,18 @@ class VerdictSummaryTest {
         assertEquals("7 more red flags in the full report", VerdictSummary.moreDescription(danger, 7, 0))
         assertEquals("3 more checks in the full report", VerdictSummary.moreDescription(VerdictLevel.CAUTION, 2, 1))
         assertNull(VerdictSummary.moreDescription(danger, 0, 0))
+    }
+
+    @Test fun moreLabelDoesNotRecountNotesTheHeroNamed() {
+        val nrf = VerdictLevel.NO_RED_FLAGS
+        // Hero "1 note: early traders cashed out": the link must not add "+1 more note".
+        assertEquals("Read the note in the full report", VerdictSummary.moreLabel(nrf, 0, 1, notesInHero = true))
+        assertEquals("Read the 2 notes in the full report", VerdictSummary.moreLabel(nrf, 0, 2, notesInHero = true))
+        assertEquals("Read the note in the full report", VerdictSummary.moreDescription(nrf, 0, 1, notesInHero = true))
+        assertEquals("only the hidden flags are more", "+1 more minor flag", VerdictSummary.moreLabel(nrf, 1, 2, notesInHero = true))
+        assertEquals("1 more minor flag in the full report", VerdictSummary.moreDescription(nrf, 1, 2, notesInHero = true))
+        assertNull(VerdictSummary.moreLabel(nrf, 0, 0, notesInHero = true))
+        assertEquals("without a hero note, notes are counted", "+1 more note", VerdictSummary.moreLabel(nrf, 0, 1, notesInHero = false))
     }
 
     @Test fun exitSentence() {

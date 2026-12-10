@@ -45,8 +45,9 @@ data class DiscoverUiState(
  * before you ape", so a DANGER token people can still buy beats one already at zero: first a
  * DANGER token still trading ([LIVE_LIQUIDITY_USD] of liquidity or more, a 24 h change above
  * [LIVE_MIN_CHANGE_PCT], a pool younger than [LIVE_MAX_POOL_AGE]); then a DANGER token with
- * [MIN_LIQUIDITY_USD] or more; then a CAUTION token; then any DANGER token. List order within a
- * tier. Pure, unit-tested.
+ * [MIN_LIQUIDITY_USD] or more that has not crashed either (the "new" list is pre-filtered to
+ * $10k of reserve, so liquidity alone lets a token at -95% through); then a CAUTION token; then
+ * any DANGER token. List order within a tier. Pure, unit-tested.
  */
 object DemoPick {
     const val LIVE_LIQUIDITY_USD = 20_000.0
@@ -57,7 +58,7 @@ object DemoPick {
     fun pick(items: List<TokenListItem>, now: Instant): TokenListItem? {
         val danger = items.filter { it.level == VerdictLevel.DANGER }
         return danger.firstOrNull { stillTrading(it, now) }
-            ?: danger.firstOrNull { (it.liquidityUsd.number() ?: 0.0) >= MIN_LIQUIDITY_USD }
+            ?: danger.firstOrNull { (it.liquidityUsd.number() ?: 0.0) >= MIN_LIQUIDITY_USD && notCrashed(it) }
             ?: items.firstOrNull { it.level == VerdictLevel.CAUTION }
             ?: danger.firstOrNull()
     }
@@ -65,11 +66,16 @@ object DemoPick {
     /** Liquid, not crashed and young; an unknown figure does not qualify. */
     internal fun stillTrading(item: TokenListItem, now: Instant): Boolean {
         val liquidity = item.liquidityUsd.number() ?: return false
-        val change = item.priceChangeH24.number() ?: return false
         val created = item.poolCreatedAt?.let(Format::parseInstant) ?: return false
         // A pool "created" moments in the future is the phone's clock running slow: young.
         val age = Duration.between(created, now)
-        return liquidity >= LIVE_LIQUIDITY_USD && change > LIVE_MIN_CHANGE_PCT && age < LIVE_MAX_POOL_AGE
+        return liquidity >= LIVE_LIQUIDITY_USD && notCrashed(item) && age < LIVE_MAX_POOL_AGE
+    }
+
+    /** A known 24 h change above [LIVE_MIN_CHANGE_PCT]; an unknown change does not qualify. */
+    internal fun notCrashed(item: TokenListItem): Boolean {
+        val change = item.priceChangeH24.number() ?: return false
+        return change > LIVE_MIN_CHANGE_PCT
     }
 
     private fun String?.number(): Double? = this?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }

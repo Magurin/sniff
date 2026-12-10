@@ -33,41 +33,33 @@ internal fun TokenListItem.marketLine(): String {
 }
 
 /**
- * The chip on a v1.2 search item that shares the name or ticker of a better-established token.
- * [warning] picks the caution colour, icon and border.
+ * The chip on a v1.2 search item that shares the name or ticker of a better-established token,
+ * always with warning styling: "Look-alike of $WIF", or the softer "Not the real $WIF" when the
+ * item's quick check found no red flags. Not a neutral chip even then: search levels are quick
+ * checks, whose look-alike lookup only uses what is cached, so the full check can still find the
+ * copy CAUTION and the chip is the row's only copycat warning. Null for an item that looks like
+ * nothing.
  */
-internal data class LookalikeChip(val label: String, val warning: Boolean)
-
-/**
- * "Look-alike of $WIF" with warning styling, or a neutral "Not the real $WIF" when the item's own
- * check found no red flags (a different token with the same ticker is not by itself a warning);
- * null for an item that looks like nothing. Unchecked and UNKNOWN items keep the warning.
- */
-internal fun TokenListItem.lookalikeChip(): LookalikeChip? {
+internal fun TokenListItem.lookalikeLabel(): String? {
     val of = lookalikeOf ?: return null
     val symbol = of.symbol.trim().removePrefix("$")
     val target = if (symbol.isEmpty()) Format.shortAddress(of.mint) else "\$$symbol"
-    return if (level == VerdictLevel.NO_RED_FLAGS) {
-        LookalikeChip("Not the real $target", warning = false)
-    } else {
-        LookalikeChip("Look-alike of $target", warning = true)
-    }
+    return if (level == VerdictLevel.NO_RED_FLAGS) "Not the real $target" else "Look-alike of $target"
 }
 
 /**
  * One token of a discover, search or wallet list: logo, symbol, name, liquidity, price, 24 h
  * change, and a level badge when the server attached a fast verdict ("Not checked" otherwise).
- * Look-alikes of a better-established token get a label ([lookalikeChip]), with a warning border
- * unless their own check found no red flags.
+ * Look-alikes of a better-established token get a warning label ([lookalikeLabel]) and border.
  */
 @Composable
 fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val lookalike = item.lookalikeChip()
+    val lookalike = item.lookalikeLabel()
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = SniffTheme.colors.raised,
-        border = BorderStroke(1.dp, if (lookalike?.warning == true) SniffTheme.colors.caution.copy(alpha = 0.55f) else SniffTheme.colors.line),
+        border = BorderStroke(1.dp, if (lookalike != null) SniffTheme.colors.caution.copy(alpha = 0.55f) else SniffTheme.colors.line),
         modifier = modifier.fillMaxWidth().testTag("tokenRow:${item.mint}"),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,13 +88,9 @@ fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = 
                 if (sub.isNotEmpty()) {
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                lookalike?.let { chip ->
+                lookalike?.let { label ->
                     Spacer(Modifier.height(4.dp))
-                    if (chip.warning) {
-                        Pill(chip.label, SniffTheme.colors.caution, Modifier.testTag("lookalike"), icon = SniffIcons.Warning)
-                    } else {
-                        Pill(chip.label, SniffTheme.colors.muted, Modifier.testTag("lookalike"), icon = SniffIcons.Info)
-                    }
+                    Pill(label, SniffTheme.colors.caution, Modifier.testTag("lookalike"), icon = SniffIcons.Warning)
                 }
             }
             Spacer(Modifier.width(10.dp))

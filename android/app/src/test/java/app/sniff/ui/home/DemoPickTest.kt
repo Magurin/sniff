@@ -57,6 +57,19 @@ class DemoPickTest {
     }
 
     @Test
+    fun aCrashedDangerTokenWithLiquidityDoesNotBeatCaution() {
+        // The "new" list is pre-filtered to $10k of reserve: liquidity alone let a token at -95% lead.
+        val crashed = token("CRASH", VerdictLevel.DANGER, liquidity = "12000", change = "-95", createdHoursAgo = 200)
+        val caution = token("WARY", VerdictLevel.CAUTION)
+        assertEquals("WARY", DemoPick.pick(listOf(crashed, caution), now)?.mint)
+        val unknownChange = token("NOCH", VerdictLevel.DANGER, liquidity = "12000", change = null, createdHoursAgo = 200)
+        assertEquals("an unknown change is not proof it still trades", "WARY", DemoPick.pick(listOf(unknownChange, caution), now)?.mint)
+        assertEquals("still the last resort", "CRASH", DemoPick.pick(listOf(crashed), now)?.mint)
+        assertFalse(DemoPick.notCrashed(crashed))
+        assertTrue(DemoPick.notCrashed(token("OK", VerdictLevel.DANGER, change = "-49.9")))
+    }
+
+    @Test
     fun thenCautionThenAnyDanger() {
         val dead = token("DEAD", VerdictLevel.DANGER, liquidity = "0", change = "-96")
         val clean = token("FINE", VerdictLevel.NO_RED_FLAGS)

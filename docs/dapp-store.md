@@ -199,8 +199,8 @@ use Store Listing → publish. That creates a release with the same APK and goes
 ## Manifest and Android policy review
 
 Checked against the merged release manifest of v0.3.0 (`processReleaseMainManifest`) and the source
-manifest of 0.4.x, which adds the home-screen widget receiver (not exported). Re-run
-`processReleaseMainManifest` on the 0.5.0 build before submitting:
+manifest of 0.5.x, which is unchanged since 0.4.0 added the home-screen widget receiver (not
+exported). Re-run `processReleaseMainManifest` on the 0.5.0 build before submitting:
 
 - **SDK levels:** `minSdk 26`, `targetSdk 37`, `compileSdk 37`. That is the newest platform, so no
   target-SDK requirement applies.
