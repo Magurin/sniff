@@ -39,6 +39,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.DiscoverList
 import app.sniff.core.model.TokenListItem
 import app.sniff.core.model.VerdictLevel
@@ -308,7 +309,7 @@ private fun DemoResult(
         }
         is DemoOutcome.Failed -> {
             Text(
-                "Could not check the token right now. ${outcome.message}",
+                demoFailureText(outcome),
                 style = MaterialTheme.typography.bodySmall,
                 color = SniffTheme.colors.caution,
             )
@@ -316,6 +317,19 @@ private fun DemoResult(
             SecondaryButton("Try again", onRunAgain, Modifier.fillMaxWidth(), icon = SniffIcons.Refresh)
         }
     }
+}
+
+/**
+ * What the demo card says when the check did not produce a verdict. Chosen by the failure's code:
+ * the raw error text of a connection failure names hosts and sockets, which is not for the user.
+ */
+internal fun demoFailureText(outcome: DemoOutcome.Failed): String = when (outcome.code) {
+    ApiErrorCode.NETWORK -> "Can't reach Sniff. Check your connection and try again."
+    ApiErrorCode.RATE_LIMITED -> "Too many checks. Wait a moment and try again."
+    ApiErrorCode.UPSTREAM -> "CoinGecko did not answer. Try again in a moment."
+    // Sniff's own wording (see LiveDemo.run), not an exception's.
+    LiveDemo.PARTIAL, LiveDemo.NOT_FOUND, LiveDemo.NO_ADDRESS -> "Could not check the token right now. ${outcome.message}"
+    else -> "Something went wrong. Try again."
 }
 
 /** Danger and Caution alerts pop up over the screen; the others wait in the shade. */

@@ -4,6 +4,7 @@ import app.sniff.capture.CheckResult
 import app.sniff.capture.NotificationCapture
 import app.sniff.capture.RepeatGate
 import app.sniff.capture.TokenCheck
+import app.sniff.core.model.ApiErrorCode
 import app.sniff.core.model.Settings
 import app.sniff.core.model.TokenListItem
 import app.sniff.core.model.VerdictResponse
@@ -57,8 +58,8 @@ class LiveDemo(
                 DemoOutcome.Alerted(r.verdict)
             }
             is CheckResult.Failed -> DemoOutcome.Failed(r.code, r.message)
-            is CheckResult.NotFound -> DemoOutcome.Failed("NOT_FOUND", "CoinGecko has no data for this token right now.")
-            null -> DemoOutcome.Failed("NO_ADDRESS", "No address found in the message.")
+            is CheckResult.NotFound -> DemoOutcome.Failed(NOT_FOUND, "CoinGecko has no data for this token right now.")
+            null -> DemoOutcome.Failed(NO_ADDRESS, "No address found in the message.")
         }
     }
 
@@ -68,6 +69,12 @@ class LiveDemo(
 
         /** [DemoOutcome.Failed.code] when the backend answered with a partial verdict. */
         const val PARTIAL = "PARTIAL"
+
+        /** [DemoOutcome.Failed.code] when the backend knows no token at the address. */
+        const val NOT_FOUND = "NOT_FOUND"
+
+        /** [DemoOutcome.Failed.code] when the extractor found no address in the message. */
+        const val NO_ADDRESS = "NO_ADDRESS"
 
         /** How the demo's source is named in history and in the alert ("From Live demo"). */
         const val SOURCE_LABEL = "Live demo"
@@ -79,19 +86,44 @@ class LiveDemo(
         fun messageFor(token: DemoToken): String =
             "gm frens, just aped into \$${token.symbol} 👀 CA: ${token.mint} not financial advice"
 
+        /** The made-up message's token for a "new" list item; a blank ticker reads NEW. */
+        fun tokenOf(item: TokenListItem): DemoToken =
+            DemoToken(item.symbol.trim().removePrefix("$").ifBlank { "NEW" }, item.mint)
+
+        /** Shown when no risky token is known, and after it: tokens everybody knows. */
+        val FALLBACKS: List<DemoToken> = listOf(WIF, BONK)
+
         /**
-         * The demo token for run number [run] (0-based): a risky token from the "new" list when
-         * one is known (the demo should show Sniff catching something), then WIF, then BONK, and
-         * around again.
+         * Failures that say nothing about the token (no connection, rate limit, CoinGecko down):
+         * "Try again" then checks the same token again instead of moving on.
          */
-        fun tokenFor(run: Int, risky: TokenListItem?): DemoToken {
-            val rotation = listOfNotNull(
-                risky?.takeIf { it.mint != WIF.mint && it.mint != BONK.mint }?.let { DemoToken(it.symbol.trim().removePrefix("$").ifBlank { "NEW" }, it.mint) },
-                WIF,
-                BONK,
-            )
-            return rotation[Math.floorMod(run, rotation.size)]
+        val RETRY_SAME_TOKEN: Set<String> = setOf(ApiErrorCode.NETWORK, ApiErrorCode.RATE_LIMITED, ApiErrorCode.UPSTREAM)
+    }
+}
+
+/**
+ * Which token the next demo run shows. The demo should show Sniff catching something, so the
+ * risky token of the "new" list leads whenever it is known and this round has not shown it yet,
+ * however many runs came before (the list may still be loading on the first run). Otherwise the
+ * fallbacks take turns, WIF then BONK; once both were shown a new round starts and the risky
+ * token may come up again. Pure, unit-tested.
+ */
+class DemoRotation {
+    private var riskyShown = false
+    private var fallbacksShown = 0
+
+    fun next(risky: TokenListItem?): DemoToken {
+        if (fallbacksShown >= LiveDemo.FALLBACKS.size) {
+            riskyShown = false
+            fallbacksShown = 0
         }
+        // A listed demo token is not a second, "risky" entry of the rotation.
+        val pick = risky?.takeIf { r -> LiveDemo.FALLBACKS.none { it.mint == r.mint } }
+        if (pick != null && !riskyShown) {
+            riskyShown = true
+            return LiveDemo.tokenOf(pick)
+        }
+        return LiveDemo.FALLBACKS[fallbacksShown++]
     }
 }
 
@@ -135,22 +167,28 @@ class LiveDemoController(
 ) {
     private val _state = MutableStateFlow<DemoUiState>(DemoUiState.Idle)
     val state: StateFlow<DemoUiState> = _state.asStateFlow()
-    private var runs = 0
+    private val rotation = DemoRotation()
+
+    /** The token of a run that failed for a reason unrelated to it: the next run checks it again. */
+    private var retry: DemoToken? = null
     private var job: Job? = null
 
     fun start() {
         if (job?.isActive == true) return
-        val run = runs++
+        val again = retry
+        retry = null
         job = scope.launch {
-            _state.value = DemoUiState.Preparing
-            val pick = try {
-                risky()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
+            val token = again ?: run {
+                _state.value = DemoUiState.Preparing
+                val pick = try {
+                    risky()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                rotation.next(pick)
             }
-            val token = LiveDemo.tokenFor(run, pick)
             val message = LiveDemo.messageFor(token)
             _state.value = DemoUiState.Running(token, message, DemoStep.MESSAGE)
             delay(stepDelayMs)
@@ -164,6 +202,7 @@ class LiveDemoController(
             } catch (e: Exception) {
                 DemoOutcome.Failed("ERROR", e.message ?: e.javaClass.simpleName)
             }
+            if (outcome is DemoOutcome.Failed && outcome.code in LiveDemo.RETRY_SAME_TOKEN) retry = token
             _state.value = DemoUiState.Done(token, message, outcome, notified = outcome is DemoOutcome.Alerted && canNotify())
         }
     }
