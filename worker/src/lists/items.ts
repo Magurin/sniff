@@ -129,7 +129,7 @@ export function itemFromToken(t: TokenAttributes, pools: PoolResource[]): TokenL
     poolCreatedAt: main?.createdAt ?? null,
     priceUsd: sig(num(t.price_usd)),
     priceChangeH24: change,
-    liquidityUsd: fixed(main ? main.reserveUsd : num(t.total_reserve_in_usd), 0),
+    liquidityUsd: fixed(main ? main.liquidityUsd : num(t.total_reserve_in_usd), 0),
     volume24hUsd: fixed(num(t.volume_usd?.h24), 0),
     level: null,
     headline: null,

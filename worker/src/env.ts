@@ -34,7 +34,8 @@ export interface Env {
   NONCE_SECRET?: string;
 }
 
-export const VERSION = "0.3.0";
+/** Worker release, reported by /v1/health; keep package.json "version" equal. */
+export const VERSION = "0.4.1";
 
 export function analystEnabled(env: Env): boolean {
   const v = (env.CG_ANALYST ?? "").trim().toLowerCase();

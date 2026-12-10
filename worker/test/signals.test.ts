@@ -111,7 +111,17 @@ describe("fast signals", () => {
   });
 
   it.each([["10000000", "ok"], ["10000001", "warn"], ["50000001", "danger"]] as const)("FDV %s / $100k liquidity -> %s", (fdv, want) => {
-    expect(sevOf(S.fdvToLiquidity(facts({ token: { fdv_usd: fdv } })))).toBe(want);
+    const pool = { reserve_in_usd: "100000", base_token_liquidity_usd: "50000", quote_token_liquidity_usd: "50000" };
+    expect(sevOf(S.fdvToLiquidity(facts({ token: { fdv_usd: fdv }, pool })))).toBe(want);
+  });
+
+  it("fdv_liquidity divides by liquidity that can be real: a drained or lopsided reserve in the total is left out", () => {
+    // CoinGecko's total ($1M) counts a pool whose $1M reserve is all token: $0.25 of SOL backs it.
+    const pool = { reserve_in_usd: "1000000", base_token_liquidity_usd: "1000000", quote_token_liquidity_usd: "0.25" };
+    const f = facts({ token: { fdv_usd: "5000000", total_reserve_in_usd: "1000000" }, pool });
+    expect(f.pools[0]!.liquidityUsd).toBe(0.5);
+    expect(S.fdvToLiquidity(f)).toMatchObject({ severity: "danger", value: ">10000x" });
+    // Before: 5x the $1M total, "ok".
   });
 
   it.each([[14, "danger"], [19.74, "warn"], [39, "warn"], [40, null], [null, null]] as const)("gt_score %s -> %s", (v, want) => {
@@ -186,6 +196,44 @@ describe("fast signals", () => {
     expect(pool({ reserve_in_usd: "759000", base_token_liquidity_usd: "753000", quote_token_liquidity_usd: "6000" })).toMatchObject({ drained: false, reserveUsd: 759000 });
     // Bonding curves report virtual reserves: never treated as drained.
     expect(pool({ reserve_in_usd: "5000", base_token_liquidity_usd: "1", quote_token_liquidity_usd: "1" }, "pump-fun").drained).toBe(false);
+  });
+
+  it("SOL side ~0 with a small token side: neither drained nor anomalous, but liquidity is what sellers can draw on", () => {
+    // Kumar's PumpSwap pool on 2026-12-09 (QA): listed $24.2k, $3k of token left, the SOL pulled. Before: $24.2k "ok".
+    const stale = { reserve_in_usd: "24246", base_token_liquidity_usd: "3000", quote_token_liquidity_usd: "0.37" };
+    const f = facts({ dex: "pumpswap", pool: stale });
+    expect(f.mainPool).toMatchObject({ drained: false, anomalous: false, reserveUsd: 24246, liquidityUsd: 0.74 });
+    expect(S.realLiquidityUsd(f)).toBe(0.74);
+    expect(S.liquidity(f)).toMatchObject({ severity: "danger", value: "$0.74", detail: expect.stringMatching(/^The main pool holds \$0\.74 that sellers can draw on \(its listed reserve of \$24\.2k is mostly this token/) });
+    const v = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.market.liquidityUsd).toBe("1");
+    expect(v.exit.impactPct1000).toBe("99.96");
+    // Balanced pools are unchanged; a concentrated pool short of SOL counts twice its SOL side.
+    expect(pool().liquidityUsd).toBe(200000);
+    expect(pool({ reserve_in_usd: "75000", base_token_liquidity_usd: "60000", quote_token_liquidity_usd: "15000" }).liquidityUsd).toBe(30000);
+    expect(pool({ reserve_in_usd: "259000", base_token_liquidity_usd: "15838", quote_token_liquidity_usd: "243336" }).liquidityUsd).toBe(259000);
+    // Bonding curves (virtual reserves) and pools without composition keep the reserve.
+    expect(pool({ reserve_in_usd: "5000", base_token_liquidity_usd: "4900", quote_token_liquidity_usd: "100" }, "pump-fun").liquidityUsd).toBe(5000);
+    expect(pool({ reserve_in_usd: "40000", base_token_liquidity_usd: null, quote_token_liquidity_usd: null }).liquidityUsd).toBe(40000);
+  });
+
+  it("main pool: deepest by what it can pay out, so a token-heavy pool does not win on its listed reserve", () => {
+    const at = (address: string, reserve: string, base: string, quote: string) =>
+      poolView(
+        {
+          attributes: { address, reserve_in_usd: reserve, base_token_liquidity_usd: base, quote_token_liquidity_usd: quote },
+          relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: "orca" } } },
+        },
+        MINT,
+      );
+    const heavy = at("heavy", "300000", "270000", "30000"); // pays out ~$60k
+    const balanced = at("balanced", "150000", "75000", "75000");
+    expect(mainPoolOf([heavy, balanced])!.address).toBe("balanced");
+    // Hysteresis settles near-ties only: a previous main pool 1.5x shallower than the best is replaced.
+    const small = at("small", "90000", "45000", "45000");
+    expect(mainPoolOf([balanced, small], "small")!.address).toBe("balanced");
+    const close = at("close", "120000", "60000", "60000");
+    expect(mainPoolOf([balanced, close], "close")!.address).toBe("close");
   });
 
   it("unique buyers: warn below 0.2 buyers per buy", () => {
@@ -357,6 +405,57 @@ describe("combination rules", () => {
     const single = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "9000" }, info: { coingecko_coin_id: "x" } }), "fast");
     expect(single.find((x) => x.id === "liquidity")!.severity).toBe("danger");
     expect(single.find((x) => x.id === "exit_cost")!.severity).toBe("danger");
+  });
+
+  it("spread liquidity: market.liquidityUsd is the spread total, so the tile and the liquidity signal agree", () => {
+    // Like BONK on 2026-12-10: largest pool $185k (SOL side $56k), $1.31M across all its pools.
+    const main = { reserve_in_usd: "185154", base_token_liquidity_usd: "129358", quote_token_liquidity_usd: "55796", pool_created_at: new Date(NOW - 200 * 24 * H).toISOString() };
+    const f = facts({ pool: main, token: { total_reserve_in_usd: "1312576" }, info: { coingecko_coin_id: "bonk" } });
+    // The listed pool claims $73.6k beyond what it can pay out; that part of the total is left out.
+    const spread = S.spreadLiquidityUsd(f)!;
+    expect(Math.round(spread)).toBe(1312576 - (185154 - 2 * 55796));
+    const v = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.market.liquidityUsd).toBe(String(Math.round(spread)));
+    expect(v.signals.find((x) => x.id === "liquidity")).toMatchObject({ severity: "ok", value: "$1.2M", detail: "Its pools hold $1.2M in total; the largest one holds $112k." });
+    // A fake pool's claim inside the total is left out too; one CoinGecko already left out is not subtracted twice.
+    const fake = poolView(
+      {
+        attributes: { address: "fake", reserve_in_usd: "500000", base_token_liquidity_usd: "499990", quote_token_liquidity_usd: "10" },
+        relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: "orca" } } },
+      },
+      MINT,
+    );
+    expect(S.spreadLiquidityUsd({ ...f, pools: [f.mainPool!, fake] })).toBeCloseTo(spread - (500000 - 20), 0);
+    expect(S.spreadLiquidityUsd({ ...f, pools: [f.mainPool!, fake], token: { ...f.token, total_reserve_in_usd: "400000" } })).toBeCloseTo(400000 - (185154 - 2 * 55796), 0);
+  });
+
+  it("wording: few sellers, trade balance and counts with thousands separators", () => {
+    const h24 = (buyers: number, sellers: number) => ({ transactions: { h1: { buys: 50, sells: 50 }, h24: { buys: 5000, sells: 4000, buyers, sellers } } });
+    expect(S.fewSellers(facts({ pool: h24(2144, 143) }))).toMatchObject({
+      severity: "danger",
+      title: "Few sellers",
+      detail: "2,144 wallets bought in its main pool in 24 hours, only 143 sold.",
+    });
+    expect(S.fewSellers(facts({ pool: h24(994, 849) }))).toMatchObject({ severity: "ok", detail: "994 wallets bought and 849 sold in its main pool in 24 hours." });
+    // Counted in another pool than the main one: say which.
+    const f = facts({ pool: h24(120, 100) });
+    const busy = poolView(
+      {
+        attributes: { address: "busy", reserve_in_usd: "1000", base_token_liquidity_usd: "500", quote_token_liquidity_usd: "500", transactions: { h24: { buyers: 997, sellers: 837 } } },
+        relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: "orca" } } },
+      },
+      MINT,
+    );
+    expect(S.fewSellers({ ...f, pools: [f.mainPool!, busy] })!.detail).toBe("997 wallets bought and 837 sold in its most active pool (Orca) in 24 hours.");
+    expect(S.dexName("meteora-damm-v2")).toBe("Meteora DAMM v2");
+    expect(S.dexName("some-new-dex")).toBe("Some New Dex");
+
+    const h1 = (buys: number, sells: number) => facts({ pool: { transactions: { h1: { buys, sells }, h24: { buys: 10, sells: 10 } } } });
+    expect(S.sellPressure(h1(50, 10))).toMatchObject({ severity: "ok", title: "More buys than sells", detail: "Buys outnumbered sells 5.0 to 1 in the last hour (50 buys, 10 sells)." });
+    expect(S.sellPressure(h1(20, 21))).toMatchObject({ severity: "ok", title: "Balanced trading", detail: "Buys and sells were about even in the last hour (20 buys, 21 sells)." });
+    expect(S.sellPressure(h1(10, 30))).toMatchObject({ severity: "warn", detail: "Sells outnumbered buys 3.0 to 1 in the last hour (10 buys, 30 sells)." });
+    expect(S.sellPressure(h1(1200, 0))!.detail).toBe("1,200 buys and no sells in the last hour.");
+    expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 12500, buyers: 1100 } } } }))!.detail).toBe("12,500 buys in 24 hours came from only 1,100 wallets, a sign of bot or wash trading.");
   });
 
   it("every signal carries a why without forbidden words", () => {
