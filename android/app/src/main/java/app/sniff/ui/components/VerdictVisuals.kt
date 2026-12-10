@@ -149,7 +149,7 @@ fun VerdictHero(
                                 note,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = SniffTheme.colors.muted,
-                                maxLines = 1,
+                                maxLines = VerdictSummary.HERO_NOTE_MAX_LINES,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.testTag("heroNote"),
                             )

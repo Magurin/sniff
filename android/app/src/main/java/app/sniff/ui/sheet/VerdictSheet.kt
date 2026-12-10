@@ -340,6 +340,8 @@ private fun ColumnScope.SheetVerdict(
     val density = LocalDensity.current
     val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp().value.toInt() }
     val compact = sheetIsCompact(windowHeightDp, density.fontScale)
+    // Notes only: a NO_RED_FLAGS warn signal is the first row right below.
+    val heroNote = VerdictSummary.sheetHeroNote(v)
     VerdictHero(
         v,
         footnote = when {
@@ -348,6 +350,7 @@ private fun ColumnScope.SheetVerdict(
             else -> null
         },
         onRefresh = onRefresh,
+        note = heroNote,
         modifier = Modifier.testTag("verdictHero"),
     )
 
@@ -368,11 +371,13 @@ private fun ColumnScope.SheetVerdict(
         PassedRow(passed)
     }
     // Hidden flags and notes link to the full report; with nothing hidden, the "Full report"
-    // button below is the only way there (one label, one place).
+    // button below is the only way there (one label, one place). Notes the hero already counted
+    // are not "more" ("1 note: …" over "+1 more note" read as two).
     val hiddenFlags = flags.size - shown.size
     val hiddenNotes = VerdictSummary.notes(v.signals).size
-    val more = VerdictSummary.moreLabel(level, hiddenFlags, hiddenNotes)
-    val moreDescription = VerdictSummary.moreDescription(level, hiddenFlags, hiddenNotes)
+    val notesInHero = heroNote != null
+    val more = VerdictSummary.moreLabel(level, hiddenFlags, hiddenNotes, notesInHero)
+    val moreDescription = VerdictSummary.moreDescription(level, hiddenFlags, hiddenNotes, notesInHero)
     if (more != null && moreDescription != null) {
         MoreRow(more, moreDescription, onDetails)
     }
