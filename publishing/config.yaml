@@ -117,6 +117,10 @@ release:
         Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
         Jupiter.
       new_in_version: >-
+        0.5.3: search shows what a copy's pool can really pay out, not the liquidity it claims,
+        and answers for short words such as "sol"; a crash within the last hour is a red flag;
+        the live check shows the risky new token first, and the full report says when the full
+        check did not load and retries on tap.
         0.5.2: a token that jumps hundreds of percent in its first days is at least Caution;
         red flags show counts ("25/1,970 sold") instead of ratios; the Danger sheet puts the
         hidden red flags right under the shown ones.
