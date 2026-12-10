@@ -180,6 +180,33 @@ describe("settleSearch", () => {
     expect(out.find((i) => i.mint === "fake")!.lookalikeOf).toEqual({ symbol: "RAY", mint: "real" });
   });
 
+  it("usdc: among the fakes, those with a verdict (a DANGER badge) come before those without, each by the liquidity shown", () => {
+    // Shape of the q=usdc answer: copies the pre-screen found fake and that got no verdict ($30 to $45 payable), and
+    // two copies whose verdict found the fake reserve ($33 and $31 payable; $5 for a third).
+    const screened = (mint: string, payable: number): SearchGroup => ({
+      ...group(mint, `USDC-${mint}`, `USDC ${mint}`, 210_000_000, false, 300),
+      unreal: true,
+      screen: { liquidityUsd: payable, fake: true },
+    });
+    const groups = [
+      screened("sol", 30),
+      screened("bsc", 45),
+      group("real", "USDC", "USD Coin", 20_000_000, true, 900),
+      group("g31", "USDC", "USD Coin", 1_700_000_000, false, 300),
+      group("g33", "USDC", "USD Coin", 158_000_000, false, 300),
+      group("g5", "USDC", "USD Coin", 90_000_000, false, 300),
+      screened("erc", 30),
+    ];
+    const fakeSignal = { id: "fake_liquidity", severity: "danger", value: "$1.7B" };
+    const out = settle(groups, { real: v(19_000_000), g31: v(31, [fakeSignal]), g33: v(33, [fakeSignal]), g5: v(5, [fakeSignal]) }, "usdc");
+    // Before: the ungraded fakes (no badge) came first, ordered by what the pre-screen counted, and the graded ones
+    // after them in list order (each counted as 0).
+    expect(out.map((i) => i.mint)).toEqual(["real", "g33", "g31", "g5", "bsc", "sol", "erc"]);
+    // What the order goes by is what the tiles show; a fake is still nobody's better-established token.
+    expect(out.slice(1, 4).map((i) => i.liquidityUsd)).toEqual(["33", "31", "5"]);
+    for (const i of out.slice(1)) expect(i.lookalikeOf?.mint ?? "real", i.mint).toBe("real");
+  });
+
   it("a token whose matched pool is its main pool and was emptied (liquidity < 10% of it) counts as unreal", () => {
     const groups = [group("a", "AAA", "Aaa", 500_000, false, 100), group("b", "AAAB", "Aaa B", 20_000, false, 100)];
     const out = settle(groups, { a: v(40_000, [], "a-pool"), b: v(19_000, [], "b-pool") }, "aaa");

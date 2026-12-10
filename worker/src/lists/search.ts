@@ -180,14 +180,15 @@ export function searchScreenOf(t: ScreenedToken, pools: PoolResource[], now: num
  * all of them (pool lists carry no composition), made before any verdict so the request's subrequest budget cannot
  * refuse it: each group CoinGecko answers for gets its `screen`, and `unreal` when one of its pools is fake. Only
  * about ten results get a verdict; without this the others showed the pool list's raw reserve ($211M for a copy whose
- * verdict counts $30) and ranked above graded fakes. When the call fails the groups are returned as they are.
+ * verdict counts $30) and ranked above graded fakes. When the call fails the groups are returned as they are (the
+ * same array). `opts.timeoutMs` limits the call, a retry included (see `CoinGeckoClient.get`).
  */
-export async function screenSearch(s: Services, groups: SearchGroup[]): Promise<SearchGroup[]> {
+export async function screenSearch(s: Services, groups: SearchGroup[], opts: { timeoutMs?: number } = {}): Promise<SearchGroup[]> {
   const mints = groups.slice(0, MULTI_MAX).map((g) => g.mint);
   if (mints.length === 0) return groups;
   const screens = new Map<string, SearchScreen>();
   try {
-    const r = await s.cg.tokensMulti(mints);
+    const r = await s.cg.tokensMulti(mints, opts);
     if (!r.ok) {
       console.warn("search tokens/multi failed", r.status, r.message);
       return groups;
@@ -227,8 +228,10 @@ export async function screenSearch(s: Services, groups: SearchGroup[]): Promise<
  *   nothing has checked the reserve its pool claims, so no token is labelled a look-alike of it.
  * - Order: CoinGecko-listed tokens that match the query exactly, are not look-alikes and borrow no name first (the
  *   real token for "bonk", "jup", "render"), then the other graded tokens, then the ungraded ones, then those whose
- *   reserve is unreal, graded or not; by liquidity within each (the verdict's when graded, else the pre-screen's),
- *   then by the original order.
+ *   reserve is unreal; by liquidity within each (the verdict's when graded, else the pre-screen's), then by the
+ *   original order. Among those whose reserve is unreal the graded ones come first, so a fake with a DANGER badge is
+ *   never below one without a badge, and each kind is ordered by the liquidity its tile shows (as a better-established
+ *   token a graded fake counts for nothing, but its verdict still reports what its pool can pay out).
  * `groups[i].item` is item `i` as the pool list gave it (before the pre-screen and its verdict were applied).
  */
 export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded: Map<SearchItem, Graded>, q: string, now: number): SearchItem[] {
@@ -252,10 +255,34 @@ export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded:
     const x = graded.get(it);
     const g = sane[i]!;
     const tier = g.unreal ? 3 : g.listed && !it.lookalikeOf && !g.borrower && exact(it) ? 0 : x ? 1 : 2;
-    return { it, i, tier, liq: g.totalUsd };
+    // A graded unreal group's `totalUsd` is 0 (it is nobody's better-established token); its place among the unreal
+    // ones goes by what its verdict counts.
+    const liq = g.unreal && x ? (num(x.v.market.liquidityUsd) ?? 0) : g.totalUsd;
+    return { it, i, tier, ungraded: x ? 0 : 1, liq };
   });
-  keyed.sort((a, b) => a.tier - b.tier || b.liq - a.liq || a.i - b.i);
+  keyed.sort((a, b) => a.tier - b.tier || (a.tier === 3 ? a.ungraded - b.ungraded : 0) || b.liq - a.liq || a.i - b.i);
   return keyed.map((k) => k.it);
+}
+
+/** With a deadline, the pre-screen is one call of at most this long (the client's timeout), a retry included. */
+export const SCREEN_TIMEOUT_MS = 4000;
+/** With a deadline, the pre-screen is skipped when less than this is left of it, */
+export const SCREEN_MIN_MS = 500;
+/** and no verdict is started with less than this left: none would be back in time. */
+export const GRADE_MIN_MS = 1000;
+
+/** `p`'s value, or null once the wall clock reaches `deadline` (epoch ms); without a deadline, `p`'s value. */
+async function within<T>(p: Promise<T>, deadline: number | undefined): Promise<T | null> {
+  if (deadline === undefined) return p;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([p, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -263,10 +290,30 @@ export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded:
  * Every item's liquidity is what its verdict counts: the verdict's own for the graded ones, the pre-screen's for the
  * rest (the pool list's raw reserve only for a token the pre-screen did not cover). `levels` caps the verdicts
  * (default SEARCH_LEVELS).
+ *
+ * `deadline` (epoch ms, wall clock) is when the items must be on their way, however slow CoinGecko is: the pre-screen
+ * gets at most what is left until then (SCREEN_TIMEOUT_MS at most; skipped with under SCREEN_MIN_MS left), verdicts
+ * are started only with GRADE_MIN_MS left, and at the deadline the items go out with the verdicts that are in; one
+ * that comes back later is not applied. `complete` is false when a step was left out or cut short that way, or the
+ * pre-screen failed: the caller keeps such an answer only briefly, and the next request, which finds the verdicts that
+ * did come back cached, finishes it.
  */
-export async function searchItems(s: Services, r: PoolListResponse, q: string, limit: number, opts: { levels?: number } = {}): Promise<SearchItem[]> {
+export async function searchItems(
+  s: Services,
+  r: PoolListResponse,
+  q: string,
+  limit: number,
+  opts: { levels?: number; deadline?: number } = {},
+): Promise<{ items: SearchItem[]; complete: boolean }> {
   const now = s.now();
-  const groups = await screenSearch(s, searchGroups(r, limit));
+  const { deadline } = opts;
+  // Wall clock, not `s.now()`: how much of the caller's waiting time is left.
+  const left = () => (deadline === undefined ? Infinity : deadline - Date.now());
+  const found = searchGroups(r, limit);
+  let groups = found;
+  if (found.length > 0 && left() >= SCREEN_MIN_MS)
+    groups = await screenSearch(s, found, deadline === undefined ? {} : { timeoutMs: Math.min(SCREEN_TIMEOUT_MS, left()) });
+  let complete = found.length === 0 || groups !== found;
   // First marks from the pool list and the pre-screen alone: look-alikes are among the items graded.
   const marks = markLookalikes(groups, now);
   const items: SearchItem[] = groups.map((g, i) => ({
@@ -279,6 +326,13 @@ export async function searchItems(s: Services, r: PoolListResponse, q: string, l
   // matches, not the exact-ticker copies of the token searched for (the route then keeps that answer only briefly).
   const targets = gradeTargets(items, q, opts.levels ?? SEARCH_LEVELS).map((i) => items[i]!);
   const graded = new Map<SearchItem, Graded>();
-  await addLevels(s, targets, targets.length, undefined, (item, v) => graded.set(item, { v }));
-  return settleSearch(groups, items, graded, q, now);
+  if (targets.length > 0 && left() < GRADE_MIN_MS) complete = false;
+  else {
+    let open = true;
+    const grading = addLevels(s, targets, targets.length, undefined, (item, v) => graded.set(item, { v }), { live: () => open });
+    if ((await within(grading, deadline)) === null) complete = false;
+    // From here on the items are as they go out: a verdict still on its way no longer touches them.
+    open = false;
+  }
+  return { items: settleSearch(groups, items, graded, q, now), complete };
 }

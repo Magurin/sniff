@@ -70,9 +70,10 @@ export interface FakeCg {
   failTimes: Record<string, number>;
   /**
    * endpoint name -> ms before the call is answered, e.g. { search_pools_wif: 5000 }. The wait is a `setTimeout`, so
-   * fake timers drive it, and it ends early (as a timeout) when the call's signal aborts.
+   * fake timers drive it, and it ends early (as a timeout) when the call's signal aborts. A list gives the wait of each
+   * call in turn, e.g. { search_pools_wif: [6000, 500] }; calls past its end are answered at once.
    */
-  delay: Record<string, number>;
+  delay: Record<string, number | number[]>;
 }
 
 /**
@@ -159,7 +160,9 @@ export function fakeCoinGecko(): FakeCg {
       const url = String(input instanceof Request ? input.url : input);
       fake.calls.push(url);
       const { name, label } = route(url);
-      if (fake.delay[name]) await wait(fake.delay[name]!, init?.signal);
+      const delay = fake.delay[name];
+      const ms = Array.isArray(delay) ? delay.shift() : delay;
+      if (ms) await wait(ms, init?.signal);
       let failure = fake.fail[name];
       if (failure === undefined && (fake.failTimes[name] ?? 0) > 0) {
         fake.failTimes[name]!--;

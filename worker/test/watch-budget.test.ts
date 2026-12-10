@@ -1,13 +1,13 @@
 // Workers Free plan budget (50 subrequests per invocation; fetches and Cache API calls both count) for the list routes
 // that grade tokens: POST /v1/watch/check and GET /v1/search. Every request runs in a fresh isolate (nothing in
 // memory) against one shared Cache API store, so every cache read is a subrequest, as on a cold Worker.
-// Fixtures: test/fixtures/cg/lists/{tokens_multi_watch,search_pools_wif}.json and lists/tokens/*.
+// Fixtures: test/fixtures/cg/lists/{tokens_multi_watch,search_pools_wif,search_pools_bonk}.json and lists/tokens/*.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SUBREQUEST_LIMIT, MemoryEdgeStore, WRITE_RESERVE } from "../src/lib/cache";
+import { DEFAULT_SUBREQUEST_LIMIT, MemoryEdgeStore, TTL, WRITE_RESERVE } from "../src/lib/cache";
 import { WATCH_RECOMPUTE_MAX, WATCH_SHARDS, watchSetKeys } from "../src/lists/watch";
-import { FIXTURES, harness, TEST_RPC } from "./helpers";
+import { FIXTURES, harness, LISTS_NOW, MINTS, TEST_RPC } from "./helpers";
 
 const WATCH_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_WATCH"), "utf8").trim());
 const V12_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_V12"), "utf8").trim());
@@ -247,5 +247,47 @@ describe("GET /v1/search on the Free plan", () => {
     await h2.get("/v1/search?q=wif");
     expect(h2.cg.calls).toHaveLength(0);
     expect(ops).toEqual([{ op: "match", key: "search:wif" }]);
+  });
+
+  it("bonk: a cold search grades seven of its eight matches, keeps that answer 30 s, and the next request grades the last", async () => {
+    const clock = { now: LISTS_NOW };
+    const edge = new MemoryEdgeStore(() => clock.now);
+    const ops = recordEdge(edge);
+    const at = () => {
+      const h = harness({ overrides: { edge } });
+      h.clock.now = clock.now;
+      return h;
+    };
+    /** Seconds the stored answer is fresh for. */
+    const ttl = () => ((JSON.parse(edge.store.get("search:bonk")!.body) as { exp: number }).exp - clock.now) / 1000;
+    let h = at();
+    const body = (await (await h.get("/v1/search?q=bonk")).json()) as any;
+    expect(h.cg.calls.length + ops.length).toBeLessThanOrEqual(MAX_PER_REQUEST);
+    expect(body.items).toHaveLength(8);
+    expect(body.items[0]).toMatchObject({ mint: MINTS.bonk, symbol: "Bonk", level: "NO_RED_FLAGS", lookalikeOf: null });
+    // The pool search's cache entry and the pre-screen cost three subrequests before any verdict (see the q=wif case):
+    // the last of the eight verdicts (BonkEarn, a loose match) runs out of them at its token-info call, so its tile
+    // has no badge yet. With room for every verdict all eight are graded (lists.test.ts).
+    const ungraded = body.items.filter((x: any) => x.level === null);
+    expect(ungraded).toHaveLength(1);
+    expect(ungraded[0]).toMatchObject({ symbol: "BERN", headline: null, lookalikeOf: null });
+    // The copies of Bonk are all marked, each with its level.
+    const copies = body.items.filter((x: any) => x.lookalikeOf);
+    expect(copies).toHaveLength(6);
+    expect(copies.every((x: any) => x.lookalikeOf.mint === MINTS.bonk && x.level !== null)).toBe(true);
+    expect(ops.filter((o) => o.op === "put").map((o) => o.key)).toEqual(expect.arrayContaining(["searchpools:bonk", "search:bonk"]));
+    expect(ttl()).toBe(TTL.partial);
+
+    // After those 30 s: no second pool search, the verdicts of the first request still cached (60 s), the last one
+    // graded, and the complete answer kept the full TTL.search.
+    clock.now += (TTL.partial + 5) * 1000;
+    h = at();
+    ops.length = 0;
+    const rebuilt = (await (await h.get("/v1/search?q=bonk")).json()) as any;
+    expect(h.cg.calls.length + ops.length).toBeLessThanOrEqual(MAX_PER_REQUEST);
+    expect(h.cg.calls.filter((u) => u.includes("/search/pools?"))).toEqual([]);
+    expect(rebuilt.items.filter((x: any) => x.level === null)).toEqual([]);
+    expect(rebuilt.items.map((x: any) => x.mint).sort()).toEqual(body.items.map((x: any) => x.mint).sort());
+    expect(ttl()).toBe(TTL.search);
   });
 });
