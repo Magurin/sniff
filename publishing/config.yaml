@@ -114,6 +114,9 @@ release:
         Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
         Jupiter.
       new_in_version: >-
+        0.5.2: a token that jumps hundreds of percent in its first days is at least Caution;
+        red flags show counts ("25/1,970 sold") instead of ratios; the Danger sheet puts the
+        hidden red flags right under the shown ones.
         0.5.1: search puts the real token first and labels copies "Look-alike of" / "Not the
         real $SYM"; the live demo picks a risky token that is still trading.
         0.5.0: a new "Borrows a famous name" check catches copycats of BONK, JUP, WIF and other
