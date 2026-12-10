@@ -330,7 +330,7 @@ Full (all signals, Analyst endpoints included):
   every CoinGecko answer recorded and replayed since, about 850 calls for labelling and grading):
   17 fresh launches whose pool was 1–2.4 days old when they died (13 dead, 4 rugged; 16 PumpSwap, one
   Meteora DAMM v2), 16 young tokens (pools 3–29 days old) still trading both ways near their peak,
-  16 copycats (13 from `/onchain/search/pools` for 14 famous names, plus SAVIOUR and Let's BONK named
+  16 copycats (14 from `/onchain/search/pools` for 14 famous names, plus SAVIOUR and Let's BONK named
   in the review; BonkEarn was named too but its single-word name "BonkEarn" is not a match), and 10
   more established tokens (MELANIA, PNUT, GOAT, MOODENG, GIGA, JupSOL, HNT, KMNO, W, SKR).
 - **Before and after on the same recorded answers** (worker 0.4.1 engine vs this one; DANGER /
@@ -376,6 +376,11 @@ Full (all signals, Analyst endpoints included):
   Holders who sell out move the price; a count that drops while the price holds is dust and bot wallets
   churning. A fall of 10% or more is now `danger` only with the main-pool price down ≥ 20% over 24 h or
   6 h (or unknown), else `warn`. Both tokens are now `CAUTION`; no dead or rugged token changed level.
+  Follow-up after this run: a price only "held" when the main pool traded in those 24 hours (≥ 20
+  trades or ≥ $1k of volume); a quiet pool reports a flat 0%, which now counts as unknown and keeps the
+  `danger`. That targets dead pools that went quiet after an earlier crash, such as GORF ($297) and
+  AMEP ($396), whose rows above still show the `warn` they had when graded; they keep their other
+  dangers, so no level can change. Quanticular and BABOON trade actively and are unaffected.
 - **Rule change 3: exit cost across pools** for established tokens whose liquidity is spread (the rule
   `market.liquidityUsd` already used): the listed pools that pay out SOL, USDC or USDT and are not fake,
   lopsided, drained or bonding curves count as parallel liquidity, `X / (ΣQ + X)`. BONK's $1,000 sell
@@ -446,11 +451,11 @@ Full (all signals, Analyst endpoints included):
   which flipped between levels run to run, is now `NO_RED_FLAGS` at both depths: its low GeckoTerminal
   score is `info` for established tokens and its mint authority is issuer-backed (CoinGecko category
   "Liquid Staking Tokens").
-- **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 51
+- **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 110
   tokens (P\*\*S, FUNNY, FOLD: full-only signals) and is never lower by construction.
 - **Samples are not independent, and it is one day.** Many failed tokens reuse names (UBF, USOV, AU79)
   and probably come from a few deployers; one token per symbol and label is kept. Everything was
-  labelled and graded within two days, on one market regime. Nine young tokens is a small control.
+  labelled and graded within two days, on one market regime. 25 young tokens is a small control.
 
 ## Calibration done with this backtest
 

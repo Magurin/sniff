@@ -11,7 +11,7 @@ import type {
 } from "../coingecko/types";
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
 import type { CoinMeta } from "./coins";
-import { famousBorrowed } from "./famous";
+import { famousBorrowed, issuerPrefixed } from "./famous";
 import { exitImpactPct, payoutPools, realReserveUsd, saneTotalUsd, sellImpactPct, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
@@ -66,7 +66,8 @@ export const T = {
   uniqueBuyers: { warnRatio: 0.2, minBuys24h: 50 },
   // Holder counts jitter by a few tenths of a percent; only a real decline is a warning.
   // v1.4: danger also needs the main-pool price down at least 20% over 24 h or 6 h (see holdersTrend).
-  holdersTrend24hPct: { warn: -2, danger: -10, dangerNeedsPriceChangePct: -20 },
+  // The price only "held" when the main pool actually traded in those 24 h (a quiet pool reports 0%).
+  holdersTrend24hPct: { warn: -2, danger: -10, dangerNeedsPriceChangePct: -20, priceHeldMinTxH24: 20, priceHeldMinVolumeUsdH24: 1_000 },
   insiderPnlPct: { warn: 1_900 }, // +1900% = position worth 20x its cost
   largeSellShareOfLiquidityPct: { warn: 5 },
   largeSellMinLiquidityUsd: 1_000,
@@ -487,13 +488,16 @@ export function establishedByStanding(f: Facts): boolean {
 /**
  * v1.4 (fast, no network call): the name or ticker uses a famous Solana token's (`famous.ts`: "Bonk Level Saviour",
  * "BONK2.0", "cat wif sword") and the mint is not that token's. Warn while the token is young
- * (main pool under 30 days) or thin (liquidity under $50k), when copycats do their damage; otherwise a note. Silent
+ * (main pool under 30 days, or age unknown) or thin (liquidity under $50k, or unknown), when copycats do their
+ * damage; otherwise a note. Silent
  * for tokens established by their own standing (rank or a deep long-lived pool) and issuer-backed ones (e.g. Jupiter
- * Staked SOL, Jupiter USD), whose names name their issuer.
+ * Staked SOL, Jupiter USD), whose names name their issuer; also for the issuer's own products named with its prefix
+ * ("jupiter lend JUPUSD") once GeckoTerminal verified them, CoinGecko lists them and their pool is a month old.
  */
 export function borrowedName(f: Facts): RichSignal | null {
-  const b = famousBorrowed(f.mint, f.token.name ?? f.info?.name, f.token.symbol ?? f.info?.symbol);
-  if (!b || establishedByStanding(f) || isIssuerBacked(f)) return null;
+  const name = f.token.name ?? f.info?.name;
+  const b = famousBorrowed(f.mint, name, f.token.symbol ?? f.info?.symbol);
+  if (!b || establishedByStanding(f) || isIssuerBacked(f) || issuerProduct(f, name)) return null;
   const { famous, term } = b;
   const age = mainPoolAgeDays(f);
   const liq = realLiquidityUsd(f);
@@ -506,6 +510,14 @@ export function borrowedName(f: Facts): RichSignal | null {
     return sig("borrowed_name", "warn", "Borrows a famous name", `${detail} Copycats like this, while ${why}, count on buyers mixing them up.`, famous.symbol, SRC.token, `Uses ${famous.name}'s name, but it is not ${famous.symbol}`);
   }
   return sig("borrowed_name", "info", "Borrows a famous name", `${detail} It has its own trading history; make sure it is the token you mean.`, famous.symbol, SRC.token);
+}
+
+/**
+ * A famous issuer's own product, named with its prefix ("Jupiter Lend USDC", "Jito Staked SOL"): only with a
+ * GeckoTerminal check mark, a CoinGecko listing and an established pool, since a prefix alone is easy to copy.
+ */
+function issuerProduct(f: Facts, name: string | null | undefined): boolean {
+  return f.info?.gt_verified === true && !!coinIdOf(f) && isEstablished(f) && issuerPrefixed(name) !== null;
 }
 
 function humanAge(ms: number): string {
@@ -890,9 +902,12 @@ export function holdersTrend(f: Facts): RichSignal | null {
   // v1.4: a fast fall is a danger only while the price falls too (or its change is unknown). Holders who sell out
   // move the price; a count that drops while the price holds is dust and bot wallets churning (backtest: young
   // tokens trading both ways lost 14–17% of holders in a day at +17% and −2%, dead ones 44–100% as the price
-  // collapsed).
+  // collapsed). A pool that barely traded reports a flat 0%: its change counts as unknown.
+  const tx = f.mainPool?.attrs.transactions?.h24;
+  const vol = num(f.mainPool?.attrs.volume_usd?.h24);
+  const traded = (tx?.buys ?? 0) + (tx?.sells ?? 0) >= T.holdersTrend24hPct.priceHeldMinTxH24 || (vol ?? 0) >= T.holdersTrend24hPct.priceHeldMinVolumeUsdH24;
   const pc = [basePriceChange(f, "h24"), basePriceChange(f, "h6")].filter((x): x is number => x !== null);
-  const priceHeld = pc.length > 0 && Math.min(...pc) > T.holdersTrend24hPct.dangerNeedsPriceChangePct;
+  const priceHeld = traded && pc.length > 0 && Math.min(...pc) > T.holdersTrend24hPct.dangerNeedsPriceChangePct;
   if (ch24 <= T.holdersTrend24hPct.danger && !priceHeld)
     return sig("holders_trend", "danger", "Holders leaving fast", `Holder count fell ${pctShort(-ch24)} in 24 hours.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
   if (ch24 <= T.holdersTrend24hPct.danger)

@@ -226,7 +226,7 @@ All paths are under `/onchain/networks/solana`.
 
 | Endpoint | Plan | Signals / fields | Code |
 |---|---|---|---|
-| `/tokens/{mint}?include=top_pools&include_composition=true` | any | market block, main pool, `liquidity`, `fake_liquidity`, `pool_age`, `price_spike`, `price_crash`, `fdv_liquidity`, `exit_cost`, `sell_pressure`, `few_sellers`, `unique_buyers`; pools' share of supply for `top10_share` | `src/verdict/pools.ts`, `src/verdict/signals.ts` |
+| `/tokens/{mint}?include=top_pools&include_composition=true` | any | market block, main pool, `liquidity`, `fake_liquidity`, `pool_age`, `price_spike`, `price_crash`, `fdv_liquidity`, `exit_cost`, `sell_pressure`, `few_sellers`, `unique_buyers`, `borrowed_name` (name and ticker; list in `src/verdict/famous.ts`); pools' share of supply for `top10_share` | `src/verdict/pools.ts`, `src/verdict/signals.ts` |
 | `/tokens/{mint}/info` | any | `mint_authority`, `freeze_authority`, `honeypot`, `top10_share`, `top40_share`, `dev_share`, `gt_score`, `bonding_curve`; holders count and distribution | `src/verdict/signals.ts`, `src/routes/token.ts` |
 | `/pools/{pool}?include=base_token,quote_token,dex&include_volume_breakdown=true` | any | pool → mint resolution; `lp_unlocked` and sell-volume context (full) | `src/verdict/service.ts` |
 | `/tokens/{mint}/ohlcv/hour?limit=168` | paid | `drawdown` (full; the cached `/chart?tf=hour` is used when present) | `src/verdict/service.ts` |
@@ -263,13 +263,13 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `price_crash` (main pool, 24 h or 6 h, not established) | ≤ −50% | ≤ −80% |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
 | `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established; left out when `borrowed_name` already warns about that coin) | yes | same X account |
-| `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, or issuer-backed tokens) | main pool < 30 days or liquidity < $50k (`info` otherwise) | — |
+| `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; look-alike letters, zero-width or combining characters and 0/1/3/4/5/7 digit swaps are folded first; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, issuer-backed tokens, or an issuer's own product named with its prefix, e.g. "Jupiter Lend …", when gt-verified, listed and established) | main pool < 30 days or liquidity < $50k, or either unknown (`info` otherwise) | — |
 | `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims) | > 100 | > 500 |
 | `gt_score` (a fair score is shown only for established tokens) | < 40 | < 15 |
 | `bonding_curve` (still on a launchpad curve; replaces `launchpad`) | info | — |
 | `exit_cost` (price impact of a $1,000 sell; v1.4: across pools for spread established tokens, see below) | > 5% | > 20% |
 | `unique_buyers` (24 h buyers ÷ buys, at least 50 buys) | < 0.2 | — |
-| `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, else a warn) | ≤ −2% | ≤ −10% and price falling |
+| `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, or the pool barely traded (< 20 trades and < $1k in 24 h), else a warn) | ≤ −2% | ≤ −10% and price falling |
 | `top_holders_labeled` | info (context; never re-grades) | — |
 | `insider_pnl` (top-5 wallet up 20×) | yes | — |
 | `early_traders_exited` (3 of top 5 sold out) | info | — |
@@ -289,7 +289,7 @@ Combining the signals into a level:
 - **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority` and `freeze_authority` at `info`. Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.
 - Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
 - `partial` (an info or coin call failed): never `NO_RED_FLAGS` (at least `CAUTION`, "Some checks could not run right now"), cached 10 s.
-- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, few sellers, impersonation, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). On a bonding curve the thin-liquidity headline reads "Still on a bonding curve". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
+- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, few sellers, impersonation, borrowed name, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). On a bonding curve the thin-liquidity headline reads "Still on a bonding curve". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
 - `score` is informational and always stays inside its level's band: DANGER 1–30, CAUTION 31–69, NO_RED_FLAGS 70–100.
 
 Pool liquidity (`PoolView.liquidityUsd`, `realReserveUsd`): with composition known and outside a bonding curve, the reserve but at most twice the SOL/USDC side, since that side is what pays a seller; a lopsided pool counts twice its smaller side. A pool whose SOL was pulled but still lists $24k of reserve (mostly token) therefore counts ~$0, not $24k.
