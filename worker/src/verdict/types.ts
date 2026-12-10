@@ -22,7 +22,16 @@ export type SignalId =
   | "early_traders_exited"
   | "large_sells"
   | "liquidity_removed"
-  | "price_spike";
+  | "price_spike"
+  // v1.2
+  | "few_sellers"
+  | "price_crash"
+  | "drawdown"
+  | "fake_liquidity"
+  | "impersonation"
+  | "lp_unlocked"
+  | "top40_share"
+  | "bonding_curve";
 
 export interface Signal {
   id: SignalId;
@@ -66,7 +75,16 @@ export interface VerdictResponse {
     priceChange: { m5: string | null; h1: string | null; h24: string | null };
     mainPool: { address: string; dex: string; name: string; createdAt: string | null } | null;
   };
-  verdict: { level: Level; score: number; headline: string; depth: Depth };
+  verdict: {
+    level: Level;
+    score: number;
+    headline: string;
+    depth: Depth;
+    /** v1.2: a core CoinGecko call (token info, coin listing) failed and some checks were skipped. */
+    partial: boolean;
+    /** v1.2, full depth only: the level the fast check gives on the same data (never above `level`). */
+    fastLevel?: Level;
+  };
   signals: Signal[];
   exit: { impactPct100: string | null; impactPct1000: string | null };
   community: Community;

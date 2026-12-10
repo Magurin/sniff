@@ -1,39 +1,55 @@
-## Reading these numbers
+## Reading these numbers (contract v1.2 engine)
 
-- **The dead set is partly easy.** A token whose price collapses usually drains its pool, so most dead
-  tokens are `DANGER` because their main pool holds under $10k. That is a true statement about the
-  token, but it overlaps with what the label measures. The informative cases are the dead tokens whose
-  pool still held at least $10k when labelled (the "deepest first" picks): UBF `RZJskm…` (≈ $750k pool,
-  FDV ≈ $130M, price −97% from its peak) is only `CAUTION`, on FDV/liquidity and few distinct buyers in
-  fast mode and large sells in full mode; P=NIS is `CAUTION` on modest liquidity; Rockstar, JOB and
-  CBUCKS are `DANGER` on holder concentration or a collapsed holder count. The engine has no
-  "price fell 90% from its peak" signal, on purpose for now: it would need pool OHLCV on every verdict.
-- **Rugs older than a day lose their best signal.** `liquidity_removed` only looks at the last 24 hours
-  of `liquidity_events`, so the two rugs pulled on 2026-12-08 are `DANGER` for a pool with $0 left, not
-  for the withdrawal itself. `liquidity_events` exists only for PumpSwap and Meteora DAMM v2 pools.
-- **No healthy-but-young control group.** The set has established tokens and failed ones, nothing in
-  between, so it does not measure how often a fresh legitimate launch is called `CAUTION`/`DANGER`, or
-  how often a fresh token that later fails is called `NO_RED_FLAGS`. The live `/discover` list showed
-  why this matters: an 11-hour-old pump.fun token up 2,788% in 24 h was `NO_RED_FLAGS` with the young
-  pool as its only warning. Since then (contract v1.1) a token that is not established and whose main
-  pool is younger than 24 hours is at least `CAUTION`, and a 24 h rise of 300% or more on such a token
-  adds a `price_spike` warning. These rules come from that example, not from this labelled set.
-- **Samples are not independent.** Many failed tokens reuse names (UBF, ACR, USOV, AU79) and probably
-  come from a few deployers; the set keeps one token per symbol and label, which limits but does not
-  remove this. Everything was labelled and graded within one day, on one market regime.
+- **The dead set is now easy, partly by construction.** A token is labelled *dead* when its last hourly
+  close is at least 90% below its peak, and v1.2 adds `price_crash` (24 h / 6 h fall) and, at full
+  depth, `drawdown` (fall from the 7-day peak). Those signals measure nearly what the label measures,
+  so the dead row says little about them; it does show they fire. `drawdown` is danger on 23 of the
+  25 dead/rugged tokens and `price_crash` on 19. The informative cases are the dead tokens whose pool
+  still held real money: **UBF `RZJskm…`** (≈ $750k pool, −97% in 6 hours) was `CAUTION` under v1.1
+  and is now `DANGER` at both depths; **P=NIS** is `CAUTION` at fast (modest liquidity, exit cost) and
+  `DANGER` at full only through `drawdown` (−93% from its 7-day peak). Only these two owe their
+  `DANGER` to v1.2 signals alone; the other 23 already had a v1.1 danger (thin or drained pool,
+  concentration, liquidity removal) as well.
+- **Young-healthy control group.** Nine 3–14-day-old tokens that were still trading both ways near
+  their peak. Full depth: 2 `NO_RED_FLAGS`, 6 `CAUTION`, 1 `DANGER`; fast: 4, 4, 1. The v1.1 engine,
+  run on the same recorded answers at fast depth, gave 3, 5, 1: the v1.2 fast signals raised no new
+  warning on this group, and one token (FOLD) went from `CAUTION` to `NO_RED_FLAGS` because its pool's
+  share of supply now comes out of the top-10 figure (32% → 23%). Most `CAUTION`s are modest liquidity
+  ($28k–44k pools) with its exit cost: true of small pools, and v1.1 rules. At full depth the new
+  `top40_share` warned on three of the nine (FUNNY 81%, BEANCAT 81%, ANSEM 92%), which is what moved
+  FUNNY from `NO_RED_FLAGS` (fast) to `CAUTION` (full); FOLD's full `CAUTION` comes from two large
+  sells. **ANSEM** is `DANGER` and counts as a miss: CoinGecko puts 98% of its supply in the 10 largest
+  wallets, 90% after its pool. That is a real concentration (v1.1 said the same), so either the label
+  is too generous or the token is riskier than its chart; we left it as a miss rather than relabel it.
+- **Finding the control group was itself a result.** The first pass (unlisted, pool 3–10 days old,
+  reserve and 24 h volume ≥ $50k, all DEXes) checked 41 candidates and found one organic token. The
+  rest were (a) "staircase" PumpSwap pools climbing ~1% an hour with almost no down candles and 9–35
+  distinct traders a day (USOV, GOTF, FODF, ABR, USOI, UOX: the same ticker families as the dead set),
+  and (b) concentrated-liquidity pools held flat at 0.2–0.3% hourly volatility under borrowed names
+  (MONERO, NIGHT, IOTA, KAS, NEAR, ZEC, ALGO, Ethereum, TRC20-USDT...), the pattern `fake_liquidity`
+  and `impersonation` target. The method now requires two-way price movement and a PumpSwap pass with
+  lower floors; we did not grade the rejected candidates, so this run does not measure how v1.2 rates
+  them.
+- **Established tokens.** 16 of 17 `NO_RED_FLAGS` at both depths. **ORCA** is `CAUTION`: CoinGecko
+  reports its mint authority as active, which v1.1 excused with the stablecoin wording ("issuer-backed
+  tokens such as stablecoins") and v1.2 shows as a warning explained by the team's control of supply,
+  plus 48 sells per buy in the last hour on its main pool. **mSOL**, which flipped between levels run
+  to run, is now `NO_RED_FLAGS` at both depths: its low GeckoTerminal score is `info` for established
+  tokens and its mint authority is issuer-backed (CoinGecko category "Liquid Staking Tokens").
+- **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 51
+  tokens (P=NIS, FUNNY, FOLD: full-only signals) and is never lower by construction.
+- **Samples are not independent, and it is one day.** Many failed tokens reuse names (UBF, USOV, AU79)
+  and probably come from a few deployers; one token per symbol and label is kept. Everything was
+  labelled and graded within two days, on one market regime. Nine young tokens is a small control.
 
 ## Calibration done with this backtest
 
-- First run (same rules, before this change): 41/42 hits at both depths. The miss was **DRIFT**,
-  `DANGER` for "thin liquidity": its largest pool held $7k of the $117k it has across pools, and the
-  single-pool estimate of a $1,000 sell was 37%. A real Jupiter quote for a $1,000 DRIFT sell, routed
-  over four pools, returned $933 (6.7% cost). Change: for established tokens whose total reserve is at
-  least twice the main pool's, `liquidity` is graded on the total and the single-pool `exit_cost` is
-  capped at `warn`. DRIFT is now `NO_RED_FLAGS` with an exit-cost warning, which matches the quote.
-  Unlisted tokens keep the main-pool view (their totals can include fake-reserve pools).
-- No threshold in `T` was changed: nothing in this set argued for a specific new value, and tuning
-  thresholds to 42 tokens from one day would fit noise.
-- Left as is: **mSOL** flips between `NO_RED_FLAGS` and `CAUTION` from run to run (sells 2–4× buys in
-  the last hour on its main pool, a large sell, a GeckoTerminal score under 40; in the final run fast
-  was `NO_RED_FLAGS` and full `CAUTION`). It counts as a hit, but for a liquid-staking token it is a
-  weak alarm. `sell_pressure` stays uncapped for every token because it is also how a dump looks.
+- v1.1 (2026-12-09): **DRIFT** was `DANGER` for "thin liquidity" (its largest pool held $7k of the
+  $117k it has across pools). Since then, for established tokens whose total reserve is at least twice
+  the main pool's, `liquidity` is graded on the total and `exit_cost` is capped at `warn`.
+- v1.2 (2026-12-10), after the first run of this set: `few_sellers` warned on two established tokens
+  (POPCAT 0.34, DRIFT 0.32 sellers per buyer on one pool). Long-listed tokens trade through aggregators
+  and bots, so `few_sellers` is now `info` for established tokens, like `unique_buyers`. Both are
+  `NO_RED_FLAGS` again. No threshold in `T` was tuned to this set: the v1.2 thresholds come from the
+  review's named examples (STRN, JOSE, MONERO, ETCHY for `few_sellers`; UBF, RUMORS for `price_crash`)
+  and the 20 trending pools recorded with the fixtures, none of which `few_sellers` flags.

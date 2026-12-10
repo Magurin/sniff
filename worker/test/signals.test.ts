@@ -45,6 +45,9 @@ function facts(o: { token?: Partial<TokenAttributes>; info?: Partial<InfoAttrs> 
     topTraders: o.topTraders ?? null,
     trades: o.trades ?? null,
     liquidityEvents: o.liquidityEvents ?? null,
+    coin: o.coin ?? null,
+    lookalike: o.lookalike,
+    closes: o.closes ?? null,
   };
 }
 
@@ -93,30 +96,43 @@ describe("fast signals", () => {
     expect(sevOf(S.devShare(facts({ info: { developer_holding_percentage: v } })))).toBe(want);
   });
 
-  it("sell pressure by counts (fast) and by volume (full)", () => {
+  it("sell pressure is graded on trade counts at both depths; volume only adds context", () => {
     const tx = (buys: number, sells: number) => ({ transactions: { h1: { buys, sells } } });
     expect(sevOf(S.sellPressure(facts({ pool: tx(10, 20) })))).toBe("ok");
     expect(sevOf(S.sellPressure(facts({ pool: tx(10, 21) })))).toBe("warn");
     expect(sevOf(S.sellPressure(facts({ pool: { ...tx(5, 25), price_change_percentage: { h1: "-10" } } })))).toBe("warn");
     expect(sevOf(S.sellPressure(facts({ pool: { ...tx(5, 25), price_change_percentage: { h1: "-35" } } })))).toBe("danger");
     expect(S.sellPressure(facts({ pool: tx(2, 10) }))).toBeNull(); // too little activity
+    // Same counts (50/50) with a lopsided volume breakdown from the pool detail: same grade, volume in the text.
     const full = S.sellPressure(facts({ poolDetail: { address: "x", buy_volume_usd: { h1: "1000" }, sell_volume_usd: { h1: "3000" } } }))!;
-    expect(full.severity).toBe("warn");
-    expect(full.source).toBe("pools/{pool}");
+    expect(full.severity).toBe("ok");
+    expect(full.detail).toMatch(/By volume, \$3k was sold and \$1k bought/);
+    expect(full.source).toBe("tokens/{mint}?include=top_pools");
   });
 
   it.each([["10000000", "ok"], ["10000001", "warn"], ["50000001", "danger"]] as const)("FDV %s / $100k liquidity -> %s", (fdv, want) => {
     expect(sevOf(S.fdvToLiquidity(facts({ token: { fdv_usd: fdv } })))).toBe(want);
   });
 
-  it.each([[14, "danger"], [19.74, "warn"], [39, "warn"], [40, "ok"], [null, null]] as const)("gt_score %s -> %s", (v, want) => {
+  it.each([[14, "danger"], [19.74, "warn"], [39, "warn"], [40, null], [null, null]] as const)("gt_score %s -> %s", (v, want) => {
     expect(sevOf(S.gtScore(facts({ info: { gt_score: v } })))).toBe(want);
   });
 
-  it("launchpad: info only while on the bonding curve", () => {
-    expect(sevOf(S.launchpad(facts({ info: { launchpad_details: { completed: false, graduation_percentage: 42 } } })))).toBe("info");
-    expect(S.launchpad(facts({ info: { launchpad_details: { completed: true } } }))).toBeNull();
-    expect(S.launchpad(facts())).toBeNull();
+  it("gt_score: a fair score is shown (and counted) only for established tokens; for them a low one is info", () => {
+    const listed = { coingecko_coin_id: "x", gt_verified: true };
+    expect(sevOf(S.gtScore(facts({ info: { gt_score: 60, ...listed } })))).toBe("ok");
+    expect(computeSignals(facts({ info: { gt_score: 35, ...listed } }), "fast").find((x) => x.id === "gt_score")).toMatchObject({ severity: "info", why: expect.stringMatching(/long-listed/) });
+    expect(computeSignals(facts({ info: { gt_score: 60 } }), "fast").find((x) => x.id === "gt_score")).toBeUndefined();
+  });
+
+  it("bonding_curve: info only while on the bonding curve (replaces launchpad)", () => {
+    expect(sevOf(S.bondingCurve(facts({ info: { launchpad_details: { completed: false, graduation_percentage: 42 } } })))).toBe("info");
+    expect(S.bondingCurve(facts({ info: { launchpad_details: { completed: true } } }))).toBeNull();
+    expect(S.bondingCurve(facts())).toBeNull();
+    // Thin liquidity is what a curve is: the headline names the cause.
+    const curve = facts({ dex: "pump-fun", pool: { reserve_in_usd: "5000", base_token_liquidity_usd: "4900", quote_token_liquidity_usd: "100" } });
+    expect(S.liquidity(curve)).toMatchObject({ severity: "danger", headline: "Still on a bonding curve" });
+    expect(headlineOf(computeSignals(curve, "fast"), "DANGER")).toBe("Still on a bonding curve");
   });
 
   it("exit cost from pool composition (constant product)", () => {
@@ -229,15 +245,40 @@ describe("combination rules", () => {
     expect(out).toEqual(["z", "y", "c", "a", "b"]);
   });
 
-  it("authority signals drop to info only for issuer-backed tokens (CoinGecko-listed and gt_verified)", () => {
-    const issuer = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", gt_verified: true, coingecko_coin_id: "usd-coin" } }), "fast");
-    expect(issuer.find((x) => x.id === "mint_authority")).toMatchObject({ severity: "info", why: expect.stringMatching(/stablecoins/) });
-    expect(issuer.find((x) => x.id === "freeze_authority")!.severity).toBe("info");
+  const coin = (categories: string[], rank: number | null = 100) => ({ id: "c", symbol: "c", name: "C", rank, categories, twitter: null, solanaMint: null });
+
+  it("authority signals drop to info only for issuer-backed tokens (listed, verified, issuer category)", () => {
+    const both = { mint_authority: "yes", freeze_authority: "yes", gt_verified: true, coingecko_coin_id: "usd-coin" };
+    for (const cat of ["Stablecoins", "Liquid Staking Tokens", "Wrapped-Tokens", "Bridged-Tokens"]) {
+      const issuer = computeSignals(facts({ info: both, coin: coin(["Solana Ecosystem", cat]) }), "fast");
+      expect(issuer.find((x) => x.id === "mint_authority"), cat).toMatchObject({ severity: "info", why: expect.stringMatching(/stablecoins/) });
+      expect(issuer.find((x) => x.id === "freeze_authority")!.severity).toBe("info");
+    }
     for (const info of [{ gt_verified: true }, { coingecko_coin_id: "some-coin" }, {}]) {
-      const out = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", ...info } }), "fast");
+      const out = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", ...info }, coin: coin(["Stablecoins"]) }), "fast");
       expect(out.find((x) => x.id === "mint_authority")!.severity, JSON.stringify(info)).toBe("danger");
       expect(out.find((x) => x.id === "freeze_authority")!.severity, JSON.stringify(info)).toBe("warn");
     }
+  });
+
+  it("an established, verified project token keeps mint authority as a warning, not explained as a stablecoin (SKR)", () => {
+    const out = computeSignals(facts({ info: { mint_authority: "yes", gt_verified: true, coingecko_coin_id: "seeker" }, coin: coin(["Infrastructure", "Solana Ecosystem"], 312) }), "fast");
+    const m = out.find((x) => x.id === "mint_authority")!;
+    expect(m.severity).toBe("warn");
+    expect(m.why).toMatch(/team/);
+    expect(m.why).not.toMatch(/stablecoin|issuer/i);
+  });
+
+  it("v1.2: a listing makes a token established only with a month-old main pool or a top-1000 rank", () => {
+    const listed = { coingecko_coin_id: "funny-money-2", gt_verified: true };
+    const young = { pool_created_at: new Date(NOW - 8 * 24 * H).toISOString() };
+    expect(S.isEstablished(facts({ info: listed, pool: young }))).toBe(false);
+    expect(S.isEstablished(facts({ info: listed, pool: young, coin: coin([], 3640) }))).toBe(false);
+    expect(S.isEstablished(facts({ info: listed, pool: young, coin: coin([], 312) }))).toBe(true);
+    expect(S.isEstablished(facts({ info: listed }))).toBe(true); // default pool: 30 days old
+    expect(S.needsCoin(facts({ info: listed, pool: young }))).toBe(true);
+    expect(S.needsCoin(facts({ info: listed }))).toBe(false);
+    expect(S.needsCoin(facts({ info: { ...listed, mint_authority: "yes" } }))).toBe(true);
   });
 
   it("established tokens: concentration and FDV/liquidity become info with a why; scam patterns are never capped", () => {
@@ -346,9 +387,12 @@ describe("v1.1 young tokens", () => {
   it("an old pool keeps NO_RED_FLAGS", () => {
     expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "ok")], young)).toBe("NO_RED_FLAGS");
   });
-  it("established tokens keep NO_RED_FLAGS", () => {
-    const listed = facts({ info: { coingecko_coin_id: "x", gt_verified: true }, pool: { pool_created_at: new Date(NOW - 10 * H).toISOString() } });
-    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "warn")], listed)).toBe("NO_RED_FLAGS");
+  it("established tokens keep NO_RED_FLAGS; a listing alone no longer makes a 10-hour-old token established", () => {
+    const young10h = { pool_created_at: new Date(NOW - 10 * H).toISOString() };
+    const ranked = facts({ info: { coingecko_coin_id: "x", gt_verified: true }, pool: young10h, coin: { id: "x", symbol: "x", name: "X", rank: 42, categories: [], twitter: null, solanaMint: null } });
+    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "warn")], ranked)).toBe("NO_RED_FLAGS");
+    const listedOnly = facts({ info: { coingecko_coin_id: "x", gt_verified: true }, pool: young10h });
+    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "warn")], listedOnly)).toBe("CAUTION");
   });
   it("never lowers DANGER", () => {
     expect(youngPoolFloor("DANGER", [s("pool_age", "warn")], young)).toBe("DANGER");

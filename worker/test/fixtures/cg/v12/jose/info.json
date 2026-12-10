@@ -1,0 +1,56 @@
+{
+  "data": {
+    "id": "solana_13wdWvv6xqCXpSC8enqZLZ66ruHpGWoMVYEcciVLGDhc",
+    "type": "token",
+    "attributes": {
+      "address": "13wdWvv6xqCXpSC8enqZLZ66ruHpGWoMVYEcciVLGDhc",
+      "name": "The Hero Father",
+      "symbol": "JOSE",
+      "decimals": 6,
+      "image_url": "https://assets.geckoterminal.com/2yhetm5pgga3ezastlcbk23kc7es",
+      "image": {
+        "thumb": "https://assets.geckoterminal.com/7yfckjwvus63xe0ftglc4dhvu5a7",
+        "small": "https://assets.geckoterminal.com/gu92bu6wxkm6znkbrndgb8gol7o8",
+        "large": "https://assets.geckoterminal.com/2yhetm5pgga3ezastlcbk23kc7es"
+      },
+      "banner_image_url": null,
+      "coingecko_coin_id": null,
+      "websites": [
+        "https://www.tiktok.com/search/video?q=father%2520crashes%2520school&t=1796807176723"
+      ],
+      "discord_url": null,
+      "farcaster_url": null,
+      "zora_url": null,
+      "telegram_handle": null,
+      "twitter_handle": "dihllua/status/2130599936282484974",
+      "description": "Created on https://rapidlaunch.io\nCreated on https://www.tiktok.com/search/video?q=father%20crashes%20school&t=1796807176723",
+      "gt_score": 69.35064935064935,
+      "gt_score_details": {
+        "pool": 65.714,
+        "transaction": 100,
+        "creation": 0,
+        "info": 60,
+        "holders": 62.5
+      },
+      "gt_verified": false,
+      "categories": [],
+      "gt_category_ids": [],
+      "holders": {
+        "count": 9,
+        "distribution_percentage": {
+          "top_10": "4.1244",
+          "11_20": null,
+          "21_40": null,
+          "rest": "95.8756"
+        },
+        "last_updated": "2026-12-10T00:57:19Z"
+      },
+      "mint_authority": "no",
+      "freeze_authority": "no",
+      "is_honeypot": "unknown",
+      "is_nsfw": false,
+      "developer_address": "5eC6xzdoSZffr3PY9Lxa3ADKZSXn81CEgvBaNqd5mcNh",
+      "developer_holding_percentage": "0.0"
+    }
+  }
+}

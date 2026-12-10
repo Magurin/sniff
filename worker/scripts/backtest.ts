@@ -2,17 +2,20 @@
 //
 //   pnpm backtest -- --label   find and label dead/rugged Solana tokens from price history and liquidity
 //                              events, verify the established mints, and freeze them in scripts/backtest-set.json
+//   pnpm backtest -- --label-young   add the young-healthy control group to the frozen set (keeps the rest)
 //   pnpm backtest              run the real engine (fast and full) on the frozen set, write ../docs/backtest.md
 //
 // Needs COINGECKO_API_KEY (Pro/Analyst) in .dev.vars. Requests are spaced to stay well under 500 calls/min.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// With BACKTEST_CACHE=<dir>, raw responses are kept on disk and replayed: re-grading after an engine change is free.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LIQUIDITY_EVENT_DEXES } from "../src/coingecko/client";
 import { idToAddress, isToken, type PoolListResponse, type TokenAttributes } from "../src/coingecko/types";
 import type { Env } from "../src/env";
 import { num, pctShort, usdShort } from "../src/lib/num";
 import { makeServices, type Services } from "../src/services";
-import { computeVerdict } from "../src/verdict/service";
+import { computeVerdicts } from "../src/verdict/service";
 import type { Level, VerdictResponse } from "../src/verdict/types";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -22,7 +25,7 @@ const DOC_FILE = join(ROOT, "..", "docs", "backtest.md");
 
 // ---------------------------------------------------------------- set
 
-type Label = "established" | "dead" | "rugged";
+type Label = "established" | "dead" | "rugged" | "young-healthy";
 
 interface Entry {
   mint: string;
@@ -35,6 +38,9 @@ interface Entry {
 interface BacktestSet {
   labelledAt: string;
   method: string;
+  /** When and how the young-healthy control group was added (v1.2). */
+  youngLabelledAt?: string;
+  youngMethod?: string;
   entries: Entry[];
 }
 
@@ -80,6 +86,32 @@ const RULE = {
   minDeep: 8,
 } as const;
 
+/** Young-healthy control group: young unlisted tokens that survived their first days with real trading. */
+const YOUNG = {
+  minAgeHours: 72,
+  maxAgeHours: 240,
+  minReserveUsd: 50_000,
+  minVolume24hUsd: 50_000,
+  /** Second, wider pass (PumpSwap only, CoinGecko-listed tokens allowed): the first found almost no organic tokens. */
+  wide: { maxAgeHours: 336, minReserveUsd: 20_000, minVolume24hUsd: 20_000 },
+  /** Last hourly close at least this share of the highest hourly close (first candle skipped). */
+  maxDrawdownPct: 50,
+  /** Hourly candles with trading, out of the last 72: the pool traded through its first days. */
+  minActiveHours72: 60,
+  /**
+   * Two-way price discovery over the last 72 hours: hourly log-return volatility and candles closing down.
+   * Excludes "staircase" charts (a steady climb at ~1% hourly volatility, the pattern of bot-run pumps) and
+   * concentrated-liquidity pools held flat.
+   */
+  minHourlyVolPct: 3,
+  minDownCandles72: 25,
+  maxHistoryChecks: 75,
+
+  target: 10,
+} as const;
+
+const YOUNG_METHOD = `Candidates are unlisted Solana tokens (no CoinGecko coin id) from \`/onchain/pools/megafilter\` with a pool created ${YOUNG.minAgeHours / 24}–${YOUNG.maxAgeHours / 24} days before labelling and reserve ≥ ${usdShort(YOUNG.minReserveUsd)}, sorted by 24 h transactions and 24 h volume. A token is **young-healthy** when its pool still holds ≥ ${usdShort(YOUNG.wide.minReserveUsd)} and traded ≥ ${usdShort(YOUNG.wide.minVolume24hUsd)} in the last 24 h, it traded in at least ${YOUNG.minActiveHours72} of the last 72 hourly candles, its last hourly close is at most ${YOUNG.maxDrawdownPct}% below its highest hourly close (first candle skipped), and its price moved both ways (hourly volatility ≥ ${YOUNG.minHourlyVolPct}% and ≥ ${YOUNG.minDownCandles72} of the last 72 candles closing down). The last rule drops "staircase" charts: a first pass without it picked eight tokens climbing ~1% an hour with almost no down candles (several from the US-ticker families already in the dead set) and two concentrated-liquidity pools held flat, which are what bot-run pumps and fake-reserve pools look like, not healthy launches. Concentrated-liquidity pools are skipped. Because that population turned out to be almost all bot-run or fake-reserve pools, a second pass takes PumpSwap pools ${YOUNG.minAgeHours / 24}–${YOUNG.wide.maxAgeHours / 24} days old with reserve and 24 h volume ≥ ${usdShort(YOUNG.wide.minReserveUsd)}, CoinGecko-listed tokens allowed (young listed tokens are exactly the ones v1.2 no longer treats as established). One token per symbol, up to ${YOUNG.target}. Like the other labels these come from price, volume and reserve history only; "healthy" means it has not failed yet, not that it will not.`;
+
 const METHOD = `Candidates are unlisted Solana tokens (no CoinGecko coin id) from \`/onchain/pools/megafilter\`, in two queries: (a) pools created ${RULE.minAgeHours / 24}–${RULE.maxAgeHours / 24} days before labelling with reserve ≥ $500, sorted by 24 h price change ascending, 24 h volume and 24 h transactions; (b) PumpSwap and Meteora DAMM v2 pools created ${RULE.rugMinAgeHours / 24}–${RULE.maxAgeHours / 24} days before labelling with reserve ≤ $500 (drained pools), sorted by 24 h volume and transactions. Each candidate's pool history is read: hourly OHLCV (\`pools/{pool}/ohlcv/hour\`, up to 14 days) and, for PumpSwap and Meteora DAMM v2, \`pools/{pool}/liquidity_events\`. Two drained PumpSwap pools noticed while recording the test fixtures on 2026-12-08 are added as candidates too. A token is **rugged** when withdrawals total ≥ ${RULE.ruggedRemovedPct}% of the pool (withdrawn ÷ (withdrawn + current reserve)) and at least ${usdShort(RULE.ruggedMinUsd)}, and **dead** when its last hourly close is ≥ ${RULE.deadDrawdownPct}% below its highest hourly close (first candle skipped). Candidates meeting neither rule are discarded, not labelled. One token per symbol and label is kept (copycat launches reuse names), up to ${RULE.maxRugged} rugged and, where available, ${RULE.minDeep} dead tokens whose pool still held ≥ $10k. Labels come from price and liquidity history only, not from the signals the engine grades.`;
 
 // ---------------------------------------------------------------- env and throttled fetch
@@ -104,7 +136,33 @@ let calls = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const CACHE_DIR = process.env.BACKTEST_CACHE;
+let replayed = 0;
+
+/** Disk cache of raw CoinGecko answers, keyed by URL (the key travels in a header, never in the URL). */
+function cachePath(url: string): string | null {
+  if (!CACHE_DIR) return null;
+  mkdirSync(CACHE_DIR, { recursive: true });
+  return join(CACHE_DIR, createHash("sha256").update(url).digest("hex").slice(0, 32) + ".json");
+}
+
 const throttledFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = String(input instanceof Request ? input.url : input);
+  const file = cachePath(url);
+  if (file && existsSync(file)) {
+    const { status, body } = JSON.parse(readFileSync(file, "utf8")) as { status: number; body: string };
+    replayed++;
+    return new Response(body, { status, headers: { "content-type": "application/json" } });
+  }
+  const res = await liveFetch(input, init);
+  if (file && (res.ok || res.status === 404 || res.status === 400)) {
+    const body = await res.clone().text();
+    writeFileSync(file, JSON.stringify({ url, status: res.status, body }));
+  }
+  return res;
+}) as typeof fetch;
+
+const liveFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   for (let attempt = 0; ; attempt++) {
     const wait = lastCall + MIN_GAP_MS - Date.now();
     lastCall = Math.max(Date.now(), lastCall + MIN_GAP_MS);
@@ -129,9 +187,10 @@ interface Candidate {
   dex: string;
   createdAt: string;
   reserveUsd: number;
+  volume24hUsd?: number;
 }
 
-async function megafilter(s: Services, query: Record<string, string | number>): Promise<Candidate[]> {
+async function megafilter(s: Services, query: Record<string, string | number>, allowListed = false): Promise<Candidate[]> {
   const r = await s.cg.get<PoolListResponse>("/pools/megafilter", {
     networks: "solana",
     pool_created_hour_max: RULE.maxAgeHours,
@@ -148,7 +207,7 @@ async function megafilter(s: Services, query: Record<string, string | number>): 
   for (const p of r.data.data) {
     const mint = idToAddress(p.relationships?.base_token?.data?.id);
     const t = mint ? tokens.get(mint) : undefined;
-    if (!mint || !t || t.coingecko_coin_id) continue;
+    if (!mint || !t || (t.coingecko_coin_id && !allowListed)) continue;
     out.push({
       mint,
       symbol: t.symbol ?? "?",
@@ -156,6 +215,7 @@ async function megafilter(s: Services, query: Record<string, string | number>): 
       dex: p.relationships?.dex?.data?.id ?? "unknown",
       createdAt: p.attributes.pool_created_at ?? "",
       reserveUsd: num(p.attributes.reserve_in_usd) ?? 0,
+      volume24hUsd: num(p.attributes.volume_usd?.h24) ?? 0,
     });
   }
   return out;
@@ -295,14 +355,17 @@ function flagged(v: Result["fast"]): string {
     .join(", ");
 }
 
-/** A result is a hit when established tokens are not DANGER and dead/rugged ones are DANGER or CAUTION. */
+/**
+ * A result is a hit when established and young-healthy tokens are not DANGER and dead/rugged ones are DANGER or
+ * CAUTION. (CAUTION on a young-healthy token is a hit but not a clean one; the tables show how many.)
+ */
 function hit(label: Label, level: Level | "ERROR"): boolean {
-  if (label === "established") return level === "NO_RED_FLAGS" || level === "CAUTION";
+  if (label === "established" || label === "young-healthy") return level === "NO_RED_FLAGS" || level === "CAUTION";
   return level === "DANGER" || level === "CAUTION";
 }
 
 function confusion(results: Result[], depth: "fast" | "full"): string {
-  const rows: Label[] = ["established", "dead", "rugged"];
+  const rows: Label[] = ["established", "young-healthy", "dead", "rugged"];
   const used = LEVELS.filter((l) => results.some((r) => levelOf(r[depth]) === l));
   const lines = [`| label \\ level | ${used.join(" | ")} | hit rate |`, `|---|${used.map(() => "---:").join("|")}|---:|`];
   for (const label of rows) {
@@ -324,21 +387,23 @@ async function run(env: Env): Promise<void> {
   const s = services(env);
   const results: Result[] = [];
   for (const entry of set.entries) {
-    const one = async (depth: "fast" | "full") => {
-      try {
-        return await computeVerdict(s, entry.mint, depth);
-      } catch (e) {
-        return { error: (e as Error)?.message ?? String(e) };
-      }
-    };
-    const fast = await one("fast");
-    const full = await one("full");
+    let fast: Result["fast"];
+    let full: Result["full"];
+    try {
+      // As in production: both depths graded on one snapshot of the token (the full level never below the fast one).
+      const v = await computeVerdicts(s, entry.mint, "full");
+      fast = v.fast;
+      full = v.full ?? { error: "no full verdict" };
+    } catch (e) {
+      fast = full = { error: (e as Error)?.message ?? String(e) };
+    }
     results.push({ entry, fast, full });
-    console.log(`${entry.label.padEnd(11)} ${entry.symbol.padEnd(12)} fast ${levelOf(fast).padEnd(12)} full ${levelOf(full).padEnd(12)} ${headlineOf(full)}`);
+    console.log(`${entry.label.padEnd(13)} ${entry.symbol.padEnd(12)} fast ${levelOf(fast).padEnd(12)} full ${levelOf(full).padEnd(12)} ${headlineOf(full)}`);
   }
-  const ranAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  const ranAt = process.env.BACKTEST_RAN_AT ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
   writeFileSync(DOC_FILE, render(set, results, ranAt));
-  console.log(`wrote docs/backtest.md; ${calls} API calls`);
+  if (process.env.BACKTEST_OUT) writeFileSync(process.env.BACKTEST_OUT, JSON.stringify(results, null, 1));
+  console.log(`wrote docs/backtest.md; ${calls} API calls, ${replayed} replayed from BACKTEST_CACHE`);
 }
 
 function render(set: BacktestSet, results: Result[], ranAt: string): string {
@@ -349,16 +414,17 @@ function render(set: BacktestSet, results: Result[], ranAt: string): string {
   return `# Verdict backtest
 
 Generated by \`worker/scripts/backtest.ts\` (\`pnpm backtest\`). Labelled ${set.labelledAt}, engine run ${ranAt}, live CoinGecko Pro (Analyst) data.
-${count("established")} established tokens, ${count("dead")} dead and ${count("rugged")} rugged ones. Hits: fast ${hits("fast")}/${results.length}, full ${hits("full")}/${results.length}.
+${count("established")} established tokens, ${count("young-healthy")} young-healthy ones, ${count("dead")} dead and ${count("rugged")} rugged ones. Hits: fast ${hits("fast")}/${results.length}, full ${hits("full")}/${results.length}.
 
-A **hit** is an established token that is not \`DANGER\`, or a dead/rugged token that is \`DANGER\` or \`CAUTION\`.
-\`NO_RED_FLAGS\` on a dead/rugged token, or \`DANGER\` on an established one, is a miss.
+A **hit** is an established or young-healthy token that is not \`DANGER\`, or a dead/rugged token that is \`DANGER\` or \`CAUTION\`.
+\`NO_RED_FLAGS\` on a dead/rugged token, or \`DANGER\` on an established or young-healthy one, is a miss.
+Full is never below fast (contract v1.2): full was higher than fast for ${results.filter((r) => levelOf(r.full) !== levelOf(r.fast)).length} of ${results.length} tokens.
 
 ## Method
 
 - **Established**: well-known Solana tokens; each mint was checked against \`tokens/{mint}/info\` (its CoinGecko coin id must match).
 - **Dead / rugged**: ${set.method}
-- The engine is the production code (\`computeVerdict\`), called once with \`depth=fast\` and once with \`depth=full\` per token, with \`CG_ANALYST=1\`.
+${set.youngMethod ? `- **Young-healthy** (control group, labelled ${set.youngLabelledAt}): ${set.youngMethod}\n` : ""}- The engine is the production code (\`computeVerdicts\`): one snapshot of each token (token + info, plus the coin record when needed) graded at \`depth=fast\`, then the full-depth facts added and graded at \`depth=full\`, with \`CG_ANALYST=1\` — exactly what the API serves for a full check and the fast check cached with it.
 - The labelled set is frozen in \`worker/scripts/backtest-set.json\`; re-running \`pnpm backtest\` re-grades the same tokens on fresh data, \`pnpm backtest -- --label\` draws a new set.
 
 ## Confusion
@@ -391,6 +457,71 @@ ${misses.length ? misses.map((r) => `- **${md(r.entry.symbol)}** (${r.entry.labe
 ${notes ? `\n${notes}\n` : ""}`;
 }
 
+// ---------------------------------------------------------------- young-healthy control group
+
+async function labelYoung(env: Env): Promise<void> {
+  const set = JSON.parse(readFileSync(SET_FILE, "utf8")) as BacktestSet;
+  const s = services(env);
+  const have = new Set(set.entries.map((e) => e.mint));
+  const seen = new Map<string, Candidate>();
+  const base = { pool_created_hour_min: YOUNG.minAgeHours, pool_created_hour_max: YOUNG.maxAgeHours, reserve_in_usd_min: YOUNG.minReserveUsd };
+  const queries: Array<Record<string, string | number>> = [];
+  for (const page of [1, 2, 3]) for (const sort of ["h24_tx_count_desc", "h24_volume_usd_desc"]) queries.push({ ...base, sort, page });
+  for (const q of queries) for (const c of await megafilter(s, q)) if (!seen.has(c.mint) && !have.has(c.mint)) seen.set(c.mint, c);
+  // Wider pass: the lists above are dominated by concentrated-liquidity pools held flat and bot-run staircases.
+  const wide = { pool_created_hour_min: YOUNG.minAgeHours, pool_created_hour_max: YOUNG.wide.maxAgeHours, reserve_in_usd_min: YOUNG.wide.minReserveUsd, dexes: "pumpswap" };
+  for (const page of [1, 2])
+    for (const c of await megafilter(s, { ...wide, sort: "h24_tx_count_desc", page }, true)) if (!seen.has(c.mint) && !have.has(c.mint)) seen.set(c.mint, c);
+  console.log(`  ${seen.size} young candidates`);
+  const picked: Entry[] = [];
+  const symbols = new Set<string>();
+  let checked = 0;
+  for (const c of seen.values()) {
+    if (picked.length >= YOUNG.target || checked >= YOUNG.maxHistoryChecks) break;
+    if (symbols.has(c.symbol.toLowerCase())) continue;
+    if (c.reserveUsd < YOUNG.wide.minReserveUsd || (c.volume24hUsd ?? 0) < YOUNG.wide.minVolume24hUsd) continue;
+    if (/clmm|whirlpool|orca|dlmm/.test(c.dex)) continue; // held-flat concentrated pools (see above)
+    checked++;
+    const o = await s.cg.ohlcv(c.pool, "hour", 240);
+    if (!o.ok) continue;
+    const list = [...(o.data.data?.attributes?.ohlcv_list ?? [])].sort((a, b) => a[0] - b[0]);
+    if (list.length < YOUNG.minAgeHours / 2) continue;
+    const closes = list.slice(1).map((r) => r[4]);
+    const peak = Math.max(...closes);
+    const last = closes[closes.length - 1]!;
+    const drawdown = peak > 0 ? 100 * (1 - last / peak) : 100;
+    const since = list[list.length - 1]![0] - 72 * 3600;
+    const active = list.filter((r) => r[0] > since && r[5] > 0).length;
+    const last72 = list.filter((r) => r[0] > since);
+    const down = last72.filter((r) => r[4] < r[1]).length;
+    const rets = last72.slice(1).map((r, i) => Math.log(r[4] / last72[i]![4])).filter(Number.isFinite);
+    const volPct = rets.length ? 100 * Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / rets.length) : 0;
+    const ageDays = Math.round((Date.now() - Date.parse(c.createdAt)) / 86_400_000);
+    if (drawdown > YOUNG.maxDrawdownPct || active < YOUNG.minActiveHours72 || volPct < YOUNG.minHourlyVolPct || down < YOUNG.minDownCandles72) {
+      console.log(`  skip    ${c.symbol.padEnd(12)} drawdown ${pctShort(drawdown)}, ${active}/72 active hours, hourly vol ${pctShort(volPct)}, ${down}/72 down`);
+      continue;
+    }
+    symbols.add(c.symbol.toLowerCase());
+    const e: Entry = {
+      mint: c.mint,
+      symbol: c.symbol,
+      label: "young-healthy",
+      reason: `${c.dex} pool ${c.pool.slice(0, 6)}…, ${ageDays} d old, ${usdShort(c.reserveUsd)} reserve, ${usdShort(c.volume24hUsd ?? 0)} 24 h volume; last close ${pctShort(drawdown)} below its peak, traded in ${active} of the last 72 hours, hourly volatility ${pctShort(volPct)}, ${down}/72 candles down`,
+    };
+    picked.push(e);
+    console.log(`  young   ${c.symbol.padEnd(12)} ${e.reason}`);
+  }
+  const out: BacktestSet = {
+    ...set,
+    youngLabelledAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+    youngMethod: YOUNG_METHOD,
+    entries: [...set.entries.filter((e) => e.label !== "young-healthy"), ...picked],
+  };
+  writeFileSync(SET_FILE, JSON.stringify(out, null, 2) + "\n");
+  console.log(`added ${picked.length} young-healthy tokens; ${calls} API calls`);
+}
+
 const env = loadEnv();
 if (process.argv.includes("--label")) await label(env);
+else if (process.argv.includes("--label-young")) await labelYoung(env);
 else await run(env);

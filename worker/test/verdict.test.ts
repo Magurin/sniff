@@ -91,13 +91,16 @@ describe("verdict levels on recorded CoinGecko data", () => {
     expect(body.exit).toEqual({ impactPct100: null, impactPct1000: null });
   });
 
-  it("fresh pump.fun token: new pool, thin liquidity, launchpad info", async () => {
+  it("fresh pump.fun token: new pool, thin liquidity, bonding-curve info and headline", async () => {
     const { body } = await verdict(harness(), MINTS.pump_fresh);
     expect(sev(body, "pool_age")).toBe("danger");
     expect(sev(body, "liquidity")).toBe("danger");
-    expect(sev(body, "launchpad")).toBe("info");
+    expect(sev(body, "bonding_curve")).toBe("info");
+    expect(sev(body, "launchpad")).toBeUndefined();
     expect(body.market.mainPool.dex).toBe("pump-fun");
-    expect(body.verdict.headline).toMatch(/liquidity/i);
+    // The creator dumped right after launch (-88% in every window): the crash speaks first.
+    expect(sev(body, "price_crash")).toBe("danger");
+    expect(body.verdict.headline).toBe("Price down 88% in 6 hours");
   });
 
   it("drained PumpSwap pool: liquidity removal leads the headline", async () => {
@@ -108,12 +111,14 @@ describe("verdict levels on recorded CoinGecko data", () => {
     expect(body.verdict.score).toBeLessThanOrEqual(30);
   });
 
-  it("PumpSwap pool labeled LP is excluded from top-10 concentration", async () => {
+  it("PumpSwap pool's share comes out of top-10 concentration at both depths, from live pool composition", async () => {
     const fast = (await verdict(harness(), MINTS.pumpswap_new, "fast")).body;
     const full = (await verdict(harness(), MINTS.pumpswap_new, "full")).body;
-    expect(sev(fast, "top10_share")).toBe("danger");
-    expect(sev(full, "top10_share")).toBe("warn");
-    expect(full.signals.find((s: any) => s.id === "top10_share").detail).toMatch(/Excluding pools/);
+    // top 10 = 88.7%, the PumpSwap pool holds 541.4M of 1B tokens (54.1%) -> 34.5%
+    for (const v of [fast, full]) {
+      expect(sev(v, "top10_share")).toBe("warn");
+      expect(v.signals.find((s: any) => s.id === "top10_share")).toMatchObject({ value: "35%", detail: expect.stringMatching(/leaving out the 54% in its liquidity pools/) });
+    }
     expect(sev(full, "liquidity_removed")).toBe("warn");
   });
 
@@ -125,10 +130,22 @@ describe("verdict levels on recorded CoinGecko data", () => {
     const h2 = harness();
     await verdict(h2, MINTS.jup, "full");
     const paths = h2.cg.calls.map((u) => new URL(u).pathname);
-    for (const p of ["top_holders", "holders_chart", "top_traders", "trades"]) expect(paths.some((x) => x.endsWith(p))).toBe(true);
-    expect(paths.some((x) => /\/pools\/[^/]+$/.test(x))).toBe(true);
-    // Meteora DLMM is not supported by liquidity_events, so it is not called at all.
+    for (const p of ["top_holders", "holders_chart", "trades"]) expect(paths.some((x) => x.endsWith(p))).toBe(true);
+    // Established token: no top traders (not shown), no OHLCV (no drawdown), no look-alike search.
+    for (const p of ["top_traders", "/ohlcv/hour", "/search"]) expect(paths.some((x) => x.endsWith(p)), p).toBe(false);
+    // Old Meteora pool: no LP-lock check, so no pool detail; Meteora DLMM has no liquidity_events.
+    expect(paths.some((x) => /\/pools\/[^/]+$/.test(x))).toBe(false);
     expect(paths.some((x) => x.endsWith("liquidity_events"))).toBe(false);
+  });
+
+  it("full on a young unlisted PumpSwap token: pool detail (LP lock), token OHLCV and coin search", async () => {
+    const h = harness();
+    await verdict(h, MINTS.pumpswap_new, "full");
+    const paths = h.cg.calls.map((u) => new URL(u).pathname);
+    expect(paths.some((x) => /\/pools\/[^/]+$/.test(x))).toBe(true);
+    expect(paths.some((x) => x.endsWith(`/tokens/${MINTS.pumpswap_new}/ohlcv/hour`))).toBe(true);
+    expect(paths.some((x) => x === "/api/v3/search")).toBe(true);
+    expect(paths.some((x) => x.endsWith("top_traders"))).toBe(true);
   });
 
   it("CG_ANALYST off: full depth runs on base signals only", async () => {
@@ -184,6 +201,9 @@ describe("partial failures", () => {
     expect(sev(body, "liquidity")).toBe("danger");
     expect(body.token.gtVerified).toBe(false);
     expect(verdictErrors(body)).toEqual([]);
+    // v1.2: the verdict says some checks were skipped and is cached briefly.
+    expect(body.verdict.partial).toBe(true);
+    expect(body.cacheTtlSec).toBe(10);
   });
 
   it.each(["top_holders", "holders_chart", "top_traders", "trades", "pool", "liquidity_events"])("full with %s failing still returns 200", async (name) => {
