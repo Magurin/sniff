@@ -6,14 +6,23 @@ Sniff is a native Android app for the Solana Seeker. A token address that reache
 
 Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Data**.
 
-| Heads-up alert over any app | Verdict sheet: red flags and Warn your chat | Search ranks the real token first and flags look-alikes | Shareable verdict card |
+| Heads-up Danger alert | Verdict sheet: red flags and Warn your chat | Search ranks the real token first and flags look-alikes | Shareable verdict card |
 |---|---|---|---|
-| ![Heads-up alert over any app](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) | ![Shareable verdict card](docs/screenshots/share-card.png) |
+| ![Heads-up Danger alert](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) | ![Shareable verdict card](docs/screenshots/share-card.png) |
+
+**Judge quick test (60 seconds)** — no crypto chats, account or funds needed:
+
+1. Install the APK from the [latest release](https://github.com/Magurin/sniff/releases/latest) and open Sniff.
+2. Go through onboarding (four steps, no wallet) and tap **Show me a live check** on the last one.
+3. Within seconds a heads-up **Danger · $SYM** alert pops up for a real risky new Solana token (Caution when it finds less; verdicts follow the market), with **Full report** and **Vote**.
+4. Tap **See why**: the verdict sheet lists the red flags, each with its value and why it matters; on Danger the actions are **Warn your chat**, **Vote scam** and **Buy anyway**.
+5. Type `bonk` in the home field: the real Bonk comes first, copies are labelled **Look-alike of $Bonk**.
+6. Optional: tap **Vote scam** (or **Vote** on the alert), connect a wallet (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet) and sign. A vote is a signed message: no transaction, no SOL needed.
 
 More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [screenshot OCR](docs/screenshots/share-screenshot-ocr.png) (older build)
 
 - **APK:** [`sniff-v0.4.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.4.0/sniff-v0.4.0.apk) from the [v0.4.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.4.0)
-- **Demo video:** coming soon
+- **Demo video:** (link will be added) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
 

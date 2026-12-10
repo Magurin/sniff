@@ -30,7 +30,7 @@
     <ul>
       <li><strong>Only the token address leaves your phone.</strong> When Sniff finds a token address, it sends just that address to the Sniff server to get a verdict.</li>
       <li><strong>Your messages and screenshots stay on your phone.</strong> The text of notifications, shared text and screenshots is read on the device to find a token address. It is never uploaded and never written to logs.</li>
-      <li><strong>Your wallet address is sent only when you act.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter.</li>
+      <li><strong>Your wallet address is sent only when you act.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy or sell a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter. When you open My wallet, your public wallet address is sent to show your balances, your .skr name and your Seeker status.</li>
       <li><strong>Your private keys never reach Sniff.</strong> Signing happens in your wallet app (for example Seed Vault on Seeker). Sniff only receives the signed result.</li>
     </ul>
 
@@ -52,12 +52,12 @@
         <tr><td>You check a token</td><td>The token or pool address</td><td>To build the verdict, chart, holders and activity views from CoinGecko data</td></tr>
         <tr><td>You vote "scam" or "legit"</td><td>Token address, your vote, your public wallet address, the signed message and its signature</td><td>To verify the signature and count one vote per wallet per token</td></tr>
         <tr><td>You buy or sell a token</td><td>Token address, amount, your public wallet address, then the transaction you signed</td><td>To request a swap order from Jupiter and submit your signed transaction to it</td></tr>
-        <tr><td>You open My wallet</td><td>Your public wallet address</td><td>To read your token balances from a Solana RPC provider, price them with CoinGecko and look up your .skr name</td></tr>
-        <tr><td>Your watchlist is re-checked in the background (about every 15 minutes)</td><td>The watched token addresses</td><td>To notice when a watched token gets worse</td></tr>
+        <tr><td>You open My wallet</td><td>Your public wallet address</td><td>To read your token balances from a Solana RPC provider, price them with CoinGecko, look up your .skr name, and check whether the wallet holds a Seeker Genesis Token and SKR</td></tr>
+        <tr><td>Your watchlist is re-checked in the background: about every 60 minutes (30 for Seeker Genesis Token holders), using one batch request</td><td>The watched token addresses</td><td>To notice when a watched token gets worse</td></tr>
         <tr><td>A token logo is shown</td><td>The CoinGecko image address</td><td>The server fetches the logo from CoinGecko for networks where CoinGecko's image host is unreachable</td></tr>
       </tbody>
     </table>
-    <p>Like any web server, the Sniff server sees the IP address of each request. It is used to limit request rates and protect the service from abuse; it is not linked to a profile.</p>
+    <p>Like any web server, the Sniff server sees the IP address of each request. It is used to limit request rates and protect the service from abuse; it is not linked to a profile. For the same purpose the app sends a random install id, created when the app is first used. It is not derived from your device, wallet or any account, and clearing the app's data or reinstalling replaces it.</p>
 
     <h3>What the server keeps</h3>
     <ul>

@@ -82,7 +82,7 @@ cd android
 ```
 
 `apksigner` must print your release certificate, not "Android Debug". `aapt2` must show
-`package: name='app.sniff' versionCode='3' versionName='0.3.0'` (or later).
+`package: name='app.sniff' versionCode='5' versionName='0.4.1'` for the 0.4.1 submission (or later).
 
 **Signing key, read this before you submit:**
 
@@ -145,7 +145,7 @@ export DAPP_STORE_API_KEY=<your portal API key>
 dapp-store \
   --apk-file ../android/app/build/outputs/apk/release/app-release.apk \
   --keypair <your publisher keypair path> \
-  --whats-new "First dApp Store release (0.3.0)."
+  --whats-new "<release.catalog.en-US.new_in_version from config.yaml>"
 ```
 
 `--keypair` is a Solana CLI keypair file (JSON) for the **publisher wallet**. Generate or export it
@@ -198,7 +198,9 @@ use Store Listing → publish. That creates a release with the same APK and goes
 
 ## Manifest and Android policy review
 
-Checked against the merged release manifest (`processReleaseMainManifest`, v0.3.0):
+Checked against the merged release manifest of v0.3.0 (`processReleaseMainManifest`) and the source
+manifest of 0.4.x, which adds the home-screen widget receiver (not exported). Re-run
+`processReleaseMainManifest` on the 0.4.1 build before submitting:
 
 - **SDK levels:** `minSdk 26`, `targetSdk 37`, `compileSdk 37`. That is the newest platform, so no
   target-SDK requirement applies.
@@ -216,7 +218,8 @@ Checked against the merged release manifest (`processReleaseMainManifest`, v0.3.
     `DiagnosticsReceiver` and `ProfileInstallReceiver`, both protected by `DUMP`, a system-only
     permission.
   - Everything else is `exported="false"`. That includes `notify.AlertActionReceiver` and the
-    `FileProvider` (`grantUriPermissions` only for rendered share cards under `cache/share/`).
+    `FileProvider` (`grantUriPermissions` only for rendered share cards under `cache/share/`), and
+    `widget.SniffWidgetReceiver` (the "Sniff watch" home-screen widget).
 - **Foreground services:** Sniff starts none. WorkManager declares `SystemForegroundService`
   without a `foregroundServiceType` and adds the `FOREGROUND_SERVICE` permission. That is only a
   problem if a worker calls `setForeground`, and none does: the watchlist worker is a normal
@@ -229,21 +232,16 @@ Checked against the merged release manifest (`processReleaseMainManifest`, v0.3.
   needs an `android:description`: Android's notification-access screen shows only the label and
   its own warning text.
 
-### Risks found (not fixed in code)
+### Risks found
 
 1. **ML Kit telemetry vs. "no analytics trackers".** The bundled ML Kit libraries (text
-   recognition, barcode scanning) bring Google's `datatransport` components. ML Kit can send
-   anonymous usage and performance metrics (API name, latency, model info; no images or
-   recognized text) to Google. The privacy policy says "no analytics trackers" and does not
-   name Google/ML Kit. Suggested addition to `privacy.html` under on-device processing:
-   *"Text recognition and QR scanning use Google ML Kit on the device. Images and recognized
-   text never leave the phone; ML Kit may send Google anonymous diagnostics about the feature's
-   performance."*
+   recognition, barcode scanning) can send Google anonymous usage and performance metrics (no
+   images or recognized text). **Addressed:** `privacy.html` names Google ML Kit and these
+   metrics in its introduction.
 2. **Deleting server-side data.** The Publisher Policy asks that users can delete their data.
-   Sniff has no accounts. Votes are stored per wallet (wallet address, signature, token) and have
-   no deletion path. Suggested fix: add a line to `privacy.html` such as "To delete your votes,
-   open an issue or contact … with the wallet address; we delete them within 30 days". Or add a
-   signed "delete my votes" endpoint later.
+   Sniff has no accounts; votes are stored per wallet. **Addressed:** `privacy.html` explains how
+   to request deletion of your votes (a GitHub issue with the wallet address, proven by a signed
+   message; deleted within 30 days). A signed "delete my votes" endpoint could replace this later.
 3. **Notification access is a sensitive permission.** Reviewers may ask about it. The answer is
    in `testing_instructions`, onboarding ("Android shows a strong warning here: Sniff only looks
    for addresses, and the message text stays on your phone") and the privacy policy. Do not
@@ -255,11 +253,10 @@ Checked against the merged release manifest (`processReleaseMainManifest`, v0.3.
    wallet, so no financial-services licence documentation should apply. Keep the "not financial
    advice" wording and never market the verdict as a "safe to buy" signal.
 6. **Locales.** The UI is English only, but AndroidX, ML Kit and other libraries ship translated
-   resources, so the v0.3.0 APK claims 86 locales (`aapt2 dump badging`). The old CLI warned that such a release "may be
-   rejected" and took a `locales` override, which `config.yaml` sets to `en-US`. With the portal,
-   if the listing shows many languages, add
-   `androidResources { localeFilters += listOf("en") }` to `android/app/build.gradle.kts`. That
-   also shrinks the APK.
+   resources, so the v0.3.0 APK claimed 86 locales (`aapt2 dump badging`). **Addressed:**
+   `android/app/build.gradle.kts` now sets `androidResources { localeFilters += listOf("en") }`,
+   and `config.yaml` keeps the `locales: [en-US]` override for the legacy CLI. Check the
+   `locales` line of `aapt2 dump badging` on the 0.4.1 build.
 7. **The publisher wallet and the signing key are single points of failure.** Back both up before
    the first submission (see above).
 
