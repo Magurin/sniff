@@ -228,13 +228,14 @@ describe("partial failures", () => {
 });
 
 describe("caching", () => {
-  it("verdict is cached 60 s per depth; KV gets a >= 60 s TTL", async () => {
+  it("verdict is cached 60 s per depth in the Cache API, never in KV", async () => {
     const h = harness();
     await verdict(h, MINTS.bonk);
     const n = h.cg.calls.length;
     await verdict(h, MINTS.bonk);
     expect(h.cg.calls.length).toBe(n);
-    expect(h.kv.store.has(`verdict:fast:${MINTS.bonk}`)).toBe(true);
+    expect(h.edge.store.has(`verdict:fast:${MINTS.bonk}`)).toBe(true);
+    expect(h.kv.puts).toBe(0);
     h.clock.now += 61_000;
     await verdict(h, MINTS.bonk);
     expect(h.cg.calls.length).toBeGreaterThan(n);

@@ -109,7 +109,7 @@ describe("rate limit", () => {
 
 describe("routes", () => {
   it("health mirrors CG_ANALYST", async () => {
-    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: "0.1.0", analyst: true });
+    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: "0.3.0", analyst: true });
     expect(((await (await harness({ env: { CG_ANALYST: "0" } }).get("/v1/health")).json()) as any).analyst).toBe(false);
   });
 

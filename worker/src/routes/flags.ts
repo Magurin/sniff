@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import type { AppVars } from "../app";
 import type { Env } from "../env";
-import { NONCE_TTL_MS } from "../flags/store";
-import { parseVoteMessage, randomNonce, verifyEd25519 } from "../flags/verify";
+import { checkNonce, issueNonce } from "../flags/nonce";
+import { parseVoteMessage, verifyEd25519 } from "../flags/verify";
 import { isAddress } from "../lib/base58";
 import { ApiError } from "../lib/errors";
 import { isoNow } from "../lib/num";
+import { serverSecret } from "../lib/secret";
 import { redactRpc } from "../services";
 
 export const flagRoutes = new Hono<{ Bindings: Env; Variables: AppVars }>();
@@ -29,12 +30,8 @@ flagRoutes.post("/auth/nonce", async (c) => {
   const body = await jsonBody(c.req);
   if (!isAddress(body.wallet)) throw new ApiError("BAD_REQUEST", "wallet must be a base58 Solana address.");
   requireDb(s.votes.available);
-  const now = s.now();
-  const nonce = randomNonce();
-  const issuedAt = isoNow(now);
-  const expiresAtMs = now + NONCE_TTL_MS;
-  await s.votes.putNonce(nonce, body.wallet, issuedAt, expiresAtMs);
-  return c.json({ nonce, issuedAt, expiresAt: isoNow(expiresAtMs) });
+  // Stateless (HMAC): issuing a nonce costs no D1 write.
+  return c.json(await issueNonce(serverSecret(s.env), body.wallet, s.now()));
 });
 
 flagRoutes.post("/flags", async (c) => {
@@ -50,11 +47,11 @@ flagRoutes.post("/flags", async (c) => {
   const parsed = parseVoteMessage(message);
   if (!parsed) throw new ApiError("INVALID_SIGNATURE", "Message does not match the Sniff vote format.");
   if (parsed.mint !== mint || parsed.vote !== vote) throw new ApiError("INVALID_SIGNATURE", "Message fields do not match the request.");
+  // Cheap checks first; D1 is touched only for a vote whose nonce and signature are both valid.
+  const expiresAtMs = await checkNonce(serverSecret(s.env), parsed.nonce, wallet, parsed.issued, s.now());
+  if (expiresAtMs === null) throw new ApiError("INVALID_SIGNATURE", "Nonce is unknown or expired, or does not match the issued time.");
   if (!(await verifyEd25519(wallet, message, signature))) throw new ApiError("INVALID_SIGNATURE", "Signature is not valid for this wallet.");
-
-  const issued = await s.votes.consumeNonce(parsed.nonce, wallet, s.now());
-  if (issued === null) throw new ApiError("INVALID_SIGNATURE", "Nonce is unknown, expired or already used.");
-  if (issued !== parsed.issued) throw new ApiError("INVALID_SIGNATURE", "Message issued time does not match the nonce.");
+  if (!(await s.votes.markNonceUsed(parsed.nonce, expiresAtMs))) throw new ApiError("INVALID_SIGNATURE", "Nonce was already used.");
 
   let sgtMint: string | null = null;
   if (s.sgt) {
@@ -74,6 +71,10 @@ flagRoutes.post("/flags", async (c) => {
     vote,
     createdAt: isoNow(s.now()),
   });
+  // Housekeeping off the request path.
+  const cleanup = s.votes.cleanupNonces(s.now()).catch((e) => console.warn("nonce cleanup failed", String(e)));
+  if (s.scope?.waitUntil) s.scope.waitUntil(cleanup);
+  else await cleanup;
   // A new vote changes the community block of cached verdicts; they read it fresh, so no purge is needed.
   return c.json({ community: await s.votes.community(mint), verified });
 });

@@ -1,7 +1,7 @@
-import { CoinGeckoClient } from "./coingecko/client";
-import { analystEnabled, type Env } from "./env";
+import { cgDailyBudget, CoinGeckoClient } from "./coingecko/client";
+import { analystEnabled, envInt, type Env } from "./env";
 import { VoteStore } from "./flags/store";
-import { Cache } from "./lib/cache";
+import { Cache, DEFAULT_SUBREQUEST_LIMIT, defaultEdgeStore, newScope, type EdgeStore, type RequestScope } from "./lib/cache";
 import { isHttpUrl } from "./solana/rpc";
 
 export interface SgtChecker {
@@ -19,12 +19,18 @@ export interface Services {
   now: () => number;
   /** null when SOLANA_RPC_URL is not configured. */
   sgt: SgtChecker | null;
+  /** Workers Cache API (null in Node/tests unless injected). */
+  edge: EdgeStore | null;
+  /** Set on the per-request view (see `forRequest`). */
+  scope?: RequestScope;
 }
 
 export interface ServiceOverrides {
   fetch?: typeof fetch;
   now?: () => number;
   sgt?: SgtChecker | null;
+  /** Cache API stand-in (tests); default: `caches.default` when the runtime has it. */
+  edge?: EdgeStore | null;
 }
 
 async function defaultSgtChecker(rpcUrl: string): Promise<SgtChecker> {
@@ -61,14 +67,29 @@ export function makeServices(env: Env, o: ServiceOverrides = {}): Services {
     sgt = null;
   }
 
+  const edge = o.edge !== undefined ? o.edge : defaultEdgeStore();
   return {
     env,
-    cg: new CoinGeckoClient(env, { fetch: fetchFn }),
-    cache: new Cache(env.CACHE, now),
+    cg: new CoinGeckoClient(env, { fetch: fetchFn, budget: cgDailyBudget(env, now) }),
+    cache: new Cache(env.CACHE, now, edge),
+    edge,
     votes: new VoteStore(env.DB),
     analyst: analystEnabled(env),
     fetch: fetchFn,
     now,
     sgt,
   };
+}
+
+/**
+ * Per-request view of the per-isolate services: fetch, CoinGecko and Cache API calls count toward
+ * this request's subrequest limit, and cache writes go to `waitUntil` when the runtime gives one.
+ */
+export function forRequest(base: Services, waitUntil?: (p: Promise<unknown>) => void): Services {
+  const scope = newScope(envInt(base.env.SUBREQUEST_LIMIT, DEFAULT_SUBREQUEST_LIMIT), waitUntil);
+  const counted = ((input: RequestInfo | URL, init?: RequestInit) => {
+    scope.used++;
+    return base.fetch(input, init);
+  }) as typeof fetch;
+  return { ...base, fetch: counted, cg: base.cg.withFetch(counted), cache: base.cache.scoped(scope), scope };
 }
