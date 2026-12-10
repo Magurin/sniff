@@ -27,7 +27,8 @@ enum class ChartTimeframe(val wire: String) {
 @Serializable
 data class ChartResponse(
     val mint: String,
-    val pool: String,
+    /** Pool the candles come from; null when the token has no pools (contract v1.3). */
+    val pool: String? = null,
     val tf: ChartTimeframe,
     /** Oldest first, at most 200. */
     val candles: List<Candle>,
