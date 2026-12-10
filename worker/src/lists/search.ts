@@ -358,6 +358,8 @@ export async function searchItems(
     if ((await within(grading, deadline)) === null) complete = false;
     // From here on the items are as they go out: a verdict still on its way no longer touches them.
     open = false;
+    // Not one badge came back (CoinGecko refusing or timing out the token lookups): an answer to keep only briefly.
+    if (targets.length > 0 && !targets.some((it) => it.level !== null)) complete = false;
   }
   return { items: settleSearch(groups, items, graded, q, now), complete };
 }

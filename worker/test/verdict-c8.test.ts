@@ -156,6 +156,19 @@ describe("coin record unavailable (Facts.coinMissing)", () => {
     const honeypot = facts(OTHER, [deep(OTHER)], { ...authorities, coingecko_coin_id: "x", is_honeypot: "yes" }, { coinMissing: true });
     expect(verdictOf(honeypot, "fast", true).verdict).toMatchObject({ level: "DANGER", headline: "Flagged as a honeypot: selling may be blocked" });
   });
+
+  it("verified and listed but not established (a pool days old): a missing record does not hide a live mint authority", () => {
+    const young = pool(OTHER, WSOL, OTHER, {
+      reserve_in_usd: "400000",
+      base_token_liquidity_usd: "200000",
+      quote_token_liquidity_usd: "200000",
+      pool_created_at: new Date(NOW - 3 * DAY).toISOString(),
+    });
+    const f = facts(OTHER, [young], { ...authorities, coingecko_coin_id: "x" }, { coinMissing: true });
+    expect(S.isEstablished(f)).toBe(false);
+    expect(sevs(f).mint_authority).toBe("danger");
+    expect(verdictOf(f, "fast", true).verdict).toMatchObject({ level: "DANGER", headline: "Mint authority is still active", partial: true });
+  });
 });
 
 describe("fastLevel on a partial full verdict", () => {

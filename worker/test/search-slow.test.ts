@@ -272,6 +272,17 @@ describe("GET /v1/search answers within 9 s of the request, whatever is slow aft
     expect(stored(edge, clock.now).body).toEqual(body);
   });
 
+  it("every token lookup refused (429): the badge-less answer is kept 30 s, not the full TTL", async () => {
+    const { clock, edge, at } = isolates();
+    const h = at();
+    h.cg.fail.token = 429;
+    const r = await h.get("/v1/search?q=wif");
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as any;
+    expect(graded(body)).toEqual([]);
+    expect(stored(edge, clock.now).ttl).toBe(TTL.partial);
+  });
+
   it("verdicts that are back by then are in the answer: lookups of 1.5 s after a 7 s pool search", async () => {
     const { clock, edge, at } = isolates();
     const h = at();

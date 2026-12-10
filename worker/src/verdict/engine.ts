@@ -169,7 +169,9 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
   const listedAndVerified = f.info?.gt_verified === true && !!coinIdOf(f);
   if (isIssuerBacked(f)) out = out.map((s) => cap(s, ISSUER_CAP[s.id]));
   // Not known to be issuer-backed only because its coin record is missing: not graded as if it were known not to be.
-  else if (f.coinMissing && listedAndVerified) out = out.map((s) => cap(s, COIN_MISSING_CAP[s.id]));
+  // Only for an established token (issuer-backed assets are: deep, long-running pools): a young verified token with
+  // a live mint authority keeps its red flag while CoinGecko is slow.
+  else if (f.coinMissing && listedAndVerified && isEstablished(f)) out = out.map((s) => cap(s, COIN_MISSING_CAP[s.id]));
   else if (listedAndVerified && isEstablished(f)) out = out.map((s) => cap(s, PROJECT_CAP[s.id]));
   return out;
 }
