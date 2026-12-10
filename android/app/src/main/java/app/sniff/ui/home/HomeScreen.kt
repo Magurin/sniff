@@ -800,6 +800,7 @@ private fun SampleChips(showDemo: Boolean, risky: SampleToken?, onCheck: (String
         SectionLabel("Try one")
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SampleChip(SampleTokens.pinned, onCheck)
             risky?.let { SampleChip(it, onCheck) }
             SampleTokens.live.forEach { SampleChip(it, onCheck) }
             if (showDemo) SampleTokens.demo.forEach { SampleChip(it, onCheck) }
@@ -820,6 +821,9 @@ private fun SampleChip(sample: SampleToken, onCheck: (String) -> Unit) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (sample.risky) {
                 Icon(SniffIcons.Warning, null, Modifier.size(14.dp), tint = color)
+                Spacer(Modifier.width(6.dp))
+            } else if (sample.logoUrl != null) {
+                TokenAvatar(sample.logoUrl, sample.label, color, size = 18.dp)
                 Spacer(Modifier.width(6.dp))
             }
             Text(sample.label, style = MaterialTheme.typography.labelLarge, color = color)

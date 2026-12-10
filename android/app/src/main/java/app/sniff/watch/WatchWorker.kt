@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.sniff.appContainer
+import app.sniff.wallet.PrefsSeekerPerkStore
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -51,18 +52,27 @@ object WatchScheduler {
      */
     const val INTERVAL_MINUTES = 60L
 
+    /** Seeker Genesis Token holders get checks twice as often (contract v1.3, "Seeker perks"). */
+    const val HOLDER_INTERVAL_MINUTES = 30L
+
+    fun intervalMinutes(genesisHolder: Boolean): Long = if (genesisHolder) HOLDER_INTERVAL_MINUTES else INTERVAL_MINUTES
+
+    /** The interval for this install: the persisted flag set when the Seeker status says "holder". */
+    fun intervalMinutes(context: Context): Long =
+        intervalMinutes(runCatching { PrefsSeekerPerkStore.isHolder(context) }.getOrDefault(false))
+
     /** The run may happen anywhere in the last [FLEX_MINUTES] of each period (lets Android batch it). */
     const val FLEX_MINUTES = 15L
 
-    private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    private val network by lazy { Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build() }
 
     /**
-     * Idempotent; call at app start. UPDATE keeps the existing schedule's timing but applies a
-     * changed period, so installs that still run the old 15-minute schedule move to hourly.
+     * Idempotent; call at app start and when the Genesis holder flag flips. UPDATE keeps the existing
+     * schedule's timing but applies a changed period ([intervalMinutes]: 30 min for holders, else 60).
      */
     fun schedule(context: Context) {
         val request = PeriodicWorkRequestBuilder<WatchWorker>(
-            INTERVAL_MINUTES,
+            intervalMinutes(context),
             TimeUnit.MINUTES,
             FLEX_MINUTES,
             TimeUnit.MINUTES,

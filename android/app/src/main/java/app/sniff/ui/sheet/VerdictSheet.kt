@@ -189,7 +189,7 @@ private fun VerdictSheetFlow(
                     SellPanel(sell, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
                 }
                 m == SheetMode.VOTE && verdict != null -> {
-                    val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}:$voteChoice") { VoteViewModel(verdict, actions, voteChoice) }
+                    val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}:$voteChoice") { VoteViewModel(verdict, actions, voteChoice, genesisHolder = { container.seeker.status(it)?.genesis?.holder == true }) }
                     VotePanel(vote, onBack = { mode = SheetMode.VERDICT; vm.load(force = false) }, onDone = { mode = SheetMode.VERDICT; vm.load(force = true) })
                 }
                 else -> VerdictSheetContent(

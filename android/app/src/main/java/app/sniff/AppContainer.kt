@@ -18,7 +18,10 @@ import app.sniff.data.InstallIdInterceptor
 import app.sniff.notify.VerdictNotifier
 import app.sniff.trade.SolanaRpc
 import app.sniff.trade.TradeService
+import app.sniff.wallet.PrefsSeekerPerkStore
 import app.sniff.wallet.SeekerConnectWalletGateway
+import app.sniff.wallet.SeekerStatusRepository
+import app.sniff.watch.WatchScheduler
 import app.sniff.watch.WatchChecker
 import app.sniff.watch.WatchNotifier
 import app.sniff.watch.WatchlistStore
@@ -92,6 +95,16 @@ class AppContainer(context: Context) {
         TradeService(api, wallet, balances = rpc, tokens = rpc, blockHeights = rpc, chain = rpc, statuses = rpc)
     }
     val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
+
+    /**
+     * Seeker status (v1.3): Genesis holder badge and perks, SKR balance. When holder status flips,
+     * the watchlist schedule moves between 60 and 30 minutes.
+     */
+    val seeker: SeekerStatusRepository by lazy {
+        SeekerStatusRepository(api, PrefsSeekerPerkStore(appContext), onHolderChanged = {
+            appScope.launch { runCatching { WatchScheduler.schedule(appContext) } }
+        })
+    }
 
     /** Watched tokens. Add one after a buy with `watchlist.watch(verdict)`. */
     val watchlist: WatchlistStore by lazy { WatchlistStore(appContext) }

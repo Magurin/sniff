@@ -100,6 +100,10 @@ private fun VoteForm(state: VoteUiState, onChoose: (Vote) -> Unit, onConnect: ()
         CommunityVotes(state.community)
     }
     Spacer(Modifier.height(14.dp))
+    if (state.wallet != null && state.seekerVerified) {
+        SeekerVerifiedMark(Modifier.testTag("voteSeekerVerified"), label = "Your vote counts as Seeker-verified")
+        Spacer(Modifier.height(10.dp))
+    }
     Row(verticalAlignment = Alignment.Top) {
         Icon(SniffIcons.Lock, null, Modifier.size(16.dp).padding(top = 2.dp), tint = colors.muted)
         Spacer(Modifier.width(8.dp))

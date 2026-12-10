@@ -12,6 +12,11 @@ import app.sniff.core.model.HealthResponse
 import app.sniff.core.model.HoldersResponse
 import app.sniff.core.model.NameResponse
 import app.sniff.core.model.NonceResponse
+import app.sniff.core.model.GenesisStatus
+import app.sniff.core.model.SeekerStatusResponse
+import app.sniff.core.model.SkrBalance
+import app.sniff.wallet.InMemorySeekerPerkStore
+import app.sniff.wallet.SeekerStatusRepository
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.SwapExecuteRequest
@@ -138,6 +143,40 @@ class WalletHoldingsTest {
     }
 
     @Test
+    fun seekerStatusShowsBadgeSkrAndName() = runTest(dispatcher) {
+        val api = WalletApi().apply {
+            tokens = { WalletTokensResponse(it, listOf(token("a", null)), attribution = attribution) }
+            seeker = {
+                SeekerStatusResponse(it, GenesisStatus(true, "Sgt"), SkrBalance("1500", "1500000000", "40"), skrName = "seeker.skr")
+            }
+        }
+        val perks = InMemorySeekerPerkStore()
+        val vm = WalletHoldingsViewModel(api, MutableStateFlow(session("W1")), WatchlistStore(memoryStore()), SeekerStatusRepository(api, perks))
+        val s = vm.state.value
+        assertTrue(s.genesisHolder)
+        assertEquals("1500000000", s.seeker!!.skr!!.amountRaw)
+        // `/name` had none: the Seeker status's `.skr` name is used.
+        assertEquals("seeker.skr", s.displayName)
+        assertEquals(app.sniff.core.model.Skr.LOGO_URL, s.skrLogoUrl)
+        assertEquals("W1", perks.holderWallet)
+    }
+
+    @Test
+    fun missingSeekerEndpointHidesTheSection() = runTest(dispatcher) {
+        val api = WalletApi().apply {
+            tokens = { WalletTokensResponse(it, listOf(token("a", null)), attribution = attribution) }
+            seeker = { throw SniffApiException(ApiErrorCode.NOT_FOUND, "no route", 404) }
+        }
+        val vm = WalletHoldingsViewModel(
+            api, MutableStateFlow(session("W1")), WatchlistStore(memoryStore()), SeekerStatusRepository(api, InMemorySeekerPerkStore()),
+        )
+        val s = vm.state.value
+        assertNull(s.seeker)
+        assertEquals(false, s.genesisHolder)
+        assertTrue(s.tokens is Load.Ready)
+    }
+
+    @Test
     fun failedRefreshKeepsTheList() = runTest(dispatcher) {
         var fail = false
         val api = WalletApi().apply {
@@ -157,8 +196,10 @@ class WalletHoldingsTest {
     private class WalletApi : SniffApi {
         var tokens: (String) -> WalletTokensResponse = { error("no tokens") }
         var name: (String) -> NameResponse = { NameResponse(it, null) }
+        var seeker: (String) -> SeekerStatusResponse = { throw NotImplementedError("seekerStatus") }
 
         override suspend fun walletTokens(wallet: String): WalletTokensResponse = tokens(wallet)
+        override suspend fun seekerStatus(wallet: String): SeekerStatusResponse = seeker(wallet)
         override suspend fun skrName(wallet: String): NameResponse = name(wallet)
 
         override suspend fun health(): HealthResponse = error("unused")
