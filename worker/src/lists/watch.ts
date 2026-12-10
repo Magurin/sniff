@@ -10,8 +10,11 @@ import { isPartial, LEVEL_CONCURRENCY, mapLimit } from "./items";
 export const WATCH_MAX = 50;
 /** Fresh verdicts per request; the rest return their last known level and are picked up next time. */
 export const WATCH_RECOMPUTE_MAX = 10;
-/** A watch verdict older than this is recomputed even when the market did not move. */
-export const WATCH_STALE_SEC = 6 * 3600;
+/**
+ * A watch verdict older than this is recomputed even when the market did not move: authority, honeypot and
+ * liquidity changes do not always move the price or the total reserve first.
+ */
+export const WATCH_STALE_SEC = 3600;
 /** Relative moves since the last verdict that trigger a recompute. */
 export const WATCH_RESERVE_MOVE = 0.2;
 export const WATCH_PRICE_MOVE = 0.3;
@@ -116,7 +119,8 @@ function itemOf(mint: string, e: WatchEntry | null, now: number): WatchItem {
 /**
  * Batch re-check of a watchlist (contract v1.2 `POST /v1/watch/check`). One `tokens/multi` call per 30
  * mints, then a `fast` verdict (token + info) only for mints whose reserve moved ≥ 20% or price ≥ 30%
- * since their last verdict, whose verdict is older than 6 h, or that have none; at most 10 per request.
+ * since their last verdict, whose verdict is older than 1 h, or that have none; at most 10 per request (moved
+ * first, then never checked, then oldest). The rest return their last known verdict; null only when never computed.
  */
 export async function watchCheck(s: Services, mints: string[]): Promise<WatchItem[]> {
   const now = s.now();

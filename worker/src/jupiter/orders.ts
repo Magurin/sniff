@@ -10,7 +10,9 @@ const LABEL = "swap-order";
  * Wraps Jupiter's requestId into a token the Worker can check statelessly on /execute:
  * `<jupiter requestId>.<expiry unix sec>.<HMAC(requestId|taker|expiry)>`. Clients treat requestId as
  * opaque (contract), so nothing changes for them; no storage means any isolate or data center can
- * verify it. The taker is not in the token: /execute reads it from the signed transaction's fee payer.
+ * verify it. The taker is not in the token: /execute reads the transaction's required signers and accepts
+ * the order when one of them is the taker it was built for. On gasless and Jupiter Z (RFQ) routes the fee
+ * payer (first key) is Jupiter or the market maker, so the taker is a required signer but not key 0.
  */
 export async function wrapRequestId(secret: string, requestId: string, taker: string, nowMs: number): Promise<string> {
   const exp = Math.floor(nowMs / 1000) + ORDER_TTL_SEC;
@@ -56,8 +58,14 @@ function shortVec(b: Uint8Array, off: number): [number, number] | null {
   return null;
 }
 
-/** Fee payer (first account key) of a serialized legacy or v0 transaction, base58; null if malformed. */
-export function feePayerOf(signedTxBase64: string): string | null {
+/** Most required signers read from a transaction; real swaps have 1–3. */
+export const MAX_SIGNERS = 8;
+
+/**
+ * Required signers (the first `numRequiredSignatures` static account keys, fee payer first) of a serialized
+ * legacy or v0 transaction, base58; null if malformed.
+ */
+export function requiredSignersOf(signedTxBase64: string): string[] | null {
   const b = base64ToBytes(signedTxBase64);
   if (!b) return null;
   const sigs = shortVec(b, 0);
@@ -69,9 +77,21 @@ export function feePayerOf(signedTxBase64: string): string | null {
     if ((first & 0x7f) !== 0) return null; // only v0 exists
     off++;
   }
+  const required = b[off];
+  if (required === undefined || required < 1) return null;
   off += 3; // header: required signatures, readonly signed, readonly unsigned
   const keys = shortVec(b, off);
-  if (!keys || keys[0] < 1) return null;
-  const key = b.slice(keys[1], keys[1] + 32);
-  return key.length === 32 ? encodeBase58(key) : null;
+  if (!keys || keys[0] < required) return null;
+  const out: string[] = [];
+  for (let k = 0; k < Math.min(required, MAX_SIGNERS); k++) {
+    const key = b.slice(keys[1] + 32 * k, keys[1] + 32 * (k + 1));
+    if (key.length !== 32) return null;
+    out.push(encodeBase58(key));
+  }
+  return out;
+}
+
+/** Fee payer (first account key) of a serialized legacy or v0 transaction, base58; null if malformed. */
+export function feePayerOf(signedTxBase64: string): string | null {
+  return requiredSignersOf(signedTxBase64)?.[0] ?? null;
 }

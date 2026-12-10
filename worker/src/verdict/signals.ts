@@ -11,7 +11,7 @@ import type {
 } from "../coingecko/types";
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
 import type { CoinMeta } from "./coins";
-import { exitImpactPct, realReserveUsd, type PoolView } from "./pools";
+import { exitImpactPct, realReserveUsd, saneTotalUsd, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
 export type InfoAttrs = TokenInfoResponse["data"]["attributes"];
@@ -83,6 +83,11 @@ export const T = {
   // v1.2. Same ticker or name as a coin CoinGecko ranks this high.
   impersonationMaxRank: 500,
 } as const;
+
+/** The liquidity detail explains the listed reserve when the pool can pay out less than this share of it. */
+const LOPSIDED_NOTE_RATIO = 0.75;
+/** ...and only for a listed reserve worth mentioning. */
+const LOPSIDED_NOTE_MIN_USD = 1_000;
 
 /** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
 export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
@@ -171,9 +176,13 @@ export function poolSharePct(f: Facts): number | null {
   return known ? Math.min(100, pct) : null;
 }
 
-/** USD liquidity that can be real: the main pool, or (without one) the sane part of the listed pools. */
+/**
+ * USD liquidity that can be real (`market.liquidityUsd` and the liquidity grade): the spread total of an
+ * established token (see `spreadLiquidityUsd`), else the main pool's `liquidityUsd`, or (without a main pool)
+ * the sane part of the listed pools.
+ */
 export function realLiquidityUsd(f: Facts): number | null {
-  if (f.mainPool) return f.mainPool.reserveUsd;
+  if (f.mainPool) return spreadLiquidityUsd(f) ?? f.mainPool.liquidityUsd;
   if (f.pools.length === 0) return null;
   // Without fake pools CoinGecko's total is the better number: it covers more pools than the top ones listed.
   const total = num(f.token.total_reserve_in_usd);
@@ -182,14 +191,17 @@ export function realLiquidityUsd(f: Facts): number | null {
 }
 
 /**
- * Liquidity of an established token spread across many pools: the total reserve when it is at least
- * twice the main pool's. Swaps route across all pools, so the main pool alone understates the exit.
- * Only for established tokens: an unlisted token's total can include fake-reserve pools.
+ * Liquidity of an established token spread across many pools: its sane total (`saneTotalUsd`: CoinGecko's total
+ * reserve less what listed pools claim beyond what they hold) when that is at least twice the main pool's.
+ * Swaps route across all pools, so the main pool alone understates the exit. Only for established tokens: an
+ * unlisted token's total can include fake-reserve pools CoinGecko does not list among its top pools.
  */
 export function spreadLiquidityUsd(f: Facts): number | null {
   if (!f.mainPool || !isEstablished(f)) return null;
   const total = num(f.token.total_reserve_in_usd);
-  return total !== null && total >= 2 * f.mainPool.reserveUsd ? total : null;
+  if (total === null) return null;
+  const sane = saneTotalUsd(f.pools, total);
+  return sane >= 2 * f.mainPool.liquidityUsd ? sane : null;
 }
 
 const SRC = {
@@ -302,14 +314,19 @@ export function liquidity(f: Facts): RichSignal | null {
   }
   const spread = spreadLiquidityUsd(f);
   if (spread !== null) {
-    return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.reserveUsd)}.`, "its pools");
+    return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.liquidityUsd)}.`, "its pools");
   }
   const impact = exitImpactPct(p, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
   const where = curve ? "its bonding curve" : "the main pool";
-  // The listed reserve outlived a withdrawal: say so, since other apps may still show it.
-  const stale = p.drained ? ` (its listed reserve of ${usdShort(num(p.attrs.reserve_in_usd) ?? 0)} is out of date: the pool was emptied)` : "";
-  return grade(p.reserveUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.reserveUsd)}${stale}${tail}.`, where);
+  // The listed reserve outlived a withdrawal, or is nearly all token: say so, since other apps may still show it.
+  const listed = num(p.attrs.reserve_in_usd) ?? 0;
+  const stale = p.drained
+    ? ` (its listed reserve of ${usdShort(listed)} is out of date: the pool was emptied)`
+    : p.liquidityUsd < LOPSIDED_NOTE_RATIO * p.reserveUsd && p.reserveUsd >= LOPSIDED_NOTE_MIN_USD
+      ? ` that sellers can draw on (its listed reserve of ${usdShort(p.reserveUsd)} is mostly this token, with ${usdShort(Math.max(0, p.otherLiqUsd ?? 0))} on the other side)`
+      : "";
+  return grade(p.liquidityUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.liquidityUsd)}${stale}${tail}.`, where);
 
   function grade(usd: number, detail: string, where: string): RichSignal {
     const v = usdShort(usd);
@@ -381,11 +398,16 @@ export function fewSellers(f: Facts): RichSignal | null {
   if (buyers < T.fewSellers.minBuyers) return null;
   const ratio = sellers / buyers;
   const v = ratio.toFixed(2);
-  const detail = `${buyers.toLocaleString("en-US")} wallets bought in its ${pool === f.mainPool ? "main pool" : `${pool.dex} pool`} in 24 hours, but only ${sellers.toLocaleString("en-US")} sold.`;
-  const headline = `${buyers.toLocaleString("en-US")} buyers but only ${sellers.toLocaleString("en-US")} sellers in 24h`;
-  if (ratio < T.fewSellers.dangerRatio) return sig("few_sellers", "danger", "Almost nobody can sell", detail, v, SRC.topPools, headline);
-  if (ratio < T.fewSellers.warnRatio) return sig("few_sellers", "warn", "Few sellers", detail, v, SRC.topPools, headline);
-  return sig("few_sellers", "ok", "Buyers and sellers both active", detail, v, SRC.topPools);
+  // Name the pool the counts come from: the main pool, or another one when that is where most wallets buy.
+  const where = pool === f.mainPool ? "its main pool" : `its most active pool (${dexName(pool.dex)})`;
+  const b = count(buyers);
+  const sl = count(sellers);
+  const headline = `${b} buyers but only ${sl} sellers in 24h`;
+  if (ratio < T.fewSellers.warnRatio) {
+    const detail = `${b} wallets bought in ${where} in 24 hours, only ${sl} sold.`;
+    return sig("few_sellers", ratio < T.fewSellers.dangerRatio ? "danger" : "warn", "Few sellers", detail, v, SRC.topPools, headline);
+  }
+  return sig("few_sellers", "ok", "Buyers and sellers both active", `${b} wallets bought and ${sl} sold in ${where} in 24 hours.`, v, SRC.topPools);
 }
 
 /** v1.2: a pool of this token claims a reserve its other side and its trading cannot back. */
@@ -472,7 +494,7 @@ export function sellPressure(f: Facts): RichSignal | null {
   if (buys + sells < T.sellPressure.minTxH1) return null;
   const ratio = sells / Math.max(buys, 1);
   const v = ratioShort(ratio);
-  const what = `Sells outnumbered buys ${ratio.toFixed(1)} to 1 in the last hour`;
+  const what = tradeBalance(buys, sells);
   const buyVol = num(f.poolDetail?.buy_volume_usd?.h1);
   const sellVol = num(f.poolDetail?.sell_volume_usd?.h1);
   const volume =
@@ -482,14 +504,54 @@ export function sellPressure(f: Facts): RichSignal | null {
   if (ratio > T.sellPressure.dangerRatio && priceH1 !== null && priceH1 <= T.sellPressure.dangerPriceChangeH1)
     return sig("sell_pressure", "danger", "Heavy selling", `${what} and the price fell ${pctShort(-priceH1)}.${volume}`, v, SRC.topPools, `Heavy selling: price down ${pctShort(-priceH1)} in an hour`);
   if (ratio > T.sellPressure.warnRatio) return sig("sell_pressure", "warn", "Heavy selling", `${what}.${volume}`, v, SRC.topPools, `Sells outpace buys ${ratioShort(ratio)} in the last hour`);
-  return sig("sell_pressure", "ok", "Balanced trading", `${what}.${volume}`, v, SRC.topPools);
+  const title = buys >= BALANCED * Math.max(sells, 1) ? "More buys than sells" : sells >= BALANCED * Math.max(buys, 1) ? "More sells than buys" : "Balanced trading";
+  return sig("sell_pressure", "ok", title, `${what}.${volume}`, v, SRC.topPools);
+}
+
+/** Trade counts this far apart (either way) are no longer "about even". */
+const BALANCED = 1.2;
+
+/** "Sells outnumbered buys 2.5 to 1 in the last hour (250 sells, 100 buys)", or the buy-side / even version. */
+export function tradeBalance(buys: number, sells: number): string {
+  const counts = `(${count(buys)} buy${buys === 1 ? "" : "s"}, ${count(sells)} sell${sells === 1 ? "" : "s"})`;
+  if (buys === 0) return `${count(sells)} sells and no buys in the last hour`;
+  if (sells === 0) return `${count(buys)} buys and no sells in the last hour`;
+  if (sells >= BALANCED * buys) return `Sells outnumbered buys ${(sells / buys).toFixed(1)} to 1 in the last hour ${counts}`;
+  if (buys >= BALANCED * sells) return `Buys outnumbered sells ${(buys / sells).toFixed(1)} to 1 in the last hour ${counts}`;
+  return `Buys and sells were about even in the last hour ${counts}`;
+}
+
+/** Whole count with thousands separators: 2,144. */
+export function count(n: number): string {
+  return Math.round(n).toLocaleString("en-US");
+}
+
+const DEX_NAMES: Record<string, string> = {
+  pumpswap: "PumpSwap",
+  "pump-fun": "pump.fun",
+  orca: "Orca",
+  raydium: "Raydium",
+  "raydium-clmm": "Raydium CLMM",
+  "raydium-cp-swap": "Raydium CPMM",
+  "raydium-launchlab": "Raydium LaunchLab",
+  meteora: "Meteora DLMM",
+  "meteora-damm-v2": "Meteora DAMM v2",
+  "meteora-dbc": "Meteora DBC",
+  fluxbeam: "FluxBeam",
+  "saros-amm": "Saros",
+};
+
+/** Human name of a CoinGecko dex id: "meteora-damm-v2" -> "Meteora DAMM v2". */
+export function dexName(id: string): string {
+  return DEX_NAMES[id] ?? id.split("-").map((w) => (w ? w[0]!.toUpperCase() + w.slice(1) : w)).join(" ");
 }
 
 export function fdvToLiquidity(f: Facts): RichSignal | null {
   const fdv = num(f.token.fdv_usd);
-  const liq = num(f.token.total_reserve_in_usd);
-  if (fdv === null || liq === null || liq <= 0 || fdv <= 0) return null;
-  const ratio = fdv / liq;
+  if (fdv === null || fdv <= 0 || f.pools.length === 0) return null;
+  // Liquidity that can be real across all pools: fake, drained and lopsided reserves left out.
+  const liq = saneTotalUsd(f.pools, num(f.token.total_reserve_in_usd));
+  const ratio = liq > 0 ? fdv / liq : Infinity;
   const huge = ratio > 10_000;
   const v = huge ? ">10000x" : ratioShort(ratio);
   const detail = huge
@@ -501,7 +563,7 @@ export function fdvToLiquidity(f: Facts): RichSignal | null {
 }
 
 function trim(n: number): string {
-  return n >= 10 ? n.toFixed(0) : n.toFixed(1).replace(/\.0$/, "");
+  return n >= 10 ? count(n) : n.toFixed(1).replace(/\.0$/, "");
 }
 
 export function gtScore(f: Facts): RichSignal | null {
@@ -562,10 +624,10 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
     "unique_buyers",
     "warn",
     "Few distinct buyers",
-    `${buys} buys in 24 hours came from only ${buyers} wallets, a sign of bot or wash trading.`,
+    `${count(buys)} buys in 24 hours came from only ${count(buyers)} wallets, a sign of bot or wash trading.`,
     v,
     SRC.topPools,
-    `${buys} buys came from only ${buyers} wallets`,
+    `${count(buys)} buys came from only ${count(buyers)} wallets`,
   );
 }
 

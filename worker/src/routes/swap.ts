@@ -3,7 +3,7 @@ import type { AppVars } from "../app";
 import type { Env } from "../env";
 import { JupiterClient, orderError, WSOL_MINT, type JupOrder, type Spend } from "../jupiter/client";
 import { isAddress } from "../lib/base58";
-import { feePayerOf, unwrapRequestId, wrapRequestId } from "../jupiter/orders";
+import { requiredSignersOf, unwrapRequestId, wrapRequestId } from "../jupiter/orders";
 import { TTL } from "../lib/cache";
 import { ApiError } from "../lib/errors";
 import { fixed, toUi } from "../lib/num";
@@ -45,7 +45,7 @@ async function decimalsOf(s: Services, mint: string): Promise<number | null> {
       return d;
     }
   } catch (e) {
-    // CoinGecko budget breaker: the order still works, amounts stay raw.
+    // CoinGecko budget breaker: the order still works, UI amounts are null.
     console.warn("decimals lookup failed", mint, (e as Error)?.message ?? String(e));
   }
   return null;
@@ -81,7 +81,8 @@ function rawOrNull(v: unknown): string | null {
 function orderBody(order: JupOrder, o: { requestId: string; inputMint: string; outputMint: string; inAmount: string; inLamports: string; outDecimals: number | null }) {
   const outAmount = String(order.outAmount ?? "0");
   const minOut = rawOrNull(order.otherAmountThreshold);
-  const ui = (raw: string) => (o.outDecimals !== null ? toUi(raw, o.outDecimals) : raw);
+  // Without the output decimals there is no UI amount: a raw count shown as one would be off by 10^decimals.
+  const ui = (raw: string | null) => (raw !== null && o.outDecimals !== null ? toUi(raw, o.outDecimals) : null);
   return {
     requestId: o.requestId,
     transaction: order.transaction!,
@@ -96,7 +97,7 @@ function orderBody(order: JupOrder, o: { requestId: string; inputMint: string; o
     outputMint: order.outputMint ?? o.outputMint,
     inAmount: rawOrNull(order.inAmount) ?? o.inAmount,
     minOutAmount: minOut,
-    minOutAmountUi: minOut !== null && o.outDecimals !== null ? toUi(minOut, o.outDecimals) : null,
+    minOutAmountUi: ui(minOut),
     slippageBps: typeof order.slippageBps === "number" ? order.slippageBps : null,
   };
 }
@@ -175,10 +176,16 @@ swapRoutes.post("/execute", async (c) => {
   if (requestId.length > 256) throw new ApiError("BAD_REQUEST", "Unknown or expired order.");
 
   // Only orders this Worker issued in the last few minutes, executed by the wallet they were built for:
-  // the proxy is not a free relay for someone else's Jupiter traffic.
-  const taker = feePayerOf(signedTransaction);
-  if (!taker) throw new ApiError("BAD_REQUEST", "signedTransaction is not a Solana transaction.");
-  const jupRequestId = await unwrapRequestId(serverSecret(s.env), requestId, taker, s.now());
+  // the proxy is not a free relay for someone else's Jupiter traffic. The taker must be one of the
+  // transaction's required signers; it is not always the fee payer (gasless and Jupiter Z / RFQ routes
+  // have Jupiter or the market maker pay the fee).
+  const signers = requiredSignersOf(signedTransaction);
+  if (!signers) throw new ApiError("BAD_REQUEST", "signedTransaction is not a Solana transaction.");
+  let jupRequestId: string | null = null;
+  for (const signer of signers) {
+    jupRequestId = await unwrapRequestId(serverSecret(s.env), requestId, signer, s.now());
+    if (jupRequestId) break;
+  }
   if (!jupRequestId) throw new ApiError("BAD_REQUEST", "Unknown or expired order.");
 
   const r = await jupiter(s).execute({ requestId: jupRequestId, signedTransaction });

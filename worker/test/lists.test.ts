@@ -18,6 +18,10 @@ async function getJson(h: ReturnType<typeof harness>, path: string) {
 
 const tokenCalls = (h: ReturnType<typeof harness>) => h.cg.calls.filter((u) => /\/tokens\/[^/]+\?/.test(u));
 
+/** In the recorded "new" list: Kumar (its PumpSwap pool emptied, listed at $24.5k) and SATOSHI (no token recording). */
+const KUMAR = "Dpo18Qq3CE1cqJ4hHc39cRQgEGaWzmVCUCV53xRaa5go";
+const SATOSHI = "51zsXE3NGxnEyyTQFpARZ8EEPxpjQdKYKpibTLvk9Yhm";
+
 describe("GET /v1/discover", () => {
   it.each(["trending", "new"] as const)("%s: de-duplicated items, top 10 with fast verdict levels", async (list) => {
     const h = listHarness();
@@ -29,7 +33,10 @@ describe("GET /v1/discover", () => {
     expect(body.items.length).toBeLessThanOrEqual(20);
     const mints = body.items.map((i: any) => i.mint);
     expect(new Set(mints).size).toBe(mints.length);
-    for (const i of body.items.slice(0, 10)) expect(i.level, i.symbol).not.toBeNull();
+    // "new": Kumar's recorded PumpSwap pool was emptied, so its verdict takes it off the list. A cold build on
+    // the Free plan's 50 subrequests has no room to grade the next item (SATOSHI) in its place.
+    expect(mints).not.toContain(KUMAR);
+    for (const i of body.items.slice(0, 10)) if (i.mint !== SATOSHI) expect(i.level, i.symbol).not.toBeNull();
     for (const i of body.items.slice(10)) expect(i.level).toBeNull();
     // Exactly the top 10 were judged, with the fast depth (token + info only).
     expect(tokenCalls(h)).toHaveLength(10);

@@ -239,8 +239,9 @@ export class CoinGeckoClient {
     });
   }
 
-  ohlcv(pool: string, timeframe: "minute" | "hour" | "day", limit = 200) {
-    return this.get<OhlcvResponse>(`${NET}/pools/${pool}/ohlcv/${timeframe}`, { limit, currency: "usd" });
+  /** `token`: the mint whose price the candles show (default: the pool's base token). */
+  ohlcv(pool: string, timeframe: "minute" | "hour" | "day", limit = 200, token?: string) {
+    return this.get<OhlcvResponse>(`${NET}/pools/${pool}/ohlcv/${timeframe}`, { limit, currency: "usd", token });
   }
 
   poolTrades(pool: string, minUsd: number) {

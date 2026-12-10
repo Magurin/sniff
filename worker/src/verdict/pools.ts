@@ -11,6 +11,12 @@ export interface PoolView {
    * reported reserve (see `drained`).
    */
   reserveUsd: number;
+  /**
+   * USD the pool can really pay out to sellers (see `realReserveUsd`): with known composition, at most twice its
+   * other (SOL/USDC) side, so a reserve that is nearly all token (stale, lopsided or fake) does not count as
+   * liquidity. This is what `market.liquidityUsd`, the liquidity grade and main-pool selection use.
+   */
+  liquidityUsd: number;
   /** Which side of the pair is the token we are judging. */
   tokenSide: "base" | "quote";
   /** USD value of the judged token's side of the pool (from include_composition). */
@@ -97,12 +103,13 @@ export function poolView(
     anomalous ||= fake;
   }
   const tokenBalance = num(tokenSide === "base" ? a.base_token_balance : a.quote_token_balance);
-  return {
+  const view: PoolView = {
     address: a.address ?? idToAddress(p.id) ?? "",
     name: a.name ?? "",
     dex,
     createdAt: a.pool_created_at ?? null,
     reserveUsd,
+    liquidityUsd: reserveUsd,
     tokenSide,
     tokenLiqUsd: tokenLiq ?? reserveUsd / 2,
     otherLiqUsd: otherLiq,
@@ -114,6 +121,8 @@ export function poolView(
     bondingCurve,
     attrs: a,
   };
+  view.liquidityUsd = realReserveUsd(view);
+  return view;
 }
 
 export function poolsOf(token: TokenResponse, mint: string): PoolView[] {
@@ -124,24 +133,51 @@ export function poolsOf(token: TokenResponse, mint: string): PoolView[] {
 export const MAIN_POOL_SWITCH_RATIO = 1.5;
 
 /**
- * Deepest non-anomalous pool, or null. With `prevAddress` (the main pool of the previous verdict), that pool is
- * kept while it is still listed and sane, unless another one is at least 1.5 times deeper.
+ * Deepest non-anomalous pool by `liquidityUsd` (what sellers can get out, not the listed reserve), or null. With
+ * `prevAddress` (the main pool of the previous verdict), that pool is kept while it is still listed and sane,
+ * unless another one is at least 1.5 times deeper: the hysteresis only settles near-ties, it never keeps a pool
+ * that has become the smaller one by that much.
  */
 export function mainPoolOf(pools: PoolView[], prevAddress?: string | null): PoolView | null {
   let best: PoolView | null = null;
   for (const p of pools) {
     if (p.anomalous) continue;
-    if (!best || p.reserveUsd > best.reserveUsd) best = p;
+    if (!best || p.liquidityUsd > best.liquidityUsd) best = p;
   }
   const prev = prevAddress ? pools.find((p) => p.address === prevAddress && !p.anomalous) : undefined;
-  if (best && prev && prev !== best && best.reserveUsd < MAIN_POOL_SWITCH_RATIO * prev.reserveUsd) return prev;
+  if (best && prev && prev !== best && best.liquidityUsd < MAIN_POOL_SWITCH_RATIO * prev.liquidityUsd) return prev;
   return best;
 }
 
-/** USD a pool can really pay out: both sides for a sane pool, twice the smaller side for a lopsided one. */
+/**
+ * USD a pool can really pay out. Lopsided (anomalous) pool: twice the smaller side. Otherwise, with composition
+ * known and outside a bonding curve, the reserve but at most twice the other (SOL/USDC) side: a seller is paid
+ * from that side, so a pool whose listed reserve is nearly all token (a stale `reserve_in_usd` after the SOL
+ * was pulled, or a concentrated pool parked above the price) holds about that much, not its listed reserve.
+ * Bonding curves (virtual reserves) and pools without composition: the reserve.
+ */
 export function realReserveUsd(p: PoolView): number {
-  if (!p.anomalous) return p.reserveUsd;
-  return 2 * Math.max(0, Math.min(p.tokenLiqUsd, p.otherLiqUsd ?? 0));
+  if (p.anomalous) return 2 * Math.max(0, Math.min(p.tokenLiqUsd, p.otherLiqUsd ?? 0));
+  if (!p.bondingCurve && p.otherLiqUsd !== null) return Math.max(0, Math.min(p.reserveUsd, 2 * p.otherLiqUsd));
+  return p.reserveUsd;
+}
+
+/**
+ * Total USD liquidity of a token across all its pools that can be real: CoinGecko's `total_reserve_in_usd`
+ * less what the listed pools claim beyond their `liquidityUsd` (fake, drained or lopsided reserves), never
+ * below what the listed pools hold. A pool whose claimed reserve exceeds the total is one CoinGecko already
+ * left out of it (fake-reserve pools usually are) and is not subtracted again. Without a total: the listed pools.
+ */
+export function saneTotalUsd(pools: PoolView[], totalReserveUsd: number | null): number {
+  const listed = pools.reduce((s, p) => s + p.liquidityUsd, 0);
+  if (totalReserveUsd === null) return listed;
+  let t = totalReserveUsd;
+  for (const p of pools) {
+    const claimed = num(p.attrs.reserve_in_usd) ?? p.reserveUsd;
+    const excess = claimed - p.liquidityUsd;
+    if (excess > 0 && claimed <= totalReserveUsd) t -= excess;
+  }
+  return Math.max(t, listed);
 }
 
 /**

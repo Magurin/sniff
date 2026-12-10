@@ -6,14 +6,15 @@ import { TTL } from "../lib/cache";
 import type { Services } from "../services";
 import { coinMeta, searchCoins, twitterHandle, type CoinMeta } from "./coins";
 import { buildVerdict, PARTIAL_TTL_SEC } from "./engine";
-import { mainPoolOf, poolsOf } from "./pools";
+import { mainPoolOf, poolsOf, type PoolView } from "./pools";
 import { coinIdOf, isEstablished, lpCheckApplies, needsCoin, T, type Facts, type InfoAttrs, type Lookalike } from "./signals";
 import type { Depth, VerdictResponse } from "./types";
 
 export interface MainPoolRef {
   mint: string;
-  pool: string;
-  dex: string;
+  /** null: the token has no pools (chart and activity are empty). */
+  pool: string | null;
+  dex: string | null;
   reserveUsd: number;
 }
 
@@ -291,14 +292,23 @@ export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean
   };
 }
 
-/** Main pool for chart/activity endpoints: cached from a verdict, else one token call. */
+/**
+ * Pool for chart/activity endpoints: the main pool; for a token whose listed pools are all lopsided (USDC, whose
+ * top pools are fake MONERO/USDC pools), the deepest of them that is not fake, else the deepest one; null only
+ * for a token without pools. A known token is never NOT_FOUND here.
+ */
+export function chartPoolOf(pools: PoolView[]): PoolView | null {
+  const deepest = (xs: PoolView[]) => xs.reduce<PoolView | null>((a, b) => (!a || b.liquidityUsd > a.liquidityUsd ? b : a), null);
+  return mainPoolOf(pools) ?? deepest(pools.filter((p) => !p.fake)) ?? deepest(pools);
+}
+
+/** Main pool for chart/activity endpoints: cached from a verdict, else one token call (see `chartPoolOf`). */
 export async function getMainPool(s: Services, address: string): Promise<MainPoolRef> {
   const cached = await s.cache.get<MainPoolRef>(`mainpool:${address}`);
   if (cached) return cached;
   const r = await resolveToken(s, address);
-  const main = mainPoolOf(poolsOf(r.token, r.mint));
-  if (!main) throw new ApiError("NOT_FOUND", "No trading pools found for this token.");
-  const ref: MainPoolRef = { mint: r.mint, pool: main.address, dex: main.dex, reserveUsd: main.reserveUsd };
+  const main = chartPoolOf(poolsOf(r.token, r.mint));
+  const ref: MainPoolRef = { mint: r.mint, pool: main?.address ?? null, dex: main?.dex ?? null, reserveUsd: main?.liquidityUsd ?? 0 };
   await s.cache.put(`mainpool:${address}`, ref, TTL.mainPool);
   return ref;
 }

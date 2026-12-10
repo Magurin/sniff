@@ -9,7 +9,7 @@ import { SUBREQUEST_BUDGET, withBudget } from "../src/lists/budget";
 import { newPoolRejection } from "../src/lists/discover";
 import type { SearchGroup, TokenListItem } from "../src/lists/items";
 import { gradeTargets, markLookalikes, normName, type SearchItem } from "../src/lists/search";
-import { moveScore, WATCH_RECOMPUTE_MAX } from "../src/lists/watch";
+import { moveScore, WATCH_RECOMPUTE_MAX, WATCH_STALE_SEC } from "../src/lists/watch";
 import { WALLET_LEVELS } from "../src/lists/wallet";
 import { makeServices } from "../src/services";
 import { shapeErrors } from "./contract";
@@ -20,6 +20,9 @@ const WATCH_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_W
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
 const WIF_WALLSTREET = "2D7gw5HGD22r28fYqff8xoiNsK3ZCDJB6tpVrYempump";
 const DOG_WIF_HAT = "21AErpiB8uSb94oQKRcwuHqyHF93njAxBSbdUrpupump";
+/** In the recorded "new" list: Kumar (its PumpSwap pool emptied, listed at $24.5k) and SATOSHI (no token recording). */
+const KUMAR = "Dpo18Qq3CE1cqJ4hHc39cRQgEGaWzmVCUCV53xRaa5go";
+const SATOSHI = "51zsXE3NGxnEyyTQFpARZ8EEPxpjQdKYKpibTLvk9Yhm";
 
 type H = ReturnType<typeof harness>;
 
@@ -73,11 +76,64 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
       expect(ageH).toBeLessThan(24.5);
       expect(Number(i.liquidityUsd)).toBeGreaterThanOrEqual(10_000 * 0.9);
     }
-    // Graded, and no longer a wall of DANGER.
-    const levels = body.items.slice(0, 10).map((i: any) => i.level);
+    // Graded, and no longer a wall of DANGER. Kumar (its pool emptied, listed at $24.5k) is left out.
+    expect(body.items.map((i: any) => i.mint)).not.toContain(KUMAR);
+    const levels = body.items.slice(0, 10).filter((i: any) => i.mint !== SATOSHI).map((i: any) => i.level);
     expect(levels.every((l: string | null) => l !== null)).toBe(true);
     expect(levels.filter((l: string) => l !== "DANGER").length).toBeGreaterThanOrEqual(5);
     expect(tokenCalls(h)).toHaveLength(10);
+    // One tokens/multi call (with composition) checks every item's pool.
+    expect(multiCalls(h)).toHaveLength(1);
+    expect(new URL(multiCalls(h)[0]!).searchParams.get("include_composition")).toBe("true");
+  });
+
+  it("an item left out is replaced by the next one when the request has subrequests to spare", async () => {
+    const h = at(V12_NOW, { env: { SUBREQUEST_LIMIT: "1000" } });
+    const { body } = await getJson(h, "/v1/discover?list=new");
+    expect(body.items.map((i: any) => i.mint)).not.toContain(KUMAR);
+    // Kumar's slot went to SATOSHI, the next item (not recorded, so its verdict fails and it has no level).
+    expect(tokenCalls(h).filter((u) => u.includes(SATOSHI))).toHaveLength(1);
+    expect(tokenCalls(h)).toHaveLength(11);
+  });
+
+  it("liquidity is what the pool can pay out; fake or emptied reserves leave the new list", async () => {
+    const h = at(V12_NOW);
+    const raw = fixture("lists", "megafilter");
+    const baseOf = (p: any) => p.relationships.base_token.data.id.replace("solana_", "");
+    const [p0, p1, p2] = raw.data as any[];
+    // tokens/multi with composition: p0's pool is now nearly all token (SOL pulled), p1's token has a fake
+    // pool elsewhere, p2's pool is concentrated: $60k of its listed reserve is token, $20k SOL.
+    const pool = (id: string, address: string, mint: string, reserve: string, base: string, quote: string) => ({
+      id,
+      type: "pool",
+      attributes: { address, reserve_in_usd: reserve, base_token_liquidity_usd: base, quote_token_liquidity_usd: quote },
+      relationships: { base_token: { data: { id: `solana_${mint}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: "orca" } } },
+    });
+    const token = (mint: string, pools: string[]) => ({ id: `solana_${mint}`, type: "token", attributes: { address: mint, total_reserve_in_usd: "100000" }, relationships: { top_pools: { data: pools.map((id) => ({ id, type: "pool" })) } } });
+    const multi = {
+      data: [token(baseOf(p0), ["a"]), token(baseOf(p1), ["b", "c"]), token(baseOf(p2), ["d"])],
+      included: [
+        pool("a", p0.attributes.address, baseOf(p0), p0.attributes.reserve_in_usd, "5000", "0.5"),
+        pool("b", p1.attributes.address, baseOf(p1), p1.attributes.reserve_in_usd, String(Number(p1.attributes.reserve_in_usd) / 2), String(Number(p1.attributes.reserve_in_usd) / 2)),
+        pool("c", "FakePooL", baseOf(p1), "900000", "899990", "10"),
+        pool("d", p2.attributes.address, baseOf(p2), "80000", "60000", "20000"),
+      ],
+    };
+    const inner = h.cg.fetch;
+    h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.includes("/tokens/multi/")) return inner(input, init);
+      h.cg.calls.push(url);
+      return new Response(JSON.stringify(multi), { status: 200 });
+    }) as typeof fetch;
+    const { body } = await getJson(h, "/v1/discover?list=new");
+    const mints = body.items.map((i: any) => i.mint);
+    expect(mints).not.toContain(baseOf(p0));
+    expect(mints).not.toContain(baseOf(p1));
+    // p2's tile shows its verdict's liquidity when graded, else twice the SOL side: never the raw $80k.
+    const i2 = body.items.find((i: any) => i.mint === baseOf(p2));
+    expect(i2).toBeDefined();
+    expect(Number(i2.liquidityUsd)).not.toBe(Number(p2.attributes.reserve_in_usd));
   });
 
   it("megafilter down -> falls back to new_pools", async () => {
@@ -124,23 +180,26 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
 describe("discover badge reuse", () => {
   it("a list rebuild reuses badges up to 300 s instead of recomputing every verdict", async () => {
     const h = at(V12_NOW);
+    // SATOSHI has no recording: its verdict fails, is not kept, and is retried on every rebuild.
+    const recorded = (calls: string[]) => calls.filter((u) => !u.includes(SATOSHI));
     const first = await getJson(h, "/v1/discover?list=new");
-    expect(tokenCalls(h)).toHaveLength(10);
+    expect(recorded(tokenCalls(h))).toHaveLength(10);
 
-    // List cache (120 s) and verdict cache (60 s) expired: only the list is fetched again.
+    // List cache (120 s) and verdict cache (60 s) expired: only the list is fetched again (pool checks and
+    // badges, Kumar's "left out" included, are reused).
     h.clock.now += 121_000;
     h.cg.calls.length = 0;
     const second = await getJson(h, "/v1/discover?list=new");
-    expect(h.cg.calls).toHaveLength(1);
-    expect(second.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline])).toEqual(
-      first.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline]),
+    expect(recorded(h.cg.calls)).toHaveLength(1);
+    expect(second.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd])).toEqual(
+      first.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd]),
     );
 
     // Badges older than 300 s are recomputed.
     h.clock.now += 200_000;
     h.cg.calls.length = 0;
     await getJson(h, "/v1/discover?list=new");
-    expect(tokenCalls(h)).toHaveLength(10);
+    expect(recorded(tokenCalls(h))).toHaveLength(10);
   });
 
   it("failed verdicts are not kept as badges", async () => {
@@ -300,7 +359,7 @@ describe("POST /v1/watch/check", () => {
     let tweak: (x: any) => void = () => {};
     const h = watchHarness((x) => tweak(x));
     await check(h, mints);
-    h.clock.now += 3600_000;
+    h.clock.now += 30 * 60_000;
 
     tweak = (x) => {
       const scale = (k: string, f: number) => (x[k] = String(Number(x[k]) * f));
@@ -321,17 +380,34 @@ describe("POST /v1/watch/check", () => {
     expect(h.cg.calls).toHaveLength(1);
   });
 
-  it("verdicts older than 6 h are recomputed, oldest first, 10 per request", async () => {
+  it("verdicts older than 1 h are recomputed, oldest first, 10 per request", async () => {
+    expect(WATCH_STALE_SEC).toBe(3600);
     const h = watchHarness();
     const mints = WATCH_MINTS.slice(0, 12);
     await check(h, mints); // 10 graded
-    h.clock.now += 3600_000;
+    h.clock.now += 20 * 60_000;
     await check(h, mints); // the last 2
-    h.clock.now += 5 * 3600_000 + 60_000; // first 10 are now 6 h old, last 2 are 5 h old
+    h.clock.now += 41 * 60_000; // first 10 are now 61 min old, last 2 are 41 min old
     h.cg.calls.length = 0;
     await check(h, mints);
     const recomputed = tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
     expect(recomputed.sort()).toEqual(mints.slice(0, 10).sort());
+  });
+
+  it("past the per-request cap, a mint returns its last known level (null only when never computed)", async () => {
+    const h = watchHarness();
+    const mints = WATCH_MINTS.slice(0, 14);
+    const first = await check(h, mints); // 10 graded, 4 never computed
+    expect(first.body.items.filter((i: any) => i.level === null)).toHaveLength(4);
+    h.clock.now += 61 * 60_000; // the 10 are stale now, the 4 still missing: the 4 go first, 6 stale ones after
+    h.cg.calls.length = 0;
+    const second = await check(h, mints);
+    expect(tokenCalls(h)).toHaveLength(10);
+    // Every mint has a level: the 4 stale ones beyond the cap keep the one they had.
+    expect(second.body.items.every((i: any) => i.level !== null)).toBe(true);
+    const byMint = new Map<string, any>(first.body.items.map((i: any) => [i.mint, i]));
+    const kept = second.body.items.filter((i: any) => byMint.get(i.mint).level !== null && i.asOf === byMint.get(i.mint).asOf);
+    expect(kept).toHaveLength(4);
   });
 
   it("runs at most 5 verdicts at once", async () => {
@@ -368,12 +444,12 @@ describe("POST /v1/watch/check", () => {
     expect(recomputed.sort()).toEqual(mints.slice(6).sort());
   });
 
-  it("a mint CoinGecko does not know: level null, not looked up again within 6 h", async () => {
+  it("a mint CoinGecko does not know: level null, not looked up again within 1 h", async () => {
     const h = watchHarness();
     const r = await check(h, [MINTS.missing]);
     expect(r.status).toBe(200);
     expect(r.body.items[0]).toMatchObject({ mint: MINTS.missing, level: null, headline: null, signalIds: [] });
-    h.clock.now += 3600_000;
+    h.clock.now += 30 * 60_000;
     h.cg.calls.length = 0;
     await check(h, [MINTS.missing]);
     expect(h.cg.calls).toHaveLength(1);

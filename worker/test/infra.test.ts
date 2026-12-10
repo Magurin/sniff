@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { VERSION } from "../src/env";
 import { CoinGeckoClient } from "../src/coingecko/client";
 import { MemoryLimiter, resetFallbackLimiter } from "../src/lib/ratelimit";
 import { fixed, sig } from "../src/lib/num";
@@ -109,7 +112,9 @@ describe("rate limit", () => {
 
 describe("routes", () => {
   it("health mirrors CG_ANALYST", async () => {
-    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: "0.3.0", analyst: true });
+    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: "0.4.1", analyst: true });
+    // One version everywhere: the health constant is the package version.
+    expect(JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version).toBe(VERSION);
     expect(((await (await harness({ env: { CG_ANALYST: "0" } }).get("/v1/health")).json()) as any).analyst).toBe(false);
   });
 
@@ -134,6 +139,26 @@ describe("routes", () => {
     await h.get(`/v1/token/${MINTS.bonk}/chart?tf=hour`);
     expect(h.cg.calls.length).toBe(n);
     expect((await h.get(`/v1/token/${MINTS.bonk}/chart?tf=week`)).status).toBe(400);
+  });
+
+  it("chart and activity of a known token whose listed pools are all lopsided (USDC): deepest pool, never NOT_FOUND", async () => {
+    // USDC's top pools are fake XLM/MONERO-style CLMM pools quoted in USDC: no main pool, but the token is known.
+    const h = harness();
+    const chart = await h.get(`/v1/token/${MINTS.usdc}/chart?tf=hour`);
+    expect(chart.status).toBe(200);
+    const j = (await chart.json()) as any;
+    expect(j).toMatchObject({ mint: MINTS.usdc, pool: "B1YkMYdKL6gwBz6qUat5BKSYxKN7DqxgjixDnoQemLSS", tf: "hour", candles: [] });
+    // Candles in the token's own price, whichever side of the pool it is on.
+    const ohlcv = h.cg.calls.find((u) => u.includes("/ohlcv/hour"))!;
+    expect(new URL(ohlcv).searchParams.get("token")).toBe(MINTS.usdc);
+    const activity = await h.get(`/v1/token/${MINTS.usdc}/activity`);
+    expect(activity.status).toBe(200);
+    expect(((await activity.json()) as any).largeTrades.length).toBeGreaterThan(0);
+    // Without Analyst, pool trades of that pool.
+    const plain = harness({ env: { CG_ANALYST: "0" } });
+    expect((await plain.get(`/v1/token/${MINTS.usdc}/activity`)).status).toBe(200);
+    // An unknown address is still NOT_FOUND.
+    expect((await h.get(`/v1/token/${MINTS.missing}/chart`)).status).toBe(404);
   });
 
   it("holders: distribution, Analyst top list and 7-day trend", async () => {
