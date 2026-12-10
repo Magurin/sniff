@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview for launchers before Android 12 (later ones draw layout/widget_preview):
+     a sketch of the widget, header with the mark, three rows with level badges. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="250dp"
+    android:height="140dp"
+    android:viewportWidth="250"
+    android:viewportHeight="140">
+    <!-- Card. -->
+    <path
+        android:fillColor="#FF0B0F14"
+        android:strokeColor="#FF223040"
+        android:strokeWidth="1"
+        android:pathData="M20,0.5 H230 A19.5,19.5 0 0 1 249.5,20 V120 A19.5,19.5 0 0 1 230,139.5 H20 A19.5,19.5 0 0 1 0.5,120 V20 A19.5,19.5 0 0 1 20,0.5 Z" />
+    <!-- Mark: ring and handle. -->
+    <path
+        android:strokeColor="#FF35E0A1"
+        android:strokeWidth="2.4"
+        android:pathData="M28,12 A7,7 0 1 1 27.99,12 Z" />
+    <path
+        android:strokeColor="#FF35E0A1"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M33.5,24.5 L37,28" />
+    <!-- Title and Paste pill. -->
+    <path
+        android:fillColor="#FFE8EEF3"
+        android:pathData="M44,15 H104 V23 H44 Z" />
+    <path
+        android:fillColor="#FF35E0A1"
+        android:pathData="M196,10 H226 A9,9 0 0 1 226,28 H196 A9,9 0 0 1 196,10 Z" />
+    <!-- Rows: symbol, age, badge (danger, caution, no red flags). -->
+    <path
+        android:fillColor="#FFE8EEF3"
+        android:pathData="M12,44 H62 V52 H12 Z M12,74 H52 V82 H12 Z M12,104 H58 V112 H12 Z" />
+    <path
+        android:fillColor="#FF93A1B0"
+        android:pathData="M150,45 H166 V51 H150 Z M150,75 H166 V81 H150 Z M150,105 H166 V111 H150 Z" />
+    <path
+        android:fillColor="#FFFF5A5F"
+        android:pathData="M176,41 H234 A4,4 0 0 1 238,45 V51 A4,4 0 0 1 234,55 H176 A4,4 0 0 1 172,51 V45 A4,4 0 0 1 176,41 Z" />
+    <path
+        android:fillColor="#FFFFB020"
+        android:pathData="M176,71 H234 A4,4 0 0 1 238,75 V81 A4,4 0 0 1 234,85 H176 A4,4 0 0 1 172,81 V75 A4,4 0 0 1 176,71 Z" />
+    <path
+        android:fillColor="#FF35E0A1"
+        android:pathData="M176,101 H234 A4,4 0 0 1 238,105 V111 A4,4 0 0 1 234,115 H176 A4,4 0 0 1 172,111 V105 A4,4 0 0 1 176,101 Z" />
+</vector>
