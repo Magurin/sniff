@@ -67,6 +67,7 @@ import app.sniff.ui.components.SniffIcons
 import app.sniff.ui.components.StatTile
 import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.VerdictActionBar
+import app.sniff.ui.components.VerdictArrivalHaptic
 import app.sniff.ui.components.VerdictHero
 import app.sniff.ui.components.VerdictSummary
 import app.sniff.ui.components.rememberStackActions
@@ -177,6 +178,7 @@ private fun VerdictSheetFlow(
     val verdict = state.valueOrNull
     val actions = rememberTradeActions()
     val sellButton = rememberSellButtonState(verdict?.mint, actions, refreshKey = mode)
+    VerdictArrivalHaptic(verdict?.verdict?.level, address)
 
     AnimatedContent(mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "sheetMode") { m ->
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
@@ -325,8 +327,10 @@ private fun ColumnScope.SheetVerdict(
         if (shown.isNotEmpty()) HorizontalDivider(color = SniffTheme.colors.line)
         PassedRow(passed)
     }
+    // Hidden flags and notes link to the full report; with nothing hidden, the "Full report"
+    // button below is the only way there (one label, one place).
     val more = (flags.size - shown.size) + VerdictSummary.notes(v.signals).size
-    if (v.signals.isNotEmpty()) {
+    if (more > 0) {
         MoreRow(more, onDetails)
     }
 
@@ -406,19 +410,19 @@ private fun PassedRow(n: Int) {
     }
 }
 
-/** "+2 more · Full report", or "Full report" when nothing is hidden; opens the token screen. */
+/** "+2 more checks", shown only when the sheet hides some; opens the token screen. */
 @Composable
 private fun MoreRow(more: Int, onDetails: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onDetails)
+            .clickable(role = Role.Button, onClickLabel = "Open the full report", onClick = onDetails)
             .testTag("sheetMore"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            if (more > 0) "+$more more · Full report" else "Full report",
+            "+$more more ${if (more == 1) "check" else "checks"}",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
