@@ -400,7 +400,8 @@ describe("discover badge reuse", () => {
 
 describe("GET /v1/search (v1.2)", () => {
   it("q=wif: every matching token graded (≤ 10), copycats of $WIF marked as look-alikes", async () => {
-    const h = at(V12_NOW);
+    // Room for all ten cold verdicts (Workers Paid); the Free plan's budget is covered in watch-budget.test.ts.
+    const h = at(V12_NOW, { env: { SUBREQUEST_LIMIT: "1000" } });
     const { status, body } = await getJson(h, "/v1/search?q=wif");
     expect(status).toBe(200);
     expect(shapeErrors("search", body)).toEqual([]);
@@ -474,9 +475,15 @@ const watchMulti = JSON.parse(readFileSync(join(FIXTURES, "lists", "tokens_multi
 /** 51 mints with tokens/multi, token and info recordings. */
 const WATCH_MINTS: string[] = watchMulti.data.map((t) => t.attributes.address);
 
+/**
+ * The Workers Paid subrequest limit: the watch policy tests below check the per-request cap and the recompute order
+ * with room for all of it. The Free plan's 50 (about 5 cold recomputes per check) is covered in watch-budget.test.ts.
+ */
+const PAID = { SUBREQUEST_LIMIT: "1000" };
+
 /** Serves tokens/multi from the watch recording; `tweak` edits a token's attributes per call. */
-function watchHarness(tweak: (attrs: any) => void = () => {}) {
-  const h = at(WATCH_NOW, { env: { SOLANA_RPC_URL: TEST_RPC } });
+function watchHarness(tweak: (attrs: any) => void = () => {}, env: Record<string, string> = {}) {
+  const h = at(WATCH_NOW, { env: { SOLANA_RPC_URL: TEST_RPC, ...env } });
   const inner = h.cg.fetch;
   h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
@@ -499,7 +506,7 @@ const check = (h: H, mints: string[]) => postJson(h, "/v1/watch/check", { mints 
 
 describe("POST /v1/watch/check", () => {
   it("first check: tokens/multi per 30 mints, at most 10 fresh verdicts, the rest without a level", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 35);
     const { status, body } = await check(h, mints);
     expect(status).toBe(200);
@@ -522,7 +529,7 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("unchanged market: later checks cost one tokens/multi call per 30 mints and return cached verdicts", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 25);
     for (let i = 0; i < 3; i++) {
       await check(h, mints);
@@ -539,7 +546,7 @@ describe("POST /v1/watch/check", () => {
     const [a, b, c, d] = WATCH_MINTS;
     const mints = WATCH_MINTS.slice(0, 8);
     let tweak: (x: any) => void = () => {};
-    const h = watchHarness((x) => tweak(x));
+    const h = watchHarness((x) => tweak(x), PAID);
     await check(h, mints);
     h.clock.now += 30 * 60_000;
 
@@ -564,7 +571,7 @@ describe("POST /v1/watch/check", () => {
 
   it("verdicts older than 1 h are recomputed, oldest first, 10 per request", async () => {
     expect(WATCH_STALE_SEC).toBe(3600);
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 12);
     await check(h, mints); // 10 graded
     h.clock.now += 20 * 60_000;
@@ -577,7 +584,7 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("past the per-request cap, a mint returns its last known level (null only when never computed)", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 14);
     const first = await check(h, mints); // 10 graded, 4 never computed
     expect(first.body.items.filter((i: any) => i.level === null)).toHaveLength(4);
@@ -593,7 +600,7 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("runs at most 5 verdicts at once", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const inner = h.cg.fetch;
     let inFlight = 0;
     let peak = 0;
@@ -613,9 +620,9 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("tokens/multi down: fresh verdicts are returned as they are, missing ones still computed", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 12);
-    await check(h, mints.slice(0, 6));
+    await check(h, mints); // 10 graded, the last 2 past the per-request cap
     h.clock.now += 600_000;
     h.cg.fail.tokens_multi = 500;
     h.cg.calls.length = 0;
@@ -623,11 +630,11 @@ describe("POST /v1/watch/check", () => {
     expect(status).toBe(200);
     expect(body.items.every((i: any) => i.level !== null)).toBe(true);
     const recomputed = tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
-    expect(recomputed.sort()).toEqual(mints.slice(6).sort());
+    expect(recomputed.sort()).toEqual(mints.slice(10).sort());
   });
 
   it("a mint CoinGecko does not know: level null, not looked up again within 1 h", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const r = await check(h, [MINTS.missing]);
     expect(r.status).toBe(200);
     expect(r.body.items[0]).toMatchObject({ mint: MINTS.missing, level: null, headline: null, signalIds: [] });
@@ -638,7 +645,7 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("upstream failure of a verdict leaves the last known level", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 3);
     const first = await check(h, mints);
     h.clock.now += 7 * 3600_000;
@@ -649,7 +656,7 @@ describe("POST /v1/watch/check", () => {
   });
 
   it("duplicates are merged; bad bodies -> 400", async () => {
-    const h = watchHarness();
+    const h = watchHarness(undefined, PAID);
     const r = await check(h, [WATCH_MINTS[0]!, WATCH_MINTS[0]!]);
     expect(r.status).toBe(200);
     expect(r.body.items).toHaveLength(1);
