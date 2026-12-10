@@ -1,8 +1,12 @@
 import { Hono } from "hono";
 import type { AppVars } from "../app";
 import type { Env } from "../env";
-import { addLevels, itemsFromPools, itemsFromSearch } from "../lists/items";
+import { withBudget } from "../lists/budget";
+import { newListPools } from "../lists/discover";
+import { addLevelsReusing, itemsFromPools } from "../lists/items";
+import { searchItems } from "../lists/search";
 import { walletTokens } from "../lists/wallet";
+import { WATCH_MAX, watchCheck } from "../lists/watch";
 import { isAddress } from "../lib/base58";
 import { TTL } from "../lib/cache";
 import { ApiError } from "../lib/errors";
@@ -15,7 +19,8 @@ export const listRoutes = new Hono<{ Bindings: Env; Variables: AppVars }>();
 
 export const LIST_MAX = 20;
 export const DISCOVER_LEVELS = 10;
-export const SEARCH_LEVELS = 5;
+/** Discover badges are reused across list rebuilds for this long (≥ the list TTL). */
+export const DISCOVER_BADGE_REUSE_SEC = 300;
 
 function addressParam(raw: string | undefined): string {
   const a = (raw ?? "").trim();
@@ -31,9 +36,10 @@ listRoutes.get("/discover", async (c) => {
   const cached = await s.cache.get<unknown>(key);
   if (cached) return c.json(cached);
 
-  const r = list === "trending" ? await s.cg.trendingPools() : await s.cg.newPools();
+  const b = withBudget(s).s;
+  const r = list === "trending" ? await b.cg.trendingPools() : (await newListPools(b)).r;
   if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko ${list} pools failed (${r.status}): ${r.message}`);
-  const items = await addLevels(s, itemsFromPools(r.data, LIST_MAX), DISCOVER_LEVELS);
+  const items = await addLevelsReusing(b, itemsFromPools(r.data, LIST_MAX), DISCOVER_LEVELS, `badges:${key}`, DISCOVER_BADGE_REUSE_SEC);
   const body = { list, items, attribution: { ...ATTRIBUTION }, asOf: isoNow(s.now()) };
   await s.cache.put(key, body, TTL.discover);
   return c.json(body);
@@ -47,12 +53,29 @@ listRoutes.get("/search", async (c) => {
   const cached = await s.cache.get<unknown>(key);
   if (cached) return c.json(cached);
 
-  const r = await s.cg.searchPools(q);
+  const b = withBudget(s).s;
+  const r = await b.cg.searchPools(q);
   if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko search failed (${r.status}): ${r.message}`);
-  const items = await addLevels(s, itemsFromSearch(r.data, LIST_MAX), SEARCH_LEVELS);
+  const items = await searchItems(b, r.data, q, LIST_MAX);
   const body = { q, items, attribution: { ...ATTRIBUTION } };
   await s.cache.put(key, body, TTL.search);
   return c.json(body);
+});
+
+listRoutes.post("/watch/check", async (c) => {
+  let body: { mints?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    throw new ApiError("BAD_REQUEST", "Body must be JSON: { \"mints\": [\"base58\", ...] }.");
+  }
+  const raw = body?.mints;
+  if (!Array.isArray(raw) || raw.some((m) => typeof m !== "string" || !isAddress(m.trim())))
+    throw new ApiError("BAD_REQUEST", "mints must be an array of base58 Solana addresses.");
+  const mints = [...new Set(raw.map((m: string) => m.trim()))];
+  if (mints.length < 1 || mints.length > WATCH_MAX) throw new ApiError("BAD_REQUEST", `mints must hold 1 to ${WATCH_MAX} unique addresses.`);
+  const items = await watchCheck(withBudget(c.var.services).s, mints);
+  return c.json({ items, attribution: { ...ATTRIBUTION } });
 });
 
 listRoutes.get("/wallet/:address/tokens", async (c) => {

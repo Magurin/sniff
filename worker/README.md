@@ -68,6 +68,7 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | GET | `/v1/discover?list=trending\|new` | 120 s |
 | GET | `/v1/search?q=` | 300 s |
 | GET | `/v1/wallet/{address}/tokens` | 60 s |
+| POST | `/v1/watch/check` | per mint: last verdict kept 7 days, recomputed on a move or after 6 h |
 | GET | `/v1/name/{address}` | 1 day |
 | GET | `/v1/swap/order?mint&lamports&taker` | none |
 | GET | `/v1/swap/sell?mint&amount&taker` | none |
@@ -79,22 +80,48 @@ Errors always come back as `{ "error": { "code", "message" } }`, with the codes 
 volume breakdown and, with `CG_ANALYST=1`, the five Analyst endpoints, all in parallel. A failed
 call drops only the signals that depend on it. A failed token call returns `502 UPSTREAM`.
 
-### Lists (contract v1.1)
+### Lists (contract v1.1, v1.2)
 
 All list endpoints return contract "token list items". `level`/`headline` come from `fast` verdicts,
 computed 5 at a time and shared with `/verdict` through the same cache; a verdict that fails leaves
-`level: null` and never fails the list.
+`level: null` and never fails the list. Every list request counts its outbound calls and refuses any
+past 45 (`src/lists/budget.ts`), so it stays under the Free plan's 50 subrequests even when CoinGecko
+calls are retried; a refused call degrades like a failed one.
 
-- `/discover` takes CoinGecko's trending or new Solana pools, keeps one item per base token (≤ 20) and
-  judges the first 10. Cold: 1 list call + up to 20 verdict calls, about 2.5 s.
+- `/discover?list=trending` takes CoinGecko's trending Solana pools; `list=new` takes
+  `pools/megafilter` with `networks=solana`, `pool_created_hour_min=1`, `pool_created_hour_max=24`,
+  `reserve_in_usd_min=10000`, `sort=h24_tx_count_desc`, then drops bonding-curve pools and fake
+  reserves (a concentrated-liquidity pool holding more than 2× its 24 h volume, or any pool of $1M+
+  holding more than 20× it). Sorting by transactions rather than volume keeps wash-traded CLMM pools
+  with fictional reserves off the top. If megafilter fails or leaves nothing, `new_pools` is used,
+  filtered the same way when anything remains. One item per base token (≤ 20), the first 10 judged.
+  Their levels are kept with the list for 300 s (`badges:discover:{list}`), so a rebuild after the
+  120 s list cache only computes verdicts for tokens new to the list. Cold: 1 list call + 20 verdict
+  calls, about 1.7 s; a rebuild within 300 s: 1 call.
 - `/search` takes `search/pools` for Solana and groups pools by base token. Each token is shown with
   its deepest matching pool, and tokens are ordered by the liquidity of their matched pools, so the
-  real BONK ranks above look-alikes named "bonk". The first 5 are judged.
+  real BONK ranks above look-alikes named "bonk". Every token whose ticker or name matches the query
+  is judged, up to 10: exact ticker/name matches and look-alikes first, then whole-word matches, then
+  substrings (the top results fill up to 5 when fewer match). `lookalikeOf` (v1.2) names the better
+  established token in the same results that shares the item's ticker or name (compared without
+  case, spaces or punctuation, so "$WIF" = "WIF" and "Dog wif hat" = "dogwifhat"). Better
+  established: CoinGecko-listed while the item is not, or ≥ 10× its liquidity across the matched
+  pools with its oldest pool at least 24 h old. Cold: 1 search call + up to 20 verdict calls.
 - `/wallet/{address}/tokens` reads the wallet's SPL Token and Token-2022 accounts
   (`getTokenAccountsByOwner`, `jsonParsed`), sums them per mint and prices them with
-  `tokens/multi` (30 addresses per call, `include=top_pools`). Unpriced 0-decimal tokens (NFTs), zero
-  balances and priced balances under $0.01 are dropped; unpriced fungible balances stay with
-  `valueUsd: null`. Sorted by value, ≤ 50 items, the first 20 priced ones judged.
+  `tokens/multi` (30 addresses per call, `include=top_pools`, at most 3 calls: mints past 90 are left
+  out and `truncated` is set). Unpriced 0-decimal tokens (NFTs), zero balances and priced balances
+  under $0.01 are dropped; unpriced fungible balances stay with `valueUsd: null`. Sorted by value,
+  ≤ 50 items, the 15 most valuable priced ones judged: 2 RPC calls + ≤ 3 + ≤ 30 CoinGecko calls.
+- `POST /v1/watch/check` (v1.2) re-checks a watchlist of 1–50 unique mints (duplicates are merged).
+  It prices every mint with `tokens/multi` (one call per 30) and compares with the snapshot (price,
+  total reserve) stored with the mint's last watch verdict (`watch:{mint}`, kept 7 days). A `fast`
+  verdict (token + info, 2 calls) is recomputed only when the reserve moved ≥ 20% or the price ≥ 30%
+  since then, the verdict is older than 6 h or was partial, or there is none; at most 10 per request,
+  biggest moves first, then new mints, then the oldest; the rest return their last known level and
+  are picked up by the next check. A check costs ⌈n/30⌉ + 2 × recomputed calls: 1–2 for an unchanged
+  watchlist. Items: `level`, `headline`, `signalIds` (ids of the danger and warn signals), always
+  `depth: "fast"`, `asOf` = time of that verdict. Mints CoinGecko does not know get `level: null`.
 - `/name/{address}` returns the wallet's primary `.skr` name (`@solana-mobile/skr-domain`
   `getPrimarySkrDomain`, two `getAccountInfo` calls), else the first name it owns
   (`getSkrDomains`, best effort: `getProgramAccounts` is blocked by public endpoints). The library
@@ -120,10 +147,10 @@ All paths are under `/onchain/networks/solana`.
 | `/tokens/{mint}/top_traders` | Analyst | `early_traders_exited` | same |
 | `/tokens/{mint}/trades?trading_period=1d` | Analyst | `large_sells`, `/activity` | same |
 | `/pools/{pool}/liquidity_events?per_page=50` | Analyst, PumpSwap and Meteora DAMM v2 only | `liquidity_removed`, `/activity` | same |
-| `/trending_pools?include=base_token`, `/new_pools?include=base_token` | any | `/discover` | `src/lists/items.ts` |
-| `/onchain/search/pools?network=solana&include=base_token` | any | `/search` | same |
-| `/tokens/multi/{addresses}?include=top_pools` | any | `/wallet/{address}/tokens` pricing | `src/lists/wallet.ts` |
-| `/pools/megafilter` | paid | backtest candidate search only | `scripts/backtest.ts` |
+| `/trending_pools?include=base_token`, `/new_pools?include=base_token` | any | `/discover` (new_pools only as the fallback of `list=new`) | `src/lists/items.ts`, `src/lists/discover.ts` |
+| `/onchain/pools/megafilter?networks=solana&...` | paid | `/discover?list=new`; backtest candidate search | `src/lists/discover.ts`, `scripts/backtest.ts` |
+| `/onchain/search/pools?network=solana&include=base_token` | any | `/search` | `src/lists/search.ts` |
+| `/tokens/multi/{addresses}?include=top_pools` | any | `/wallet/{address}/tokens` pricing, `/watch/check` pre-screen | `src/lists/wallet.ts`, `src/lists/watch.ts` |
 
 ## Verdict rules
 

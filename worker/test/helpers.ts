@@ -84,6 +84,7 @@ function fileResponse(label: string, name: string): Response {
 export function route(url: string): { name: string; label: string | null } {
   const u = new URL(url);
   if (/\/search\/pools$/.test(u.pathname)) return { name: `search_pools_${u.searchParams.get("query")}`, label: "lists" };
+  if (/\/onchain\/pools\/megafilter$/.test(u.pathname)) return { name: "megafilter", label: "lists" };
   const path = u.pathname.replace(/^\/api\/v[23](\/onchain)?\/networks\/solana/, "");
   let m: RegExpMatchArray | null;
   if (path === "/trending_pools" || path === "/new_pools") return { name: path.slice(1), label: "lists" };

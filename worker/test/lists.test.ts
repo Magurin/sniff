@@ -111,7 +111,7 @@ describe("GET /v1/discover", () => {
 });
 
 describe("GET /v1/search", () => {
-  it("bonk: one item per token, the real BONK first by liquidity, levels for the top 5", async () => {
+  it("bonk: one item per token, the real BONK first by liquidity, matching tokens graded, copies marked", async () => {
     const h = listHarness();
     const { status, body } = await getJson(h, "/v1/search?q=bonk");
     expect(status).toBe(200);
@@ -119,9 +119,16 @@ describe("GET /v1/search", () => {
     expect(body.q).toBe("bonk");
     const mints = body.items.map((i: any) => i.mint);
     expect(new Set(mints).size).toBe(mints.length);
-    expect(body.items[0]).toMatchObject({ mint: MINTS.bonk, symbol: "Bonk", level: "NO_RED_FLAGS" });
-    expect(body.items.slice(0, 5).every((i: any) => i.level !== null)).toBe(true);
-    expect(body.items.slice(5).every((i: any) => i.level === null)).toBe(true);
+    expect(body.items[0]).toMatchObject({ mint: MINTS.bonk, symbol: "Bonk", level: "NO_RED_FLAGS", lookalikeOf: null });
+    // v1.2: every token whose ticker or name matches is graded (≤ 10), not just the top 5.
+    expect(body.items.length).toBe(8);
+    expect(body.items.every((i: any) => i.level !== null)).toBe(true);
+    expect(tokenCalls(h)).toHaveLength(8);
+    // Unlisted "bonk"/"bonkcoin" copies are look-alikes of the CoinGecko-listed Bonk.
+    const copies = body.items.filter((i: any) => i.name === "bonkcoin");
+    expect(copies).toHaveLength(3);
+    expect(copies.every((i: any) => i.lookalikeOf?.mint === MINTS.bonk && i.lookalikeOf.symbol === "Bonk")).toBe(true);
+    expect(body.items.filter((i: any) => i.lookalikeOf).length).toBe(3);
     expect(h.cg.calls[0]).toContain("/onchain/search/pools?query=bonk&network=solana");
   });
 

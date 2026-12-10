@@ -1,0 +1,55 @@
+{
+ "data": {
+  "id": "solana_ELXaPXEozMPwU678ghZjAgDDSj9XdDxzGyZj8EfWrgkh",
+  "type": "token",
+  "attributes": {
+   "address": "ELXaPXEozMPwU678ghZjAgDDSj9XdDxzGyZj8EfWrgkh",
+   "name": "wifmas",
+   "symbol": "wifmas",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/re6vtzn2jfohfeiyk6yftpt6oqcq",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/qlo9lh65pxnqn0ol9oeydcajz8th",
+    "small": "https://assets.geckoterminal.com/619y80maq6yvrmp5ktuk0qb24ft9",
+    "large": "https://assets.geckoterminal.com/re6vtzn2jfohfeiyk6yftpt6oqcq"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://wifmas.fun"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "wifmasfun",
+   "description": "Last year I sent wifmas to 5 mill MC for 40 days live 24/7 streaming The trenches have been dead lately and its the perfect time for a Seasonal CCM runner I'll be going live, giving gifts and food to the less fortunate families. I'll be live 24/7 until Christmas I'm going to be spending thousands of dollars on gifts and marketing I'll be outside giving away presents to kids that’s families are less fortunate and food to homeless people It only makes sense to run a coin CCM based that has actual bagworkers actual communities, a dev doing crazy shit to pump the token I will be using all of the fees for marketing",
+   "gt_score": 46.38961038961039,
+   "gt_score_details": {
+    "pool": 45.714,
+    "transaction": 16,
+    "creation": 0,
+    "info": 60,
+    "holders": 56.25
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:05:02Z"
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

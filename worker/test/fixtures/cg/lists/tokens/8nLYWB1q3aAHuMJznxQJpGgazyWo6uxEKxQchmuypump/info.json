@@ -1,0 +1,61 @@
+{
+ "data": {
+  "id": "solana_8nLYWB1q3aAHuMJznxQJpGgazyWo6uxEKxQchmuypump",
+  "type": "token",
+  "attributes": {
+   "address": "8nLYWB1q3aAHuMJznxQJpGgazyWo6uxEKxQchmuypump",
+   "name": "The Cupsey Files",
+   "symbol": "Cupsey",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/5jlcohs1a629cx29a7atxn1ocsmt",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/dpgzvmlg4bsnwgbwtf3id5y46m3o",
+    "small": "https://assets.geckoterminal.com/r14cwinqp8dxzdffg98q493rg0t5",
+    "large": "https://assets.geckoterminal.com/5jlcohs1a629cx29a7atxn1ocsmt"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://thecupseyfiles.live"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "CupseyFilesLive",
+   "twitter_handle": "CupseyFilesLive",
+   "description": "A memecoin for the timeline’s most committed chart-watchers. Open the folder. Bring your own tinfoil.",
+   "gt_score": 70.64935064935065,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 100,
+    "creation": 0,
+    "info": 80,
+    "holders": 62.5
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:06:43Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "7ncGa8Y9pBeMzCcMSPdw7KGVTnSb3SCmngArpuPkuf6M",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T20:21:02.000Z",
+    "migrated_destination_pool_address": "DfSgsP9SNCWN4NjuGXvZ7VTkqjC54CHSpp3QB5fsYddF"
+   }
+  }
+ }
+}

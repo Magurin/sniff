@@ -1,0 +1,60 @@
+{
+ "data": {
+  "id": "solana_6yiDKPDbqWLGAEBkDvVg6UNrKsLsPVkLbA1TJo4KCdzP",
+  "type": "token",
+  "attributes": {
+   "address": "6yiDKPDbqWLGAEBkDvVg6UNrKsLsPVkLbA1TJo4KCdzP",
+   "name": "Bonk 2.0",
+   "symbol": "BONK2.0",
+   "decimals": 5,
+   "image_url": "https://coin-images.coingecko.com/coins/images/35814/large/imresizer-1709790961908.jpg?1709885046",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/35814/thumb/imresizer-1709790961908.jpg?1709885046",
+    "small": "https://coin-images.coingecko.com/coins/images/35814/small/imresizer-1709790961908.jpg?1709885046",
+    "large": "https://coin-images.coingecko.com/coins/images/35814/large/imresizer-1709790961908.jpg?1709885046"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "bonk-2-0-sol",
+   "websites": [
+    "https://bonk20.com"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": "Bonk20Portal",
+   "twitter_handle": "bonk2solana",
+   "description": "BONK 2.0 is tired of watching everyone play hot potato with the endless derivative PepeCatShibaCumElonKishuTurboAssFlokiMoon Inu Coins. It's time for one of the most recognizable meme in the world to take his reign as king of the memes.\nBONK 2.0 is here to make memecoins great again.Launched stealth with no presale, LP locked and contract renounced, BONK 2.0 is a coin for the people, forever. Fueled by pure memetic power, let BONK 2.0 show you the way",
+   "gt_score": 57.92207792207792,
+   "gt_score_details": {
+    "pool": 42.857,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 86.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Bonk Flippers"
+   ],
+   "gt_category_ids": [
+    "bonk-flippers"
+   ],
+   "holders": {
+    "count": 6671,
+    "distribution_percentage": {
+     "top_10": "37.7241",
+     "11_20": "9.2546",
+     "21_40": "9.0922",
+     "rest": "43.9291"
+    },
+    "last_updated": "2026-12-10T00:41:21Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": null,
+   "developer_holding_percentage": null
+  }
+ }
+}

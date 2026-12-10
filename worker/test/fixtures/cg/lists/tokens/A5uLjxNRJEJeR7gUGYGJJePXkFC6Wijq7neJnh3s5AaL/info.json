@@ -1,0 +1,59 @@
+{
+ "data": {
+  "id": "solana_A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL",
+  "type": "token",
+  "attributes": {
+   "address": "A5uLjxNRJEJeR7gUGYGJJePXkFC6Wijq7neJnh3s5AaL",
+   "name": "Quantum Pepe",
+   "symbol": "QEPE",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/sw0fw9thlxak2tzzevt84bio2smz",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/3vfozgtqvo75namc1755btxi20uk",
+    "small": "https://assets.geckoterminal.com/6esjtl6h7kjyog6szk341v8orf1n",
+    "large": "https://assets.geckoterminal.com/sw0fw9thlxak2tzzevt84bio2smz"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "i/status/2130803819655360619",
+   "description": null,
+   "gt_score": 57.66233766233766,
+   "gt_score_details": {
+    "pool": 37.143,
+    "transaction": 100,
+    "creation": 0,
+    "info": 40,
+    "holders": 62.5
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pepe"
+   ],
+   "gt_category_ids": [
+    "pepe"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:07:12Z"
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "FZE77ZL6k7GhmBfwcxJSUkGAMKzCXiJ3RNcrbbRUPLJh",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T23:20:45.000Z",
+    "migrated_destination_pool_address": "ctAdHpqLb6XFdKMjhKHRnv28uP6pe3f66ABUDv7CKhG"
+   }
+  }
+ }
+}

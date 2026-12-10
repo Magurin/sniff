@@ -1,0 +1,60 @@
+{
+ "data": {
+  "id": "solana_CQAQvPVQVYJ5sP2bQSCRemkMMi9JzFvuw19MiexEpump",
+  "type": "token",
+  "attributes": {
+   "address": "CQAQvPVQVYJ5sP2bQSCRemkMMi9JzFvuw19MiexEpump",
+   "name": "UNITED GOLD RESERVE",
+   "symbol": "AU79",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/djgvjt2giwy75luisaxctraun5g4",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/ubdwtpaybjg6dyah365rsgi1lquc",
+    "small": "https://assets.geckoterminal.com/4ev6uefk9qn931exof3ig55l4nvq",
+    "large": "https://assets.geckoterminal.com/djgvjt2giwy75luisaxctraun5g4"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": null,
+   "description": "GOLD | AU79 A malleable, corrosion-resistant element used in coins, jewelry, electronics, and finance.🔥🔥🔥",
+   "gt_score": 88.57142857142858,
+   "gt_score_details": {
+    "pool": 100,
+    "transaction": 100,
+    "creation": 0,
+    "info": 20,
+    "holders": 85
+   },
+   "gt_verified": false,
+   "categories": [],
+   "gt_category_ids": [],
+   "holders": {
+    "count": 4979,
+    "distribution_percentage": {
+     "top_10": "0.5471",
+     "11_20": "0.428",
+     "21_40": "0.856",
+     "rest": "98.1689"
+    },
+    "last_updated": "2026-12-10T01:08:15Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "BatqgENHSQw84Tyjvw4eEFpd932LUP22YB4HY3CfBf8e",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T01:18:46.000Z",
+    "migrated_destination_pool_address": "29Q9uChzZqWShQsefZPkrFM31w947aPvSg4FHi6LnLKk"
+   }
+  }
+ }
+}

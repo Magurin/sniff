@@ -1,0 +1,66 @@
+{
+ "data": {
+  "id": "solana_2NffKvfZTcFj2tyoY1Ev84PkqxA7DZnstyv6EwELpump",
+  "type": "token",
+  "attributes": {
+   "address": "2NffKvfZTcFj2tyoY1Ev84PkqxA7DZnstyv6EwELpump",
+   "name": "cat wif helmet",
+   "symbol": "Sue",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/102175817/large/kz0h2cwpw1bqe2phtj24fqfgfqkp.?1787666112",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/102175817/thumb/kz0h2cwpw1bqe2phtj24fqfgfqkp.?1787666112",
+    "small": "https://coin-images.coingecko.com/coins/images/102175817/small/kz0h2cwpw1bqe2phtj24fqfgfqkp.?1787666112",
+    "large": "https://coin-images.coingecko.com/coins/images/102175817/large/kz0h2cwpw1bqe2phtj24fqfgfqkp.?1787666112"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "cat-wif-helmet",
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "suewithhat",
+   "description": "",
+   "gt_score": 35.452824675324685,
+   "gt_score_details": {
+    "pool": 42.857,
+    "transaction": 0,
+    "creation": 100,
+    "info": 100,
+    "holders": 66.25
+   },
+   "gt_verified": true,
+   "categories": [
+    "Pump Fun",
+    "With Something"
+   ],
+   "gt_category_ids": [
+    "pump-fun",
+    "with-something"
+   ],
+   "holders": {
+    "count": 1429,
+    "distribution_percentage": {
+     "top_10": "73.2414",
+     "11_20": "9.9299",
+     "21_40": "7.8817",
+     "rest": "8.947"
+    },
+    "last_updated": "2026-12-10T01:05:39Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "CJzdSpdfHQoQ3jMneVHGfjb63h8zDPQd4s8SDGn81Kh3",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-08-01T08:33:11.000Z",
+    "migrated_destination_pool_address": "GjYdVt5LSsp7J7uVDCb2svtQHGkmXcQR2tGGB8RqHtbb"
+   }
+  }
+ }
+}

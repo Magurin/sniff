@@ -1,0 +1,61 @@
+{
+ "data": {
+  "id": "solana_qrzxt6CX2C9HNefCEhjTotiHa7FyEFy5Ji7DMKRpump",
+  "type": "token",
+  "attributes": {
+   "address": "qrzxt6CX2C9HNefCEhjTotiHa7FyEFy5Ji7DMKRpump",
+   "name": "HOLD Act",
+   "symbol": "HOLD",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/1cuysf36dklr43k7ghr3s37wafej",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/qzbjlpdzxbwz0sy28rwm9f9c0f0i",
+    "small": "https://assets.geckoterminal.com/p99h3z190gti3vq4v9nnrcv1mfmg",
+    "large": "https://assets.geckoterminal.com/1cuysf36dklr43k7ghr3s37wafej"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://x.com/SenLummis/status/2130777991047454956"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "SenLummis/status/2130777991047454956",
+   "description": "HOLD",
+   "gt_score": 66.75324675324676,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 100,
+    "creation": 0,
+    "info": 60,
+    "holders": 56.25
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:06:47Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "Fyod7DTnRkNALxUDJAdMpKDxHs2CU32bRqv2GRNnRUWE",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T21:58:13.000Z",
+    "migrated_destination_pool_address": "HpHVgYFGpr7oH5v3w8DEJP2GiyRAyWa4xe77T51LNd9E"
+   }
+  }
+ }
+}

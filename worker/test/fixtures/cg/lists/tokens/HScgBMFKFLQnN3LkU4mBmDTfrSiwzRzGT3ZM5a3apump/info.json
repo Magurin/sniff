@@ -1,0 +1,61 @@
+{
+ "data": {
+  "id": "solana_HScgBMFKFLQnN3LkU4mBmDTfrSiwzRzGT3ZM5a3apump",
+  "type": "token",
+  "attributes": {
+   "address": "HScgBMFKFLQnN3LkU4mBmDTfrSiwzRzGT3ZM5a3apump",
+   "name": "CLAWDE",
+   "symbol": "CLAWDE",
+   "decimals": 6,
+   "image_url": "https://assets.geckoterminal.com/264nywa9su7hz47taefhs8d1siy3",
+   "image": {
+    "thumb": "https://assets.geckoterminal.com/6dwqkypzb31yizftxcs5cm002ri2",
+    "small": "https://assets.geckoterminal.com/771jxqrgdkl3c6b1pk8f5f41r5bt",
+    "large": "https://assets.geckoterminal.com/264nywa9su7hz47taefhs8d1siy3"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://www.clawdecat.site"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "CLAWDESOL",
+   "description": "I'm Clawde. Half cat, half genius. Unfortunately, all my holders are human.",
+   "gt_score": 66.23376623376623,
+   "gt_score_details": {
+    "pool": 65.714,
+    "transaction": 80,
+    "creation": 0,
+    "info": 60,
+    "holders": 62.5
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-10T01:08:29Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "3utYZ7Aqqqe5S2ohuGZsWefQKdPqqkHHzZnqJkPJUgvK",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 100,
+    "completed": true,
+    "completed_at": "2026-12-09T21:28:58.000Z",
+    "migrated_destination_pool_address": "FXcydxGeshsAw9FddHnBoV7aHFDCasXpyrebnGYNYKGt"
+   }
+  }
+ }
+}
