@@ -218,8 +218,9 @@ describe("combination rules", () => {
     const sigs = [s("pool_age", "danger"), s("mint_authority", "danger"), s("liquidity", "warn")];
     expect(headlineOf(sigs, "DANGER")).toBe("mint_authority headline");
     expect(headlineOf([s("fdv_liquidity", "warn"), s("top10_share", "warn")], "CAUTION")).toBe("top10_share headline");
-    expect(headlineOf([s("liquidity", "ok"), s("top10_share", "ok"), s("mint_authority", "ok")], "NO_RED_FLAGS")).toBe("No red flags in liquidity, holders or authorities");
-    expect(headlineOf([s("gt_score", "ok")], "NO_RED_FLAGS")).toBe("No red flags in the available data");
+    expect(headlineOf([s("liquidity", "ok"), s("top10_share", "info"), s("mint_authority", "ok")], "NO_RED_FLAGS")).toBe("No red flags in 3 checks");
+    expect(headlineOf([s("gt_score", "ok")], "NO_RED_FLAGS")).toBe("No red flags in 1 check");
+    expect(headlineOf([], "NO_RED_FLAGS")).toBe("No red flags in the available data");
     expect(headlineOf([], "UNKNOWN")).toBe("No trading pools found for this token");
   });
 
@@ -228,20 +229,72 @@ describe("combination rules", () => {
     expect(out).toEqual(["z", "y", "c", "a", "b"]);
   });
 
-  it("authority signals drop to info for gt_verified or CoinGecko-listed tokens", () => {
-    for (const info of [{ gt_verified: true }, { coingecko_coin_id: "usd-coin" }]) {
+  it("authority signals drop to info only for issuer-backed tokens (CoinGecko-listed and gt_verified)", () => {
+    const issuer = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", gt_verified: true, coingecko_coin_id: "usd-coin" } }), "fast");
+    expect(issuer.find((x) => x.id === "mint_authority")).toMatchObject({ severity: "info", why: expect.stringMatching(/stablecoins/) });
+    expect(issuer.find((x) => x.id === "freeze_authority")!.severity).toBe("info");
+    for (const info of [{ gt_verified: true }, { coingecko_coin_id: "some-coin" }, {}]) {
       const out = computeSignals(facts({ info: { mint_authority: "yes", freeze_authority: "yes", ...info } }), "fast");
-      expect(out.find((x) => x.id === "mint_authority")!.severity).toBe("info");
-      expect(out.find((x) => x.id === "freeze_authority")!.severity).toBe("info");
+      expect(out.find((x) => x.id === "mint_authority")!.severity, JSON.stringify(info)).toBe("danger");
+      expect(out.find((x) => x.id === "freeze_authority")!.severity, JSON.stringify(info)).toBe("warn");
     }
-    const unlisted = computeSignals(facts({ info: { mint_authority: "yes" } }), "fast");
-    expect(unlisted.find((x) => x.id === "mint_authority")!.severity).toBe("danger");
   });
 
-  it("established tokens: top10 capped at warn, honeypot never capped", () => {
-    const out = computeSignals(facts({ info: { gt_verified: true, is_honeypot: "yes", holders: { distribution_percentage: { top_10: "80" } } } }), "fast");
-    expect(out.find((x) => x.id === "top10_share")!.severity).toBe("warn");
-    expect(out.find((x) => x.id === "honeypot")!.severity).toBe("danger");
+  it("established tokens: concentration and FDV/liquidity become info with a why; scam patterns are never capped", () => {
+    const established = [
+      { info: { gt_verified: true } },
+      { info: { coingecko_coin_id: "x" } },
+      // contract v1.1: main pool older than 180 days with at least $1M
+      { pool: { pool_created_at: new Date(NOW - 200 * 24 * H).toISOString(), reserve_in_usd: "1500000" } },
+    ];
+    for (const o of established) {
+      const f = facts({
+        ...o,
+        token: { fdv_usd: "900000000" },
+        info: { ...o.info, is_honeypot: "yes", developer_holding_percentage: "30", holders: { distribution_percentage: { top_10: "80" } } },
+      });
+      const out = computeSignals(f, "fast");
+      const by = (id: string) => out.find((x) => x.id === id)!;
+      expect(by("top10_share"), JSON.stringify(o)).toMatchObject({ severity: "info", why: expect.stringMatching(/exchanges, treasuries/) });
+      expect(by("fdv_liquidity")).toMatchObject({ severity: "info", why: expect.stringMatching(/centralized exchanges/) });
+      expect(by("honeypot").severity).toBe("danger");
+      expect(by("dev_share").severity).toBe("danger");
+    }
+    // Old but shallow, or deep but young: not established.
+    for (const pool of [
+      { pool_created_at: new Date(NOW - 200 * 24 * H).toISOString(), reserve_in_usd: "900000" },
+      { pool_created_at: new Date(NOW - 100 * 24 * H).toISOString(), reserve_in_usd: "5000000" },
+    ]) {
+      const out = computeSignals(facts({ pool, info: { holders: { distribution_percentage: { top_10: "80" } } } }), "fast");
+      expect(out.find((x) => x.id === "top10_share")!.severity).toBe("danger");
+    }
+  });
+
+  it("established token with liquidity spread over many pools: graded on the total, exit cost capped at warn", () => {
+    // Main pool $7k (token side $1.7k), $117k across all pools: like DRIFT, whose real $1,000 sell cost ~6.7% on Jupiter.
+    const thin = { reserve_in_usd: "7000", base_token_liquidity_usd: "1700", quote_token_liquidity_usd: "5300" };
+    const listed = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "117000" }, info: { coingecko_coin_id: "drift-protocol" } }), "fast");
+    expect(listed.find((x) => x.id === "liquidity")).toMatchObject({ severity: "ok", detail: expect.stringMatching(/\$117k in total/) });
+    expect(listed.find((x) => x.id === "exit_cost")).toMatchObject({ severity: "warn", why: expect.stringMatching(/upper bound/) });
+    // Unlisted: the total may include fake-reserve pools, so the main pool decides.
+    const unlisted = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "117000" } }), "fast");
+    expect(unlisted.find((x) => x.id === "liquidity")!.severity).toBe("danger");
+    expect(unlisted.find((x) => x.id === "exit_cost")!.severity).toBe("danger");
+    // Listed but the main pool is nearly all of it: no excuse, still danger.
+    const single = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "9000" }, info: { coingecko_coin_id: "x" } }), "fast");
+    expect(single.find((x) => x.id === "liquidity")!.severity).toBe("danger");
+    expect(single.find((x) => x.id === "exit_cost")!.severity).toBe("danger");
+  });
+
+  it("every signal carries a why without forbidden words", () => {
+    const f = facts({ info: { mint_authority: "yes", launchpad_details: { completed: false, graduation_percentage: 10 } }, pool: { transactions: { h1: { buys: 5, sells: 30 }, h24: { buys: 1000, buyers: 10 } } } });
+    const out = computeSignals(f, "full");
+    expect(out.length).toBeGreaterThan(8);
+    for (const x of out) {
+      expect(x.why, x.id).toMatch(/\w/);
+      expect(x.why, x.id).not.toMatch(/\b(safe|guarantee)/i);
+    }
+    for (const w of Object.values(S.WHY)) expect(w).not.toMatch(/\b(safe|guarantee)/i);
   });
 
   it("a throwing signal costs one signal, not the verdict", () => {

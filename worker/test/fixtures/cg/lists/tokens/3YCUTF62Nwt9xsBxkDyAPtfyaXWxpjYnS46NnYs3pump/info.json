@@ -1,0 +1,61 @@
+{
+ "data": {
+  "id": "solana_3YCUTF62Nwt9xsBxkDyAPtfyaXWxpjYnS46NnYs3pump",
+  "type": "token",
+  "attributes": {
+   "address": "3YCUTF62Nwt9xsBxkDyAPtfyaXWxpjYnS46NnYs3pump",
+   "name": "I am Satoshi",
+   "symbol": "SATOSHI",
+   "decimals": 6,
+   "image_url": null,
+   "image": {
+    "thumb": null,
+    "small": null,
+    "large": null
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [
+    "https://x.com/search?q=i%2520am%2520satoshi&src=typed_query&f=live"
+   ],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "search",
+   "description": "Deployed using https://j7tracker.io",
+   "gt_score": null,
+   "gt_score_details": {
+    "pool": 0,
+    "transaction": 0,
+    "creation": 0,
+    "info": 0,
+    "holders": 0
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": null
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "EUtZyQX6NL22o8vdxmCkyfQ9LKx8CYKQhfuiLK6fnsF5",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 2.44,
+    "completed": false,
+    "completed_at": null,
+    "migrated_destination_pool_address": null
+   }
+  }
+ }
+}

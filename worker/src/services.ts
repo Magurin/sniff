@@ -2,6 +2,7 @@ import { CoinGeckoClient } from "./coingecko/client";
 import { analystEnabled, type Env } from "./env";
 import { VoteStore } from "./flags/store";
 import { Cache } from "./lib/cache";
+import { isHttpUrl } from "./solana/rpc";
 
 export interface SgtChecker {
   /** Seeker Genesis Token mint held by `wallet`, or null. Throws on RPC failure. */
@@ -36,15 +37,6 @@ async function defaultSgtChecker(rpcUrl: string): Promise<SgtChecker> {
     const tokens = await getSeekerGenesisTokens(rpc, address(wallet), { abortSignal: AbortSignal.timeout(5000) });
     return tokens[0]?.mint ?? null;
   };
-}
-
-function isHttpUrl(v: string): boolean {
-  try {
-    const u = new URL(v);
-    return u.protocol === "https:" || u.protocol === "http:";
-  } catch {
-    return false;
-  }
 }
 
 /** Strip the RPC URL and any api-key style query values from a log line. */

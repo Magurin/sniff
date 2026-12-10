@@ -1,0 +1,59 @@
+{
+ "data": {
+  "id": "solana_5eTJ76GxhewSEQfDMSgkQJ7C7wYReMavPhimQPg65ANS",
+  "type": "token",
+  "attributes": {
+   "address": "5eTJ76GxhewSEQfDMSgkQJ7C7wYReMavPhimQPg65ANS",
+   "name": "Beanie",
+   "symbol": "Beanie",
+   "decimals": 6,
+   "image_url": null,
+   "image": {
+    "thumb": null,
+    "small": null,
+    "large": null
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "1lloak/status/2130808434698142173",
+   "description": "Deployed using https://j7tracker.io",
+   "gt_score": null,
+   "gt_score_details": {
+    "pool": 0,
+    "transaction": 0,
+    "creation": 0,
+    "info": 0,
+    "holders": 0
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": "2026-12-09T23:35:14Z"
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "5ZU2AZFVbLhJAH2r93cWa1cyuAF9RvQdDmY9cp2jcB4u",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 24.92,
+    "completed": false,
+    "completed_at": null,
+    "migrated_destination_pool_address": null
+   }
+  }
+ }
+}

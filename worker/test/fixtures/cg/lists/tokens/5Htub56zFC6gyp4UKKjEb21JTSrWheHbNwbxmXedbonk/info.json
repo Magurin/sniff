@@ -1,0 +1,54 @@
+{
+ "data": {
+  "id": "solana_5Htub56zFC6gyp4UKKjEb21JTSrWheHbNwbxmXedbonk",
+  "type": "token",
+  "attributes": {
+   "address": "5Htub56zFC6gyp4UKKjEb21JTSrWheHbNwbxmXedbonk",
+   "name": "Bonk Level Saviour",
+   "symbol": "SAVIOUR",
+   "decimals": 6,
+   "image_url": "https://coin-images.coingecko.com/coins/images/67145/large/utx7t9du1ja2y23wzp06cwt6pbbk.?1751889648",
+   "image": {
+    "thumb": "https://coin-images.coingecko.com/coins/images/67145/thumb/utx7t9du1ja2y23wzp06cwt6pbbk.?1751889648",
+    "small": "https://coin-images.coingecko.com/coins/images/67145/small/utx7t9du1ja2y23wzp06cwt6pbbk.?1751889648",
+    "large": "https://coin-images.coingecko.com/coins/images/67145/large/utx7t9du1ja2y23wzp06cwt6pbbk.?1751889648"
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": "bonk-level-saviour-2",
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": null,
+   "description": "",
+   "gt_score": 66.54545454545455,
+   "gt_score_details": {
+    "pool": 77.143,
+    "transaction": 32,
+    "creation": 100,
+    "info": 100,
+    "holders": 65
+   },
+   "gt_verified": true,
+   "categories": [],
+   "gt_category_ids": [],
+   "holders": {
+    "count": 671,
+    "distribution_percentage": {
+     "top_10": "93.801",
+     "11_20": "2.6021",
+     "21_40": "2.4727",
+     "rest": "1.1242"
+    },
+    "last_updated": "2026-12-09T23:32:19Z"
+   },
+   "mint_authority": "no",
+   "freeze_authority": "no",
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "FuKtwd2x9BLU2xdUdkpPgrwAZcpqC6DgQoqA8WDZZeGs",
+   "developer_holding_percentage": "0.38"
+  }
+ }
+}

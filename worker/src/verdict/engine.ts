@@ -1,6 +1,8 @@
 import { fixed, num, pctShort, sig as sigDigits } from "../lib/num";
 import { sellImpactPct } from "./pools";
-import { adjustedTop10, FAST_SIGNALS, FULL_SIGNALS, T, type Facts } from "./signals";
+import { adjustedTop10, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, T, type Facts } from "./signals";
+
+export { ESTABLISHED_POOL, isEstablished, isIssuerBacked, isListed } from "./signals";
 import type { Depth, Level, RichSignal, Severity, Signal, SignalId, VerdictResponse } from "./types";
 import { ATTRIBUTION, EMPTY_COMMUNITY } from "./types";
 
@@ -31,33 +33,45 @@ const HEADLINE_PRIORITY: SignalId[] = [
 ];
 
 /**
- * Tokens with `gt_verified` or a CoinGecko coin id are established: authorities are often legitimately
- * active (USDC), much liquidity sits on centralized exchanges, and the largest wallets are exchanges,
- * treasuries and vesting contracts. Their signals are capped at these severities.
+ * Established tokens (contract v1.1) are not penalised for holder concentration or valuation vs onchain
+ * liquidity: their largest wallets are exchanges, treasuries and vesting contracts, and much of their
+ * trading happens on centralized exchanges. These signals become `info` with an explanatory `why`.
+ * Scam patterns (honeypot, liquidity, liquidity removal, creator stake, sell pressure...) are never capped.
  */
-export const ESTABLISHED_CAP: Partial<Record<SignalId, Severity>> = {
-  mint_authority: "info",
-  freeze_authority: "info",
-  fdv_liquidity: "info",
-  unique_buyers: "info",
-  top10_share: "warn",
+export const ESTABLISHED_CAP: Partial<Record<SignalId, { max: Severity; why: string }>> = {
+  top10_share: {
+    max: "info",
+    why: "For long-listed tokens the largest wallets are mostly exchanges, treasuries and vesting contracts, not single traders.",
+  },
+  fdv_liquidity: {
+    max: "info",
+    why: "Long-listed tokens also trade on centralized exchanges, so onchain pools show only part of the real liquidity.",
+  },
+  unique_buyers: {
+    max: "info",
+    why: "Arbitrage bots trade long-listed tokens heavily, so few buyers per buy is normal here.",
+  },
 };
 
-const ESTABLISHED_NOTE: Partial<Record<SignalId, string>> = {
-  mint_authority: " This is common for issuer-backed tokens such as stablecoins.",
-  freeze_authority: " This is common for issuer-backed tokens such as stablecoins.",
-  fdv_liquidity: " Listed tokens also trade on centralized exchanges, so onchain liquidity understates depth.",
-  unique_buyers: " Arbitrage bots trade listed tokens heavily.",
-  top10_share: " For listed tokens, large wallets are often exchanges, treasuries or vesting contracts.",
+/**
+ * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint and freeze authority on
+ * purpose. Only tokens that CoinGecko both lists and GeckoTerminal verifies get these downgraded:
+ * a coin id alone is too easy for a scam to obtain to excuse a live mint authority.
+ */
+export const ISSUER_CAP: Partial<Record<SignalId, { max: Severity; why: string }>> = {
+  mint_authority: {
+    max: "info",
+    why: "Issuer-backed tokens such as stablecoins keep mint authority to issue and redeem supply; you rely on the issuer.",
+  },
+  freeze_authority: {
+    max: "info",
+    why: "Issuer-backed tokens such as stablecoins keep freeze authority for compliance; you rely on the issuer.",
+  },
 };
 
-export function isEstablished(f: Facts): boolean {
-  return f.info?.gt_verified === true || !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
-}
-
-function cap(s: RichSignal, max: Severity, note: string): RichSignal {
-  if (RANK[s.severity] <= RANK[max]) return s;
-  return { ...s, severity: max, detail: s.detail + note };
+function cap(s: RichSignal, rule: { max: Severity; why: string } | undefined): RichSignal {
+  if (!rule || RANK[s.severity] <= RANK[rule.max]) return s;
+  return { ...s, severity: rule.max, why: rule.why };
 }
 
 export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
@@ -95,11 +109,9 @@ export function computeSignals(f: Facts, depth: Depth): RichSignal[] {
     out = out
       // Top traders of long-listed tokens include airdrop recipients and market makers: not informative.
       .filter((s) => s.id !== "early_traders_exited")
-      .map((s) => {
-        const max = ESTABLISHED_CAP[s.id];
-        return max ? cap(s, max, ESTABLISHED_NOTE[s.id] ?? "") : s;
-      });
+      .map((s) => cap(s, ESTABLISHED_CAP[s.id]));
   }
+  if (isIssuerBacked(f)) out = out.map((s) => cap(s, ISSUER_CAP[s.id]));
   return out;
 }
 
@@ -133,12 +145,18 @@ export function headlineOf(signals: RichSignal[], level: Level): string {
       .sort((a, b) => HEADLINE_PRIORITY.indexOf(a.id) - HEADLINE_PRIORITY.indexOf(b.id))[0];
   if (level === "DANGER") return worst("danger")!.headline;
   if (level === "CAUTION") return worst("warn")!.headline;
-  const warn = worst("warn");
-  if (warn) return warn.headline;
-  const ids = new Set(signals.map((s) => s.id));
-  return ids.has("liquidity") && ids.has("top10_share") && ids.has("mint_authority")
-    ? "No red flags in liquidity, holders or authorities"
-    : "No red flags in the available data";
+  return noRedFlagsHeadline(signals);
+}
+
+/**
+ * Contract v1.1: a NO_RED_FLAGS headline is a positive summary of what was checked, never a warning.
+ * A single `warn` (allowed at this level) stays in its signal; the headline only says "major".
+ */
+export function noRedFlagsHeadline(signals: Signal[]): string {
+  const n = signals.length;
+  if (n === 0) return "No red flags in the available data";
+  const checks = `${n} check${n === 1 ? "" : "s"}`;
+  return signals.some((s) => s.severity === "warn") ? `No major red flags in ${checks}` : `No red flags in ${checks}`;
 }
 
 export interface BuildInput {
@@ -164,6 +182,7 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput
       detail: "CoinGecko has no trading pools for this address yet.",
       value: null,
       source: "tokens/{mint}?include=top_pools",
+      why: "Without a pool there is no market to buy or sell in, and nothing to judge yet.",
       headline: "No trading pools found for this token",
     });
   }

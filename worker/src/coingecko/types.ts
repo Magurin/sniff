@@ -238,6 +238,29 @@ export interface LiquidityEventsResponse {
   meta?: { next_cursor?: string | null };
 }
 
+/** Included token resource (pool lists with include=base_token). */
+export interface TokenResource {
+  id: string;
+  type: "token";
+  attributes: TokenAttributes;
+}
+
+/** GET /networks/solana/trending_pools, /new_pools, /search/pools (with include=base_token) */
+export interface PoolListResponse {
+  data: PoolResource[];
+  included?: Array<TokenResource | { id: string; type: string; attributes?: unknown }>;
+}
+
+/** GET /networks/solana/tokens/multi/{addresses}?include=top_pools */
+export interface TokensMultiResponse {
+  data: Array<TokenResponse["data"]>;
+  included?: Array<PoolResource | { id: string; type: string; attributes?: unknown }>;
+}
+
+export function isToken(r: { type: string }): r is TokenResource {
+  return r.type === "token";
+}
+
 export function isPool(r: { type: string }): r is PoolResource {
   return r.type === "pool";
 }

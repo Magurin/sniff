@@ -6,8 +6,14 @@ import type { Env } from "../src/env";
 import type { ServiceOverrides } from "../src/services";
 
 export const FIXTURES = join(import.meta.dirname, "fixtures", "cg");
+export const RPC_FIXTURES = join(import.meta.dirname, "fixtures", "rpc", "recorded.json");
 /** Moment the CoinGecko fixtures were recorded (2026-12-08 ~20:42 UTC). */
 export const NOW = Date.parse("2026-12-08T20:45:00Z");
+/** Moment the v1.1 list fixtures (cg/lists, rpc) were recorded. */
+export const LISTS_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT"), "utf8").trim());
+/** Public wallet used in the .skr package README; holds a handful of tokens. */
+export const WALLET = "2c43Cag8oYcLKdSDKde9dj632LpejDAXB6DF32z9Ef7P";
+export const TEST_RPC = "https://rpc.test/?api-key=secret-test-key";
 
 export const MINTS = {
   bonk: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
@@ -29,7 +35,12 @@ function buildIndex(): { tokens: Map<string, string>; pools: Map<string, string[
   const tokens = new Map<string, string>();
   const pools = new Map<string, string[]>();
   const addPool = (addr: string, label: string) => pools.set(addr, [...(pools.get(addr) ?? []), label]);
-  for (const label of readdirSync(FIXTURES)) {
+  const labels = [
+    ...readdirSync(FIXTURES),
+    // Tokens recorded for list verdicts (discover, search, wallet).
+    ...readdirSync(join(FIXTURES, "lists", "tokens")).map((m) => join("lists", "tokens", m)),
+  ];
+  for (const label of labels) {
     const dir = join(FIXTURES, label);
     if (existsSync(join(dir, "token.json"))) {
       tokens.set(JSON.parse(readFileSync(join(dir, "token.json"), "utf8")).data.attributes.address, label);
@@ -72,8 +83,11 @@ function fileResponse(label: string, name: string): Response {
 /** Classifies a CoinGecko URL into (endpoint name, fixture label). */
 export function route(url: string): { name: string; label: string | null } {
   const u = new URL(url);
+  if (/\/search\/pools$/.test(u.pathname)) return { name: `search_pools_${u.searchParams.get("query")}`, label: "lists" };
   const path = u.pathname.replace(/^\/api\/v[23](\/onchain)?\/networks\/solana/, "");
   let m: RegExpMatchArray | null;
+  if (path === "/trending_pools" || path === "/new_pools") return { name: path.slice(1), label: "lists" };
+  if (path.startsWith("/tokens/multi/")) return { name: "tokens_multi", label: "lists" };
   if ((m = path.match(/^\/tokens\/([^/]+)\/(info|top_holders|holders_chart|top_traders|trades)$/)))
     return { name: m[2]!, label: INDEX.tokens.get(m[1]!) ?? labelForMissingToken(m[1]!) };
   if ((m = path.match(/^\/tokens\/([^/]+)$/))) return { name: "token", label: INDEX.tokens.get(m[1]!) ?? labelForMissingToken(m[1]!) };
@@ -124,7 +138,46 @@ export function fakeCoinGecko(): FakeCg {
       }
       if (typeof failure === "number") return json({ status: { error_code: failure, error_message: "injected" } }, failure);
       if (!label) return json({ errors: [{ status: "404", title: "Not Found" }] }, 404);
+      if (name === "tokens_multi") {
+        // One recording serves every chunk: answer with the requested addresses only, as CoinGecko does.
+        const want = new Set(new URL(url).pathname.split("/").pop()!.split(","));
+        const all = JSON.parse(readFileSync(join(FIXTURES, "lists", "tokens_multi.json"), "utf8"));
+        return json({ data: all.data.filter((t: any) => want.has(t.attributes.address)), included: all.included });
+      }
       return fileResponse(label, name);
+    }) as typeof fetch,
+  };
+  return fake;
+}
+
+// ---------------------------------------------------------------- Solana RPC fake
+
+export interface FakeRpc {
+  fetch: typeof fetch;
+  calls: Array<{ url: string; method: string; params: unknown }>;
+  /** URL prefixes answered with HTTP 403 (as the public endpoint answers Workers). */
+  refuse: string[];
+  /** method -> forced HTTP status */
+  fail: Record<string, number>;
+}
+
+/** Replays test/fixtures/rpc/recorded.json, keyed by method and exact params. */
+export function fakeRpc(): FakeRpc {
+  const recorded = JSON.parse(readFileSync(RPC_FIXTURES, "utf8")) as Record<string, { result?: unknown; error?: unknown }>;
+  const fake: FakeRpc = {
+    calls: [],
+    refuse: [],
+    fail: {},
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const p = JSON.parse(String(init?.body)) as { id: unknown; method: string; params: unknown };
+      fake.calls.push({ url, method: p.method, params: p.params });
+      if (fake.refuse.some((r) => url.startsWith(r)))
+        return json({ jsonrpc: "2.0", error: { code: 403, message: "Your IP or provider is blocked from this endpoint" }, id: p.id }, 403);
+      if (fake.fail[p.method]) return json({ error: "injected" }, fake.fail[p.method]);
+      const hit = recorded[`${p.method} ${JSON.stringify(p.params)}`];
+      if (!hit) return json({ jsonrpc: "2.0", error: { code: -32601, message: `not recorded: ${p.method}` }, id: p.id });
+      return json({ ...hit, id: p.id });
     }) as typeof fetch,
   };
   return fake;
@@ -193,6 +246,7 @@ export interface Harness {
   app: ReturnType<typeof createApp>;
   env: Env;
   cg: FakeCg;
+  rpc: FakeRpc;
   kv: MemoryKV;
   clock: { now: number };
   get: (path: string, headers?: Record<string, string>) => Promise<Response>;
@@ -201,6 +255,7 @@ export interface Harness {
 
 export function harness(opts: { env?: Partial<Env>; overrides?: ServiceOverrides; jupiter?: typeof fetch } = {}): Harness {
   const cg = fakeCoinGecko();
+  const rpc = fakeRpc();
   const kv = new MemoryKV();
   const clock = { now: NOW };
   const fetchFn: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -209,6 +264,7 @@ export function harness(opts: { env?: Partial<Env>; overrides?: ServiceOverrides
       if (!opts.jupiter) throw new Error("unexpected Jupiter call");
       return opts.jupiter(input, init);
     }
+    if (!/coingecko\.com|geckoterminal\.com/.test(new URL(url).hostname)) return rpc.fetch(input, init);
     return cg.fetch(input, init);
   }) as typeof fetch;
   const env: Env = {
@@ -225,6 +281,7 @@ export function harness(opts: { env?: Partial<Env>; overrides?: ServiceOverrides
     app,
     env,
     cg,
+    rpc,
     kv,
     clock,
     get: (path, headers = {}) => Promise.resolve(app.request(path, { headers: { "cf-connecting-ip": "1.2.3.4", ...headers } }, env)),

@@ -20,7 +20,7 @@ describe("contract shape", () => {
     const files = readdirSync(CONTRACT_FIXTURES).filter((f) => f.startsWith("verdict-"));
     expect(files.length).toBe(4);
     for (const f of files) {
-      expect(verdictErrors(JSON.parse(readFileSync(join(CONTRACT_FIXTURES, f), "utf8")), { checkOrder: false }), f).toEqual([]);
+      expect(verdictErrors(JSON.parse(readFileSync(join(CONTRACT_FIXTURES, f), "utf8")), { checkOrder: false, requireWhy: false }), f).toEqual([]);
     }
   });
 
@@ -57,6 +57,16 @@ describe("verdict levels on recorded CoinGecko data", () => {
     }
   });
 
+  it.each(["bonk", "jup", "usdc"] as const)("%s: NO_RED_FLAGS headline is a positive summary, concentration is info", async (label) => {
+    for (const depth of ["fast", "full"] as const) {
+      const { body } = await verdict(harness(), MINTS[label], depth);
+      expect(body.verdict.headline, depth).toMatch(/^No (major )?red flags in \d+ checks$/);
+      expect(Number(body.verdict.headline.match(/\d+/)[0])).toBe(body.signals.length);
+      const top10 = body.signals.find((s: any) => s.id === "top10_share");
+      if (top10 && top10.severity !== "ok") expect(top10).toMatchObject({ severity: "info", why: expect.stringMatching(/exchanges/) });
+    }
+  });
+
   it("BONK: blue chip without false alarms", async () => {
     const { body } = await verdict(harness(), MINTS.bonk, "full");
     expect(body.token).toMatchObject({ symbol: "Bonk", decimals: 5, coingeckoCoinId: "bonk", gtVerified: true });
@@ -73,7 +83,7 @@ describe("verdict levels on recorded CoinGecko data", () => {
     const { body } = await verdict(harness(), MINTS.usdc);
     expect(sev(body, "mint_authority")).toBe("info");
     expect(sev(body, "freeze_authority")).toBe("info");
-    expect(body.signals.find((s: any) => s.id === "mint_authority").detail).toMatch(/stablecoins/);
+    expect(body.signals.find((s: any) => s.id === "mint_authority").why).toMatch(/stablecoins/);
     // All three top pools are lopsided (billions on one side, ~$0 on the other) -> no main pool.
     expect(body.market.mainPool).toBeNull();
     expect(sev(body, "pool_age")).toBeUndefined();

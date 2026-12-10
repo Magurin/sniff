@@ -52,6 +52,47 @@ export const T = {
   topHolderSample: 10,
 } as const;
 
+/** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
+export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
+
+/** CoinGecko lists it (coin id) or GeckoTerminal verified it. */
+export function isListed(f: Facts): boolean {
+  return f.info?.gt_verified === true || !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+}
+
+/**
+ * Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep mint and freeze authority on
+ * purpose. Only tokens that CoinGecko both lists and GeckoTerminal verifies count: a coin id alone is too
+ * easy for a scam to obtain to excuse a live mint authority.
+ */
+export function isIssuerBacked(f: Facts): boolean {
+  return f.info?.gt_verified === true && !!(f.info?.coingecko_coin_id ?? f.token.coingecko_coin_id);
+}
+
+/** Contract v1.1: CoinGecko-listed, or `gtVerified`, or a main pool older than 180 days holding at least $1M. */
+export function isEstablished(f: Facts): boolean {
+  if (isListed(f)) return true;
+  const p = f.mainPool;
+  const created = p?.createdAt ? Date.parse(p.createdAt) : NaN;
+  return (
+    !!p &&
+    Number.isFinite(created) &&
+    f.now - created >= ESTABLISHED_POOL.minAgeDays * 86_400_000 &&
+    p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd
+  );
+}
+
+/**
+ * Liquidity of an established token spread across many pools: the total reserve when it is at least
+ * twice the main pool's. Swaps route across all pools, so the main pool alone understates the exit.
+ * Only for established tokens: an unlisted token's total can include fake-reserve pools.
+ */
+export function spreadLiquidityUsd(f: Facts): number | null {
+  if (!f.mainPool || !isEstablished(f)) return null;
+  const total = num(f.token.total_reserve_in_usd);
+  return total !== null && total >= 2 * f.mainPool.reserveUsd ? total : null;
+}
+
 const SRC = {
   info: "tokens/{mint}/info",
   token: "tokens/{mint}",
@@ -64,6 +105,32 @@ const SRC = {
   liquidityEvents: "pools/{pool}/liquidity_events",
 } as const;
 
+/**
+ * Why each fact matters to a buyer: one plain line per signal id, the same whatever the severity
+ * (the engine replaces it for capped signals of established tokens). Never "safe" or "guaranteed".
+ */
+export const WHY: Record<SignalId, string> = {
+  mint_authority: "Whoever holds mint authority can print new tokens at any time and dilute every holder.",
+  freeze_authority: "Whoever holds freeze authority can lock any wallet's tokens so they cannot be sold.",
+  honeypot: "A honeypot lets you buy but blocks or heavily taxes selling, so the money cannot come back out.",
+  liquidity: "Liquidity is the money you sell into; a thin pool means a big loss on exit and is easy to drain.",
+  pool_age: "Most rug pulls happen within hours of a pool being created, before a track record exists.",
+  top10_share: "When a few wallets hold most of the supply, any one of them can crash the price by selling.",
+  dev_share: "A creator holding a large stake can sell it into buyers at any moment.",
+  sell_pressure: "When sells far outnumber buys, holders, often insiders, are heading for the exit.",
+  fdv_liquidity: "When the valuation dwarfs the pool, only a small part of that value can actually be sold.",
+  gt_score: "GeckoTerminal's score sums up liquidity, holders, age and token details in one number.",
+  launchpad: "Bonding-curve tokens are minutes or hours old, and most never reach a DEX listing.",
+  exit_cost: "Price impact is what you give up when you sell; it shows how much of your money can come back.",
+  unique_buyers: "Many buys from a handful of wallets usually means bots inflating the volume.",
+  holders_trend: "A shrinking holder count means people are selling out and leaving.",
+  top_holders_labeled: "Pools and exchanges hold tokens for many people, so leaving them out shows real concentration.",
+  insider_pnl: "Large wallets sitting on huge paper gains have a strong reason to sell.",
+  early_traders_exited: "When the most profitable early traders have sold, later buyers are often their exit.",
+  large_sells: "Single sells this large relative to liquidity can crash the price in one block.",
+  liquidity_removed: "Pulling liquidity out of the pool is how most rug pulls end.",
+};
+
 function sig(
   id: SignalId,
   severity: Severity,
@@ -73,7 +140,7 @@ function sig(
   source: string,
   headline: string = title,
 ): RichSignal {
-  return { id, severity, title, detail, value, source, headline };
+  return { id, severity, title, detail, value, source, why: WHY[id], headline };
 }
 
 /** "yes" / "no" / address / null -> true (active), false (revoked), null (unknown). */
@@ -120,6 +187,10 @@ export function liquidity(f: Facts): RichSignal | null {
     if (f.pools.length === 0 || total === null) return null;
     // Only lopsided pools are listed; fall back to the token's total reserve.
     return grade(total, `Its pools hold ${usdShort(total)} of this token in total.`, "its pools");
+  }
+  const spread = spreadLiquidityUsd(f);
+  if (spread !== null) {
+    return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.reserveUsd)}.`, "its pools");
   }
   const impact = sellImpactPct(p.tokenLiqUsd, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
@@ -252,6 +323,13 @@ export function exitCost(f: Facts): RichSignal | null {
   if (i1000 === null || i100 === null) return null;
   const v = pctShort(i1000);
   const detail = `Selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}.`;
+  if (spreadLiquidityUsd(f) !== null && i1000 > T.exitImpact1000Pct.warn) {
+    // Measured on one pool of a token whose liquidity is spread over many: an upper bound, never a scam sign.
+    return {
+      ...sig("exit_cost", "warn", "Noticeable exit cost", `${detail} That is for the largest pool alone; swaps split across its other pools usually cost less.`, v, SRC.topPools, `Selling $1,000 could move the price up to ~${v}`),
+      why: "Price impact is what you give up when you sell; a listed token's liquidity is split across pools, so this is an upper bound.",
+    };
+  }
   if (i1000 > T.exitImpact1000Pct.danger) return sig("exit_cost", "danger", "Costly to sell", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
   if (i1000 > T.exitImpact1000Pct.warn) return sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 would move the price ~${v}`);
   return sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools);

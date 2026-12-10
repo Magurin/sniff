@@ -7,6 +7,11 @@ export const WSOL_MINT = "So11111111111111111111111111111111111111112";
 export interface JupOrder {
   requestId?: string;
   transaction?: string | null;
+  inputMint?: string;
+  outputMint?: string;
+  /** minimum output after slippage, raw units */
+  otherAmountThreshold?: string;
+  slippageBps?: number;
   lastValidBlockHeight?: string | number;
   inAmount?: string;
   outAmount?: string;
@@ -64,8 +69,9 @@ export class JupiterClient {
     return { status: res.status, body };
   }
 
-  async order(p: { mint: string; lamports: string; taker: string }): Promise<JupOrder> {
-    const qs = new URLSearchParams({ inputMint: WSOL_MINT, outputMint: p.mint, amount: p.lamports, taker: p.taker });
+  /** `amount` is in raw units of `inputMint`. */
+  async order(p: { inputMint: string; outputMint: string; amount: string; taker: string }): Promise<JupOrder> {
+    const qs = new URLSearchParams({ inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount, taker: p.taker });
     const { status, body } = await this.call<JupOrder>(`${JUP_BASE}/order?${qs}`, { headers: this.headers() });
     if (status >= 400 || !body) {
       const msg = body?.errorMessage ?? body?.error ?? `HTTP ${status}`;
@@ -91,13 +97,20 @@ export class JupiterClient {
  * Maps an /order response without a transaction to a contract error.
  * Aggregator routers (metis/dflow/okx): 1 = insufficient funds, 2 = insufficient SOL for gas, 3 = below gasless minimum.
  * JupiterZ: 1 = insufficient balance, 2 = missing token account, 3 = quote could not be built.
- * The input is always SOL, so "insufficient funds" means not enough SOL.
+ * Buying spends SOL, so "insufficient funds" means not enough SOL. Selling spends the token, so code 1
+ * means not enough of the token and code 2 not enough SOL for fees; both map to INSUFFICIENT_SOL
+ * (the contract's single balance error) with a message naming the asset.
  */
-export function orderError(o: JupOrder): ApiError {
+export function orderError(o: JupOrder, side: "buy" | "sell" = "buy"): ApiError {
   const msg = o.errorMessage ?? o.error ?? "Jupiter could not build a transaction.";
   const rfq = (o.router ?? o.swapType ?? "").toLowerCase() === "jupiterz" || o.swapType === "rfq";
-  if (o.errorCode === 1 || (o.errorCode === 2 && !rfq)) {
-    return new ApiError("INSUFFICIENT_SOL", `Not enough SOL for this amount plus fees. (${msg})`);
+  if (o.errorCode === 1) {
+    return side === "buy"
+      ? new ApiError("INSUFFICIENT_SOL", `Not enough SOL for this amount plus fees. (${msg})`)
+      : new ApiError("INSUFFICIENT_SOL", `Not enough of the token in the wallet for this amount. (${msg})`);
+  }
+  if (o.errorCode === 2 && !rfq) {
+    return new ApiError("INSUFFICIENT_SOL", side === "buy" ? `Not enough SOL for this amount plus fees. (${msg})` : `Not enough SOL to pay network fees. (${msg})`);
   }
   return new ApiError("UPSTREAM", `Jupiter could not build the swap: ${msg}${o.errorCode !== undefined ? ` (code ${o.errorCode})` : ""}`);
 }

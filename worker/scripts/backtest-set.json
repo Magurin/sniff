@@ -1,0 +1,258 @@
+{
+  "labelledAt": "2026-12-09T23:57:10Z",
+  "method": "Candidates are unlisted Solana tokens (no CoinGecko coin id) from `/onchain/pools/megafilter`, in two queries: (a) pools created 2–14 days before labelling with reserve ≥ $500, sorted by 24 h price change ascending, 24 h volume and 24 h transactions; (b) PumpSwap and Meteora DAMM v2 pools created 1–14 days before labelling with reserve ≤ $500 (drained pools), sorted by 24 h volume and transactions. Each candidate's pool history is read: hourly OHLCV (`pools/{pool}/ohlcv/hour`, up to 14 days) and, for PumpSwap and Meteora DAMM v2, `pools/{pool}/liquidity_events`. Two drained PumpSwap pools noticed while recording the test fixtures on 2026-12-08 are added as candidates too. A token is **rugged** when withdrawals total ≥ 50% of the pool (withdrawn ÷ (withdrawn + current reserve)) and at least $5k, and **dead** when its last hourly close is ≥ 90% below its highest hourly close (first candle skipped). Candidates meeting neither rule are discarded, not labelled. One token per symbol and label is kept (copycat launches reuse names), up to 10 rugged and, where available, 8 dead tokens whose pool still held ≥ $10k. Labels come from price and liquidity history only, not from the signals the engine grades.",
+  "entries": [
+    {
+      "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+      "symbol": "Bonk",
+      "label": "established",
+      "reason": "CoinGecko coin `bonk`, GeckoTerminal verified"
+    },
+    {
+      "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      "symbol": "JUP",
+      "label": "established",
+      "reason": "CoinGecko coin `jupiter-exchange-solana`, GeckoTerminal verified"
+    },
+    {
+      "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+      "symbol": "$WIF",
+      "label": "established",
+      "reason": "CoinGecko coin `dogwifcoin`, GeckoTerminal verified"
+    },
+    {
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "symbol": "USDC",
+      "label": "established",
+      "reason": "CoinGecko coin `usd-coin`, GeckoTerminal verified"
+    },
+    {
+      "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "symbol": "USDT",
+      "label": "established",
+      "reason": "CoinGecko coin `tether`, GeckoTerminal verified"
+    },
+    {
+      "mint": "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL",
+      "symbol": "JTO",
+      "label": "established",
+      "reason": "CoinGecko coin `jito-governance-token`, GeckoTerminal verified"
+    },
+    {
+      "mint": "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",
+      "symbol": "PYTH",
+      "label": "established",
+      "reason": "CoinGecko coin `pyth-network`, GeckoTerminal verified"
+    },
+    {
+      "mint": "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R",
+      "symbol": "RAY",
+      "label": "established",
+      "reason": "CoinGecko coin `raydium`, GeckoTerminal verified"
+    },
+    {
+      "mint": "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE",
+      "symbol": "ORCA",
+      "label": "established",
+      "reason": "CoinGecko coin `orca`, GeckoTerminal verified"
+    },
+    {
+      "mint": "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So",
+      "symbol": "mSOL",
+      "label": "established",
+      "reason": "CoinGecko coin `msol`, GeckoTerminal verified"
+    },
+    {
+      "mint": "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn",
+      "symbol": "JitoSOL",
+      "label": "established",
+      "reason": "CoinGecko coin `jito-staked-sol`, GeckoTerminal verified"
+    },
+    {
+      "mint": "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr",
+      "symbol": "POPCAT",
+      "label": "established",
+      "reason": "CoinGecko coin `popcat`, GeckoTerminal verified"
+    },
+    {
+      "mint": "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN",
+      "symbol": "TRUMP",
+      "label": "established",
+      "reason": "CoinGecko coin `official-trump`, GeckoTerminal verified"
+    },
+    {
+      "mint": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv",
+      "symbol": "PENGU",
+      "label": "established",
+      "reason": "CoinGecko coin `pudgy-penguins`, GeckoTerminal verified"
+    },
+    {
+      "mint": "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump",
+      "symbol": "Fartcoin",
+      "label": "established",
+      "reason": "CoinGecko coin `fartcoin`, GeckoTerminal verified"
+    },
+    {
+      "mint": "DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7",
+      "symbol": "DRIFT",
+      "label": "established",
+      "reason": "CoinGecko coin `drift-protocol`, GeckoTerminal verified"
+    },
+    {
+      "mint": "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5",
+      "symbol": "MEW",
+      "label": "established",
+      "reason": "CoinGecko coin `cat-in-a-dogs-world`, GeckoTerminal verified"
+    },
+    {
+      "mint": "6punkA8oEvEFGb3BEbnXnJuUgizPRaymDBmBEWCazK7H",
+      "symbol": "STRN",
+      "label": "rugged",
+      "reason": "$311k withdrawn from the pumpswap pool ArsSEd…, 1 d old, 100% of it; price 100% below its peak"
+    },
+    {
+      "mint": "AHwpVnSeCzohBpV1mNnRWhZmWg9Cy9fJdgYgMJ4fxMP6",
+      "symbol": "QTC",
+      "label": "rugged",
+      "reason": "$302k withdrawn from the pumpswap pool 7e39s1…, 1 d old, 100% of it; price 0% below its peak"
+    },
+    {
+      "mint": "BuLztT62r5ybuJYoSe42s2afhmAtNnK9DMxSdTPtakN9",
+      "symbol": "UBF",
+      "label": "rugged",
+      "reason": "$167k withdrawn from the pumpswap pool 9C1bau…, 1 d old, 100% of it; price 0% below its peak"
+    },
+    {
+      "mint": "6itiiRbJ2tDdDjSdFeu1pM3wdBX4se7YSrTc7gVBskug",
+      "symbol": "QRL",
+      "label": "rugged",
+      "reason": "$294k withdrawn from the pumpswap pool DFPjJ4…, 1 d old, 100% of it; price 100% below its peak"
+    },
+    {
+      "mint": "RZJskm7pApxMveHm7wZeUCcPv8a2UzPqQx52t6Npump",
+      "symbol": "UBF",
+      "label": "dead",
+      "reason": "last hourly close $0.131 is 97% below its peak $5.09 (2026-12-09T21:00Z) on the pumpswap pool 7vJUoj…, 2 d old"
+    },
+    {
+      "mint": "8qaUqpEvLPLL7Yy8Qrh9U3Bm2XfQgaHRRSc3iDe7pump",
+      "symbol": "P=NIS",
+      "label": "dead",
+      "reason": "last hourly close $0.0000694 is 94% below its peak $0.00109 (2026-12-05T01:00Z) on the pumpswap pool HDdRBM…, 5 d old"
+    },
+    {
+      "mint": "6c4wWiyAgxHGUasUaiJtZp6azGi8Vkp1UQq2Ly7gYsZN",
+      "symbol": "CBUCKS",
+      "label": "dead",
+      "reason": "last hourly close $0.0000517 is 91% below its peak $0.000572 (2026-12-04T10:00Z) on the raydium-clmm pool 4bo2ic…, 6 d old"
+    },
+    {
+      "mint": "HSbk2kPyr4uAkEHpcYyD89MHpzNshLbijZJNdD2fpump",
+      "symbol": "Rockstar",
+      "label": "dead",
+      "reason": "last hourly close $0.0000502 is 97% below its peak $0.00158 (2026-12-01T08:00Z) on the pumpswap pool HaFnan…, 13 d old"
+    },
+    {
+      "mint": "HieHSqtcEaPRTfXmpY4Gu8t5inkcsHHE8hV5JPmqtAHu",
+      "symbol": "JOB",
+      "label": "dead",
+      "reason": "last hourly close $0.0000387 is 95% below its peak $0.000744 (2026-12-05T22:00Z) on the raydium-clmm pool 6Qu6NJ…, 6 d old"
+    },
+    {
+      "mint": "TnHztC5neo9BuVkYB8WTsPkLhLY6MJXjSA6cbYxpump",
+      "symbol": "AOF",
+      "label": "dead",
+      "reason": "last hourly close $0.00000134 is 100% below its peak $0.124 (2026-12-09T08:00Z) on the pumpswap pool 7E6Uxx…, 2 d old"
+    },
+    {
+      "mint": "PCa3oKjtTP5WNmyc6tz3NgfeKqraaCU7LDwuq6npump",
+      "symbol": "USOV",
+      "label": "dead",
+      "reason": "last hourly close $0.00000254 is 100% below its peak $0.134 (2026-12-09T12:00Z) on the pumpswap pool EXkQye…, 3 d old"
+    },
+    {
+      "mint": "Qmj2LzQtT9DkdErs7Sc23Ko2p3quHjqx6Gkct97pump",
+      "symbol": "USAR",
+      "label": "dead",
+      "reason": "last hourly close $0.00000142 is 100% below its peak $0.0334 (2026-12-09T08:00Z) on the pumpswap pool F5iK62…, 5 d old"
+    },
+    {
+      "mint": "q3BH9HSsvJnsxnG5WvJi4Ryp2JQvZXSdekygSovpump",
+      "symbol": "GOTF",
+      "label": "dead",
+      "reason": "last hourly close $0.00000122 is 100% below its peak $0.0297 (2026-12-09T22:00Z) on the pumpswap pool CpiUJy…, 7 d old"
+    },
+    {
+      "mint": "yb8Awb56m6gY7fBN7fSWAXb4d9Tv6B5KmFT1tDFpump",
+      "symbol": "DOF",
+      "label": "dead",
+      "reason": "last hourly close $0.00000176 is 100% below its peak $0.0347 (2026-12-09T11:00Z) on the pumpswap pool 4s7r2u…, 2 d old"
+    },
+    {
+      "mint": "ZsSX4cj4Kn47W9Wq6NiQ6PqvwMbQk8YhLDvYpREpump",
+      "symbol": "ACR",
+      "label": "dead",
+      "reason": "last hourly close $0.00000145 is 100% below its peak $0.0123 (2026-12-09T08:00Z) on the pumpswap pool 2Lpizx…, 4 d old"
+    },
+    {
+      "mint": "pReAW4WAEZnHbjb6qZ4QGQPKdV1EgQGBMoAiWa8pump",
+      "symbol": "USFF",
+      "label": "dead",
+      "reason": "last hourly close $0.00000203 is 100% below its peak $0.0180 (2026-12-09T12:00Z) on the pumpswap pool GwxA46…, 5 d old"
+    },
+    {
+      "mint": "Bq2C4MVV6gYoEWyBNP4YGwLwc4PPi4TpVbDiFwkDpump",
+      "symbol": "GORF",
+      "label": "dead",
+      "reason": "last hourly close $0.00000140 is 100% below its peak $0.138 (2026-12-08T21:00Z) on the pumpswap pool 7nQHYt…, 2 d old"
+    },
+    {
+      "mint": "SaUNS2tP83H3UbWWCfQvbWzzQU47qyt24cUufAspump",
+      "symbol": "XDC NET",
+      "label": "dead",
+      "reason": "last hourly close $0.00000261 is 100% below its peak $0.00798 (2026-12-09T00:00Z) on the pumpswap pool 6y3jSH…, 10 d old"
+    },
+    {
+      "mint": "4J5JC2DuZzt64n23heyUaUUR4VyDjk2cT7DtEKqQpump",
+      "symbol": "UBR",
+      "label": "dead",
+      "reason": "last hourly close $0.00000119 is 100% below its peak $0.00238 (2026-12-09T01:00Z) on the pumpswap pool EZV6qU…, 14 d old"
+    },
+    {
+      "mint": "UqXzWAqXgzrtcnS5CyXKhwU5QSvUH46Ah8iWWVspump",
+      "symbol": "ConConAI",
+      "label": "dead",
+      "reason": "last hourly close $0.00000108 is 100% below its peak $0.00158 (2026-12-08T05:00Z) on the pumpswap pool mQmFUd…, 3 d old"
+    },
+    {
+      "mint": "wjtfbqJa2fGybxjmL7gqft2fW8S7mBRnx6aXDNTpump",
+      "symbol": "SATINU",
+      "label": "dead",
+      "reason": "last hourly close $0.00000192 is 100% below its peak $0.00426 (2026-12-07T21:00Z) on the pumpswap pool EqPDoX…, 3 d old"
+    },
+    {
+      "mint": "3r2mDAnjES2vYqVuzFqNpnejZB4FadfXtGRiMxcepump",
+      "symbol": "Elonmas",
+      "label": "dead",
+      "reason": "last hourly close $0.00000116 is 100% below its peak $0.00102 (2026-12-07T07:00Z) on the pumpswap pool 7W2sjd…, 13 d old"
+    },
+    {
+      "mint": "DxTdzVQuedcXZYZEDsfnaZq28xNb5oHRd8b3veyDpump",
+      "symbol": "GARY",
+      "label": "dead",
+      "reason": "last hourly close $0.00000169 is 98% below its peak $0.0000762 (2026-12-07T15:00Z) on the pumpswap pool 9WqwpE…, 3 d old"
+    },
+    {
+      "mint": "76h3brNs6denfMU11tFspmhxQb3qNikZuHspAk5zmhnT",
+      "symbol": "STEADY",
+      "label": "dead",
+      "reason": "last hourly close $0.00000445 is 92% below its peak $0.0000535 (2026-12-08T10:00Z) on the raydium pool GBAxjq…, 12 d old"
+    },
+    {
+      "mint": "7KZoWj7uvDTh5VUHux5AtdbJsGQmEWc8hrJt2zBbpump",
+      "symbol": "John",
+      "label": "dead",
+      "reason": "last hourly close $0.00000644 is 93% below its peak $0.0000972 (2026-12-08T14:00Z) on the pumpswap pool GfoWA9…, 2 d old"
+    }
+  ]
+}

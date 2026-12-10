@@ -3,23 +3,28 @@
 
 type Check = (v: unknown, path: string, errs: string[]) => void;
 
-const str: Check = (v, p, e) => void (typeof v !== "string" && e.push(`${p}: expected string, got ${JSON.stringify(v)}`));
-const decStr: Check = (v, p, e) => void (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v) ? e.push(`${p}: expected decimal string, got ${JSON.stringify(v)}`) : 0);
-const int: Check = (v, p, e) => void (!Number.isInteger(v) && e.push(`${p}: expected integer, got ${JSON.stringify(v)}`));
-const bool: Check = (v, p, e) => void (typeof v !== "boolean" && e.push(`${p}: expected boolean`));
-const iso: Check = (v, p, e) => void (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v) ? e.push(`${p}: expected ISO UTC, got ${JSON.stringify(v)}`) : 0);
-const nullable = (c: Check): Check => (v, p, e) => (v === null ? undefined : c(v, p, e));
-const oneOf = (...vals: string[]): Check => (v, p, e) => void (!vals.includes(v as string) && e.push(`${p}: ${JSON.stringify(v)} not in ${vals.join("|")}`));
-const obj = (shape: Record<string, Check>): Check => (v, p, e) => {
+export const str: Check = (v, p, e) => void (typeof v !== "string" && e.push(`${p}: expected string, got ${JSON.stringify(v)}`));
+export const decStr: Check = (v, p, e) => void (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v) ? e.push(`${p}: expected decimal string, got ${JSON.stringify(v)}`) : 0);
+export const int: Check = (v, p, e) => void (!Number.isInteger(v) && e.push(`${p}: expected integer, got ${JSON.stringify(v)}`));
+export const bool: Check = (v, p, e) => void (typeof v !== "boolean" && e.push(`${p}: expected boolean`));
+export const iso: Check = (v, p, e) => void (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(v) ? e.push(`${p}: expected ISO UTC, got ${JSON.stringify(v)}`) : 0);
+export const nullable = (c: Check): Check => (v, p, e) => (v === null ? undefined : c(v, p, e));
+export const oneOf = (...vals: string[]): Check => (v, p, e) => void (!vals.includes(v as string) && e.push(`${p}: ${JSON.stringify(v)} not in ${vals.join("|")}`));
+/** Marks a key that may be absent (v1.1 additions are optional for v1.0 payloads). */
+const OPTIONAL = Symbol("optional");
+type OptionalCheck = Check & { [OPTIONAL]?: true };
+export const optional = (c: Check): OptionalCheck => Object.assign((v: unknown, p: string, e: string[]) => c(v, p, e), { [OPTIONAL]: true as const });
+export const obj = (shape: Record<string, OptionalCheck>): Check => (v, p, e) => {
   if (!v || typeof v !== "object" || Array.isArray(v)) return void e.push(`${p}: expected object`);
   const o = v as Record<string, unknown>;
   for (const k of Object.keys(shape)) {
-    if (!(k in o)) e.push(`${p}.${k}: missing`);
-    else shape[k]!(o[k], `${p}.${k}`, e);
+    if (!(k in o)) {
+      if (!shape[k]![OPTIONAL]) e.push(`${p}.${k}: missing`);
+    } else shape[k]!(o[k], `${p}.${k}`, e);
   }
   for (const k of Object.keys(o)) if (!(k in shape)) e.push(`${p}.${k}: not in contract`);
 };
-const arr = (item: Check): Check => (v, p, e) => {
+export const arr = (item: Check): Check => (v, p, e) => {
   if (!Array.isArray(v)) return void e.push(`${p}: expected array`);
   v.forEach((x, i) => item(x, `${p}[${i}]`, e));
 };
@@ -48,7 +53,7 @@ const verdict = obj({
     headline: str,
     depth: oneOf("fast", "full"),
   }),
-  signals: arr(obj({ id: oneOf(...SIGNAL_IDS), severity: oneOf("danger", "warn", "ok", "info"), title: str, detail: str, value: nullable(str), source: str })),
+  signals: arr(obj({ id: oneOf(...SIGNAL_IDS), severity: oneOf("danger", "warn", "ok", "info"), title: str, detail: str, value: nullable(str), source: str, why: optional(nullable(str)) })),
   exit: obj({ impactPct100: nullable(decStr), impactPct1000: nullable(decStr) }),
   community: obj({ scam: int, legit: int, verifiedScam: int, verifiedLegit: int }),
   attribution: obj({ text: oneOf("Data provided by CoinGecko"), url: oneOf("https://www.coingecko.com") }),
@@ -59,17 +64,59 @@ const verdict = obj({
 const SEV_ORDER = { danger: 0, warn: 1, info: 2, ok: 3 } as const;
 
 /** Returns a list of contract violations (empty = valid). */
-export function verdictErrors(v: unknown, opts: { checkOrder?: boolean } = { checkOrder: true }): string[] {
+export function verdictErrors(v: unknown, opts: { checkOrder?: boolean; requireWhy?: boolean } = { checkOrder: true, requireWhy: true }): string[] {
   const errs: string[] = [];
   verdict(v, "$", errs);
   if (errs.length) return errs;
-  const signals = (v as { signals: Array<{ id: string; severity: keyof typeof SEV_ORDER }> }).signals;
+  const signals = (v as { signals: Array<{ id: string; severity: keyof typeof SEV_ORDER; why?: string | null }> }).signals;
+  // Sniff's engine gives every signal a `why` (v1.1), even though clients must tolerate it missing.
+  if (opts.requireWhy) signals.forEach((s, i) => void (typeof s.why !== "string" || !s.why ? errs.push(`$.signals[${i}].why: missing`) : 0));
   for (let i = 1; opts.checkOrder && i < signals.length; i++) {
     const a = signals[i - 1]!;
     const b = signals[i]!;
     if (SEV_ORDER[a.severity] > SEV_ORDER[b.severity] || (a.severity === b.severity && a.id > b.id))
       errs.push(`$.signals: not sorted at ${i} (${a.severity}/${a.id} before ${b.severity}/${b.id})`);
   }
+  if (/\b(safe|guarantee)/i.test(JSON.stringify(v))) errs.push("$: contains a forbidden word (safe/guaranteed)");
+  return errs;
+}
+
+// ---------------------------------------------------------------- v1.1 list shapes
+
+const LEVELS = ["DANGER", "CAUTION", "NO_RED_FLAGS", "UNKNOWN"];
+const ATTR = obj({ text: oneOf("Data provided by CoinGecko"), url: oneOf("https://www.coingecko.com") });
+const rawInt: Check = (v, p, e) => void (typeof v !== "string" || !/^\d+$/.test(v) ? e.push(`${p}: expected raw integer string`) : 0);
+
+const itemShape = {
+  mint: str,
+  name: str,
+  symbol: str,
+  imageUrl: nullable(str),
+  poolAddress: nullable(str),
+  dex: nullable(str),
+  poolCreatedAt: nullable(iso),
+  priceUsd: nullable(decStr),
+  priceChangeH24: nullable(decStr),
+  liquidityUsd: nullable(decStr),
+  volume24hUsd: nullable(decStr),
+  level: nullable(oneOf(...LEVELS)),
+  headline: nullable(str),
+};
+
+const tokenListItem = obj(itemShape);
+const walletItem = obj({ ...itemShape, amountUi: decStr, amountRaw: rawInt, decimals: int, valueUsd: nullable(decStr) });
+
+const SHAPES = {
+  discover: obj({ list: oneOf("trending", "new"), items: arr(tokenListItem), attribution: ATTR, asOf: iso }),
+  search: obj({ q: str, items: arr(tokenListItem), attribution: ATTR }),
+  wallet: obj({ wallet: str, items: arr(walletItem), truncated: bool, attribution: ATTR }),
+  name: obj({ address: str, skr: nullable(str) }),
+};
+
+/** Contract violations of a v1.1 list/name response (empty = valid). */
+export function shapeErrors(kind: keyof typeof SHAPES, v: unknown): string[] {
+  const errs: string[] = [];
+  SHAPES[kind](v, "$", errs);
   if (/\b(safe|guarantee)/i.test(JSON.stringify(v))) errs.push("$: contains a forbidden word (safe/guaranteed)");
   return errs;
 }

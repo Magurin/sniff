@@ -1,0 +1,59 @@
+{
+ "data": {
+  "id": "solana_9xSsM6ZR19fbCmKuTsHNjtVMYuUJAuCNEcDPvnDpU5HX",
+  "type": "token",
+  "attributes": {
+   "address": "9xSsM6ZR19fbCmKuTsHNjtVMYuUJAuCNEcDPvnDpU5HX",
+   "name": "Jewcoin",
+   "symbol": "Jew",
+   "decimals": 6,
+   "image_url": null,
+   "image": {
+    "thumb": null,
+    "small": null,
+    "large": null
+   },
+   "banner_image_url": null,
+   "coingecko_coin_id": null,
+   "websites": [],
+   "discord_url": null,
+   "farcaster_url": null,
+   "zora_url": null,
+   "telegram_handle": null,
+   "twitter_handle": "Trencherbill77/status/2130808246596207069",
+   "description": "Jewcoin - Created with Zenith",
+   "gt_score": null,
+   "gt_score_details": {
+    "pool": 0,
+    "transaction": 0,
+    "creation": 0,
+    "info": 0,
+    "holders": 0
+   },
+   "gt_verified": false,
+   "categories": [
+    "Pump Fun"
+   ],
+   "gt_category_ids": [
+    "pump-fun"
+   ],
+   "holders": {
+    "count": null,
+    "distribution_percentage": null,
+    "last_updated": null
+   },
+   "mint_authority": null,
+   "freeze_authority": null,
+   "is_honeypot": "unknown",
+   "is_nsfw": false,
+   "developer_address": "C5VPAPYchPtUNpxExzb1UqASswsRJSAY3nhLvNNrqhQX",
+   "developer_holding_percentage": "0.0",
+   "launchpad_details": {
+    "graduation_percentage": 5.92,
+    "completed": false,
+    "completed_at": null,
+    "migrated_destination_pool_address": null
+   }
+  }
+ }
+}

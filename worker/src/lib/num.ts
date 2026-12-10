@@ -60,3 +60,13 @@ export function ageShort(ms: number): string {
   if (h < 48) return `${h}h`;
   return `${Math.round(h / 24)}d`;
 }
+
+/** raw integer string + decimals -> decimal string, exact (no float). */
+export function toUi(raw: string, decimals: number): string {
+  if (!/^\d+$/.test(raw)) return "0";
+  if (decimals <= 0) return raw.replace(/^0+(?=\d)/, "");
+  const padded = raw.padStart(decimals + 1, "0");
+  const int = padded.slice(0, -decimals).replace(/^0+(?=\d)/, "");
+  const frac = padded.slice(-decimals).replace(/0+$/, "");
+  return frac ? `${int}.${frac}` : int;
+}
