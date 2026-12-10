@@ -166,7 +166,8 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <View
+    <!-- Spacer: RemoteViews allow FrameLayout but not a bare View. -->
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1" />
