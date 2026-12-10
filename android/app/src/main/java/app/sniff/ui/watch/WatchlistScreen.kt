@@ -357,7 +357,7 @@ private fun WatchRow(token: WatchedToken, now: Instant, actions: WatchlistAction
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     } else if (token.headline != null) {
-                        Text(token.headline, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(token.headline, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(

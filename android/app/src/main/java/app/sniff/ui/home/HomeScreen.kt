@@ -743,7 +743,7 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
                         entry.headline ?: "Tap to check",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SniffTheme.colors.muted,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(4.dp))

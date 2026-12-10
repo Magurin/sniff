@@ -539,7 +539,7 @@ private fun ExitCard(v: VerdictResponse) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            "How far your own sale would push the price down in the main pool.",
+            "How far your own sale would push the price down.",
             style = MaterialTheme.typography.bodySmall,
             color = SniffTheme.colors.muted,
         )
