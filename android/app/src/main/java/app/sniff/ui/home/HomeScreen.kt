@@ -586,7 +586,7 @@ private fun CheckCard(
         Text("Sniff a token before you ape in", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text(
-            "Paste a mint, a pool or a pump.fun link, or type a ticker. The verdict comes from CoinGecko on-chain data.",
+            "Paste an address or a pump.fun link, or type a ticker. Verdicts use CoinGecko on-chain data.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
         )
@@ -738,9 +738,10 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
                             Text(entry.name!!, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         }
                     }
+                    // The verdict's headline outranks where and when it was caught.
                     Text(
                         entry.headline ?: "Tap to check",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = SniffTheme.colors.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -751,7 +752,7 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
                         Spacer(Modifier.width(4.dp))
                         Text(
                             sourceLabel(entry) + " · " + Format.ago(Instant.ofEpochMilli(entry.capturedAtEpochMs), now),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = SniffTheme.colors.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
