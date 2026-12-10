@@ -59,6 +59,25 @@ class SearchModelTest {
     }
 
     @Test
+    fun suggestionSearchesRightAwayAndReplacesTheQuery() = runTest {
+        api.searchAnswer = { q -> TokenListResponse(q = q, items = listOf(item("Mint$q", q)), attribution = ATTRIBUTION) }
+        val m = model()
+        m.onQuery("wi")
+        m.suggest("jup")
+        assertEquals("jup", m.state.value.query)
+        runCurrent()
+        assertEquals("no debounce, the half-typed query is dropped", listOf("jup"), api.searchCalls)
+        advanceUntilIdle()
+        assertEquals("jup", (m.state.value.results as Load.Ready).value.items.single().symbol)
+    }
+
+    @Test
+    fun suggestionsAreSearchableTerms() {
+        assertEquals(listOf("bonk", "jup", "SKR"), SearchModel.SUGGESTIONS)
+        SearchModel.SUGGESTIONS.forEach { assertEquals(it, SearchModel.searchTerm(it)) }
+    }
+
+    @Test
     fun shortQueriesDoNotSearch() = runTest {
         val m = model()
         m.onQuery(" a ")

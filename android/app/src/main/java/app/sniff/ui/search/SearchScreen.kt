@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
@@ -26,6 +30,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +91,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, initialQuery
         onOpenToken = onOpenToken,
         onRetry = vm.model::retry,
         autoFocus = initialQuery.isBlank(),
+        onSuggestion = vm.model::suggest,
     )
 }
 
@@ -96,6 +103,7 @@ fun SearchContent(
     onOpenToken: (String) -> Unit,
     onRetry: () -> Unit,
     autoFocus: Boolean = true,
+    onSuggestion: (String) -> Unit = onQuery,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
@@ -141,7 +149,14 @@ fun SearchContent(
                 item("address") { CheckAddressCard(address) { open(address) } }
             }
             when (val results = state.results) {
-                null -> if (state.address == null) item("hint") { SearchHint() }
+                null -> if (state.address == null) {
+                    item("hint") {
+                        SearchHint { term ->
+                            keyboard?.hide()
+                            onSuggestion(term)
+                        }
+                    }
+                }
                 Load.Loading -> items(4) { TokenListRowSkeleton() }
                 is Load.Failed -> item("error") { ErrorPanel(results.error, onRetry) }
                 is Load.Ready -> {
@@ -177,8 +192,9 @@ private fun CheckAddressCard(address: String, onCheck: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchHint() {
+private fun SearchHint(onSuggestion: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 32.dp, start = 16.dp, end = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Find any Solana token", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
@@ -188,6 +204,35 @@ private fun SearchHint() {
             color = SniffTheme.colors.muted,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Open a result for its verdict: red flags in plain English, what selling would cost, and how the community voted.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SniffTheme.colors.muted,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text("Try", style = MaterialTheme.typography.labelLarge, color = SniffTheme.colors.muted)
+        Spacer(Modifier.height(4.dp))
+        FlowRow(
+            Modifier.testTag("searchSuggestions"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            SearchModel.SUGGESTIONS.forEach { term ->
+                SuggestionChip(
+                    onClick = { onSuggestion(term) },
+                    label = { Text(term, style = MaterialTheme.typography.labelLarge) },
+                    icon = { Icon(SniffIcons.Search, null, Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("suggestion:$term"),
+                    shape = CircleShape,
+                    colors = SuggestionChipDefaults.suggestionChipColors(
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconContentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    border = SuggestionChipDefaults.suggestionChipBorder(enabled = true, borderColor = SniffTheme.colors.line),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         HorizontalDivider(Modifier.width(48.dp), color = SniffTheme.colors.line)
         Spacer(Modifier.height(8.dp))
