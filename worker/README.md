@@ -1,8 +1,9 @@
 # Sniff worker
 
 Cloudflare Worker behind the Sniff Android app. It turns a Solana token or pool address into an
-explainable verdict built on CoinGecko onchain data, records signed community votes, and proxies
-Jupiter swaps. The CoinGecko key lives only in Worker secrets.
+explainable verdict built on CoinGecko onchain data, lists trending, new, searched and held tokens with
+their verdict level, records signed community votes, resolves `.skr` names, and proxies Jupiter buys and
+sells. The CoinGecko key lives only in Worker secrets.
 
 Stack: Hono, TypeScript, vitest. KV caches responses, D1 stores votes and single-use nonces,
 the Workers Rate Limiting API limits each client IP. Network: Solana mainnet.
@@ -16,8 +17,9 @@ pnpm install
 cp .dev.vars.example .dev.vars      # put your keys here; the file is git-ignored
 pnpm db:migrate:local               # create the local D1 tables
 pnpm dev                            # http://127.0.0.1:8787 (emulator: adb reverse tcp:8787 tcp:8787)
-pnpm test                           # vitest on recorded CoinGecko fixtures
+pnpm test                           # vitest on recorded CoinGecko and Solana RPC fixtures
 pnpm typecheck
+pnpm backtest                       # verdict backtest on live data, see "Backtest" below
 ```
 
 Without `COINGECKO_API_KEY` the worker falls back to the public GeckoTerminal API (same response
@@ -31,7 +33,7 @@ shapes, about 30 requests per minute). That fallback is for development only.
 | `CG_PLAN` | var | `pro` (default): `pro-api.coingecko.com` with `x-cg-pro-api-key`. `demo`: `api.coingecko.com` with `x-cg-demo-api-key`. |
 | `CG_ANALYST` | var | `1` turns on the Analyst-only endpoints (top holders, holders chart, top traders, token trades, liquidity events). Off by default: `full` depth then runs on the base signals. |
 | `JUPITER_API_KEY` | secret, optional | Sent as `x-api-key`. Raises Jupiter's limit from 0.5 to 1 request per second. |
-| `SOLANA_RPC_URL` | secret, optional | Mainnet RPC for the Seeker Genesis Token check. Without it, every vote counts as unverified. |
+| `SOLANA_RPC_URL` | secret, recommended | Mainnet RPC (e.g. Helius) for wallet balances, `.skr` names and the Seeker Genesis Token check. Without it, votes count as unverified, `.skr` names fall back to public endpoints, and `/wallet/{address}/tokens` returns `502`: `api.mainnet-beta.solana.com` refuses requests from Workers (it blocks the `CF-Worker` header, under `wrangler dev` too) and PublicNode, the second fallback, blocks `getTokenAccountsByOwner`. |
 | `RATE_LIMIT_PER_MIN` | var | Per-IP limit used only when the `RATE_LIMITER` binding is missing. |
 
 ## Deploy
@@ -63,7 +65,12 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | GET | `/v1/token/{mint}/activity` | 60 s |
 | POST | `/v1/auth/nonce` | none |
 | POST | `/v1/flags` | none |
+| GET | `/v1/discover?list=trending\|new` | 120 s |
+| GET | `/v1/search?q=` | 300 s |
+| GET | `/v1/wallet/{address}/tokens` | 60 s |
+| GET | `/v1/name/{address}` | 1 day |
 | GET | `/v1/swap/order?mint&lamports&taker` | none |
+| GET | `/v1/swap/sell?mint&amount&taker` | none |
 | POST | `/v1/swap/execute` | none |
 
 Errors always come back as `{ "error": { "code", "message" } }`, with the codes listed in the contract.
@@ -71,6 +78,31 @@ Errors always come back as `{ "error": { "code", "message" } }`, with the codes 
 `fast` makes 2 CoinGecko calls (token with top pools, token info). `full` adds the main pool with
 volume breakdown and, with `CG_ANALYST=1`, the five Analyst endpoints, all in parallel. A failed
 call drops only the signals that depend on it. A failed token call returns `502 UPSTREAM`.
+
+### Lists (contract v1.1)
+
+All list endpoints return contract "token list items". `level`/`headline` come from `fast` verdicts,
+computed 5 at a time and shared with `/verdict` through the same cache; a verdict that fails leaves
+`level: null` and never fails the list.
+
+- `/discover` takes CoinGecko's trending or new Solana pools, keeps one item per base token (≤ 20) and
+  judges the first 10. Cold: 1 list call + up to 20 verdict calls, about 2.5 s.
+- `/search` takes `search/pools` for Solana and groups pools by base token. Each token is shown with
+  its deepest matching pool, and tokens are ordered by the liquidity of their matched pools, so the
+  real BONK ranks above look-alikes named "bonk". The first 5 are judged.
+- `/wallet/{address}/tokens` reads the wallet's SPL Token and Token-2022 accounts
+  (`getTokenAccountsByOwner`, `jsonParsed`), sums them per mint and prices them with
+  `tokens/multi` (30 addresses per call, `include=top_pools`). Unpriced 0-decimal tokens (NFTs), zero
+  balances and priced balances under $0.01 are dropped; unpriced fungible balances stay with
+  `valueUsd: null`. Sorted by value, ≤ 50 items, the first 20 priced ones judged.
+- `/name/{address}` returns the wallet's primary `.skr` name (`@solana-mobile/skr-domain`
+  `getPrimarySkrDomain`, two `getAccountInfo` calls), else the first name it owns
+  (`getSkrDomains`, best effort: `getProgramAccounts` is blocked by public endpoints). The library
+  runs on a kit transport over the worker's own `fetch`.
+- `/swap/sell` proxies Jupiter `/order` with the token as input and wSOL as output. `/swap/order` and
+  `/swap/sell` also return `inputMint`, `outputMint`, `inAmount`, `minOutAmount`/`minOutAmountUi`
+  (Jupiter `otherAmountThreshold`) and `slippageBps`. On a sell, Jupiter's balance errors name the
+  missing asset (the token, or SOL for fees) and map to `INSUFFICIENT_SOL`.
 
 ## How the CoinGecko API is used
 
@@ -88,6 +120,10 @@ All paths are under `/onchain/networks/solana`.
 | `/tokens/{mint}/top_traders` | Analyst | `early_traders_exited` | same |
 | `/tokens/{mint}/trades?trading_period=1d` | Analyst | `large_sells`, `/activity` | same |
 | `/pools/{pool}/liquidity_events?per_page=50` | Analyst, PumpSwap and Meteora DAMM v2 only | `liquidity_removed`, `/activity` | same |
+| `/trending_pools?include=base_token`, `/new_pools?include=base_token` | any | `/discover` | `src/lists/items.ts` |
+| `/onchain/search/pools?network=solana&include=base_token` | any | `/search` | same |
+| `/tokens/multi/{addresses}?include=top_pools` | any | `/wallet/{address}/tokens` pricing | `src/lists/wallet.ts` |
+| `/pools/megafilter` | paid | backtest candidate search only | `scripts/backtest.ts` |
 
 ## Verdict rules
 
@@ -118,17 +154,36 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 Combining the signals into a level:
 
 - Any `danger` gives `DANGER`. Two or more `warn` give `CAUTION`. Anything else gives `NO_RED_FLAGS`. A token with no pools gives `UNKNOWN`. An unknown address returns 404.
-- Established tokens (`gt_verified` or a CoinGecko coin id) have these signals capped: authorities and `fdv_liquidity`, `unique_buyers` at `info`, `top10_share` at `warn`. `early_traders_exited` is dropped for them.
-- `headline` is the heaviest signal, ties broken by a fixed priority (honeypot, liquidity removal, mint authority, liquidity, exit cost, concentration, and so on).
+- Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
+- **Established** tokens (contract v1.1: a CoinGecko coin id, or `gt_verified`, or a main pool older than 180 days holding ≥ $1M):
+  `top10_share`, `fdv_liquidity` and `unique_buyers` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped.
+  When their liquidity is spread over many pools (total reserve ≥ 2× the main pool's), `liquidity` is graded on the total and the single-pool `exit_cost` estimate is capped at `warn`
+  (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
+- **Issuer-backed** tokens (a coin id **and** `gt_verified`, e.g. USDC) have `mint_authority` and `freeze_authority` at `info`. A coin id alone does not excuse a live mint authority.
+- Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
+- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (honeypot, liquidity removal, mint authority, liquidity, exit cost, concentration, and so on). For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
 - `score` is informational and always stays inside its level's band: DANGER 1–30, CAUTION 31–69, NO_RED_FLAGS 70–100.
 
 Main pool: the deepest pool by `reserve_in_usd` whose two sides are not wildly lopsided. A pool with a side ≥ $10k and the other side under 2% of it counts as a fake reserve and is skipped, as with USDC's top pools. Bonding-curve venues are exempt.
 
 Exit cost: the constant-product estimate `impact = x / (pool token side + x)` on the main pool. For concentrated-liquidity pools this is an approximation.
 
+## Backtest
+
+`pnpm backtest` runs the production engine (`computeVerdict`, `fast` and `full`) on live CoinGecko
+data for a labelled set of Solana tokens and writes [`../docs/backtest.md`](../docs/backtest.md):
+method, labelled set with the reason for each label, level per token, confusion tables and misses.
+`pnpm backtest -- --label` draws a new set: it verifies the established mints against their CoinGecko
+coin ids, finds unlisted pools 1–14 days old with `/pools/megafilter`, and labels a token *rugged*
+(liquidity events show ≥ 50% and ≥ $5k withdrawn) or *dead* (last hourly close ≥ 90% below its peak),
+from history only. The set is frozen in `scripts/backtest-set.json`; analysis notes in
+`scripts/backtest-notes.md` are copied into the report. Requests are spaced 160 ms apart (≤ 375/min).
+
 ## Fixtures
 
 - `test/fixtures/cg/`: real CoinGecko Pro responses, Analyst endpoints included, recorded 2026-12-08 at about 20:42 UTC. Tokens: BONK, JUP, USDC, a pump.fun token minutes old (`pump_fresh`), a PumpSwap token whose pool was drained (`rug_pumpswap`), a PumpSwap token six hours old with a partial liquidity pull (`pumpswap_new`), BONK's main pool address (`pool_bonk`) and a random address (`missing`). Files named `*.404.json` and `*.400.json` keep the error bodies.
+- `test/fixtures/cg/lists/`: trending and new pools, `search/pools?query=bonk`, `tokens/multi` and, under `tokens/`, token and info responses of every list item judged, recorded 2026-12-09 at about 23:35 UTC (`RECORDED_AT`). List tests run on that clock (`LISTS_NOW`).
+- `test/fixtures/rpc/recorded.json`: Solana mainnet JSON-RPC responses (token accounts of a public wallet, `.skr` name accounts), keyed by method and params, recorded at the same time.
 - `test/fixtures/gt-public/`: the same kinds of tokens taken from the public GeckoTerminal API (plus a dumped bonding-curve token, `rug`). They are kept to compare response shapes.
 
 None of the fixtures are synthetic. Tests pin the clock to the recording time (`NOW` in `test/helpers.ts`).
