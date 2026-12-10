@@ -21,6 +21,26 @@
 #-renamesourcefileattribute SourceFile
 
 # --- Sniff ---
-# kotlinx.serialization ships its own consumer rules; DTOs in core.model need nothing extra.
 # Keep line numbers for crash reports from judges' devices.
 -keepattributes SourceFile,LineNumberTable
+
+# kotlinx.serialization ships consumer rules, but R8 full mode (default since AGP 8) has broken
+# serializer lookup before. Belt and braces for every @Serializable class of the app: the backend
+# DTOs in core.model and the stored JSON (history, watchlist). A missing serializer would only show
+# in a minified release build, as a crash or an empty watchlist.
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,InnerClasses,EnclosingMethod,Signature
+-keep,includedescriptorclasses class app.sniff.**$$serializer { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class app.sniff.** {
+    *** Companion;
+    *** INSTANCE;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-if @kotlinx.serialization.Serializable class app.sniff.**
+-keepclassmembers class app.sniff.<1>$Companion {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keepclassmembers enum app.sniff.** {
+    <fields>;
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
