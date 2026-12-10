@@ -120,7 +120,7 @@ class TradeService(
             }
         }
         val check = inspect(order, session, SwapSide.BUY, mint, lamports.toString())
-        return BuyQuote(mint, lamports, order, balance, clock(), check)
+        return BuyQuote(mint, lamports, order.withUiAmounts(check.outDecimals), balance, clock(), check)
     }
 
     /**
@@ -188,7 +188,7 @@ class TradeService(
             throw TradeException(TradeErrorKind.FAILED, "Paying with SKR isn't available in this build yet.", e)
         }
         val check = inspect(order, session, SwapSide.BUY, mint, skrRaw.toString(), Skr.MINT)
-        return BuyQuote(mint, 0L, order, balance, clock(), check, skrRaw = skrRaw)
+        return BuyQuote(mint, 0L, order.withUiAmounts(check.outDecimals), balance, clock(), check, skrRaw = skrRaw)
     }
 
     /** One-shot quote + sign + execute, without showing the quote. Prefer the two-step flow in UI. */
@@ -229,7 +229,7 @@ class TradeService(
             throw TradeException(TradeErrorKind.FAILED, "Selling isn't available in this build yet.", e)
         }
         val check = inspect(order, session, SwapSide.SELL, mint, amountRaw.toString())
-        return SellQuote(mint, amountRaw, order, clock(), check)
+        return SellQuote(mint, amountRaw, order.withUiAmounts(check.outDecimals), clock(), check)
     }
 
     suspend fun executeSell(host: ComponentActivity, quote: SellQuote, onSigned: () -> Unit = {}): SellResult =

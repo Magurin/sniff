@@ -50,6 +50,11 @@ data class TxCheck(
     val digest: String = "",
     /** What a buy pays with: wSOL (SOL) or [Skr.MINT]. Always wSOL for a sell. */
     val payMint: String = PreSignCheck.WSOL_MINT,
+    /**
+     * Decimals of what the swap pays out, as read on Solana (SOL's 9 for a sell; the token mint's
+     * for a buy, null when the RPC couldn't read it). The order's UI amounts were checked against them.
+     */
+    val outDecimals: Int? = null,
 ) {
     val simulated: Boolean get() = simulation == SimulationStatus.VERIFIED
 

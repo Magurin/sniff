@@ -90,6 +90,7 @@ fun LevelBadge(level: VerdictLevel?, modifier: Modifier = Modifier, filled: Bool
  * @param levelChange "Caution → Danger" when the full check found more than the quick one
  * @param partial some checks could not run (v1.2 `verdict.partial`)
  * @param onRefresh makes the partial notice a refresh button
+ * @param stale the backend served cached data because CoinGecko was unreachable (v1.2 `stale`)
  */
 @Composable
 fun VerdictHero(
@@ -101,6 +102,7 @@ fun VerdictHero(
     levelChange: String? = null,
     partial: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    stale: Boolean = false,
 ) {
     val color = SniffTheme.colors.level(level)
     val style = level.style()
@@ -140,6 +142,15 @@ fun VerdictHero(
                     Spacer(Modifier.height(6.dp))
                     Text(footnote, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
                 }
+                if (stale) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        VerdictSummary.STALE_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SniffTheme.colors.caution,
+                        modifier = Modifier.testTag("staleNote"),
+                    )
+                }
                 if (levelChange != null) {
                     Spacer(Modifier.height(10.dp))
                     Pill(
@@ -175,6 +186,7 @@ fun VerdictHero(
         levelChange = VerdictSummary.levelChange(v.verdict.fastLevel, v.verdict.level),
         partial = v.verdict.partial,
         onRefresh = onRefresh,
+        stale = v.stale,
     )
 }
 
@@ -319,9 +331,12 @@ private fun SignalWhy(why: String, maxLines: Int) {
 /** Signals worth showing first: the server already sorts by severity (danger, warn, info, ok). */
 fun List<Signal>.topSignals(n: Int = 3): List<Signal> = take(n)
 
-/** Up to [n] red flags (danger, warn); without any, the first [n] signals. For compact lists. */
-fun List<Signal>.headlineSignals(n: Int = 3): List<Signal> =
-    VerdictSummary.redFlags(this).take(n).ifEmpty { take(n) }
+/**
+ * Up to [n] red flags (danger, warn), the one behind the headline first
+ * ([VerdictSummary.headlineSignal]); without any, the first [n] signals. For compact lists.
+ */
+fun VerdictResponse.headlineSignals(n: Int = 3): List<Signal> =
+    VerdictSummary.redFlagsHeadlineFirst(this).take(n).ifEmpty { signals.take(n) }
 
 /**
  * "Data provided by CoinGecko" with a link, as the CoinGecko attribution guide asks.

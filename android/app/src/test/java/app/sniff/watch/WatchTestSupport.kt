@@ -74,6 +74,8 @@ internal class FakeWatchApi(var answers: Map<String, Any> = emptyMap()) : SniffA
     val calls = mutableListOf<Pair<String, Depth>>()
     val batchCalls = mutableListOf<List<String>>()
     var batch: Throwable? = null
+    /** Mints the batch answer leaves out entirely. */
+    var omit: Set<String> = emptySet()
     var inFlight = 0
     var maxInFlight = 0
     var onCall: suspend (String) -> Unit = {}
@@ -82,7 +84,7 @@ internal class FakeWatchApi(var answers: Map<String, Any> = emptyMap()) : SniffA
         batchCalls += mints
         batch?.let { throw it }
         return WatchCheckResponse(
-            mints.map { m ->
+            mints.filterNot { it in omit }.map { m ->
                 when (val a = answers[m]) {
                     is VerdictResponse -> WatchCheckItem(
                         mint = m,

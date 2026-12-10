@@ -85,6 +85,7 @@ import app.sniff.ui.trade.VotePanel
 import app.sniff.ui.trade.VoteViewModel
 import app.sniff.ui.trade.rememberSellButtonState
 import app.sniff.ui.trade.rememberTradeActions
+import app.sniff.watch.WatchAddMessages
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -181,7 +182,7 @@ private fun VerdictSheetFlow(
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             when {
                 m == SheetMode.BUY && verdict != null -> {
-                    val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { container.watchlist.watch(verdict) }) }
+                    val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { WatchAddMessages.afterBuy(container.watchlist.tryWatch(verdict)) }) }
                     BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
                 }
                 m == SheetMode.SELL && verdict != null -> {
@@ -308,8 +309,9 @@ private fun ColumnScope.SheetVerdict(
         modifier = Modifier.testTag("verdictHero"),
     )
 
-    // Only red flags here; passes collapse into one line, the rest is in the full report.
-    val flags = VerdictSummary.redFlags(v.signals)
+    // Only red flags here, the one behind the headline first; passes collapse into one line, the
+    // rest is in the full report.
+    val flags = VerdictSummary.redFlagsHeadlineFirst(v)
     val shown = flags.take(SHEET_FLAGS)
     if (shown.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))

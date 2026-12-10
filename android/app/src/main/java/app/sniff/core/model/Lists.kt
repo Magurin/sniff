@@ -43,6 +43,8 @@ data class TokenListResponse(
     val items: List<TokenListItem>,
     val attribution: Attribution,
     val asOf: String? = null,
+    /** v1.2 caching: served from cache past its TTL because CoinGecko was unreachable. */
+    val stale: Boolean = false,
 )
 
 /** A token held by a wallet: list fields plus the balance. */
@@ -73,6 +75,8 @@ data class WalletTokensResponse(
     val items: List<WalletToken>,
     val truncated: Boolean = false,
     val attribution: Attribution,
+    /** v1.2 caching: served from cache past its TTL because CoinGecko was unreachable. */
+    val stale: Boolean = false,
 )
 
 @Serializable

@@ -131,7 +131,7 @@ class StoreRobustnessTest {
 
         val watchlist = WatchlistStore(failingStore())
         assertFalse(watchlist.watch("A"))
-        assertEquals(0, watchlist.watchAll(emptyList()))
+        assertEquals(0, watchlist.watchAll(emptyList()).added)
         assertNull(watchlist.remove("A"))
         assertNull(watchlist.update("A") { it })
         watchlist.markSeen("A")

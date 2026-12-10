@@ -1,6 +1,5 @@
 package app.sniff.core.model
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // DTOs for GET /v1/token/{address}/verdict. Source of truth: contracts/api.md (frozen after G0).
@@ -19,12 +18,18 @@ data class VerdictResponse(
     val attribution: Attribution,
     val asOf: String,
     val cacheTtlSec: Int,
+    /**
+     * v1.2 caching: true when the backend served this from its cache past the TTL because
+     * CoinGecko was unreachable. Fresh responses omit it.
+     */
+    val stale: Boolean = false,
 )
 
-@Serializable
-enum class ResolvedFrom {
-    @SerialName("token") TOKEN,
-    @SerialName("pool") POOL,
+/** Unknown values decode as [TOKEN] ([ResolvedFromSerializer]). */
+@Serializable(with = ResolvedFromSerializer::class)
+enum class ResolvedFrom(val wire: String) {
+    TOKEN("token"),
+    POOL("pool"),
 }
 
 @Serializable
@@ -79,7 +84,8 @@ data class Verdict(
     val fastLevel: VerdictLevel? = null,
 )
 
-@Serializable
+/** Unknown values decode as [UNKNOWN] ([VerdictLevelSerializer]); stored JSON uses these names. */
+@Serializable(with = VerdictLevelSerializer::class)
 enum class VerdictLevel {
     DANGER,
     CAUTION,
@@ -87,10 +93,11 @@ enum class VerdictLevel {
     UNKNOWN,
 }
 
-@Serializable
+/** Unknown values decode as [FAST] ([DepthSerializer]). */
+@Serializable(with = DepthSerializer::class)
 enum class Depth(val wire: String) {
-    @SerialName("fast") FAST("fast"),
-    @SerialName("full") FULL("full"),
+    FAST("fast"),
+    FULL("full"),
 }
 
 @Serializable
@@ -107,13 +114,16 @@ data class Signal(
     val why: String? = null,
 )
 
-/** Wire order of [VerdictResponse.signals]: danger, warn, info, ok. */
-@Serializable
-enum class Severity {
-    @SerialName("danger") DANGER,
-    @SerialName("warn") WARN,
-    @SerialName("info") INFO,
-    @SerialName("ok") OK,
+/**
+ * Wire order of [VerdictResponse.signals]: danger, warn, info, ok. Unknown values decode as
+ * [INFO] ([SeveritySerializer]): the signal stays visible as a note.
+ */
+@Serializable(with = SeveritySerializer::class)
+enum class Severity(val wire: String) {
+    DANGER("danger"),
+    WARN("warn"),
+    INFO("info"),
+    OK("ok"),
 }
 
 object SignalIds {

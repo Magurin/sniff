@@ -46,7 +46,8 @@ sealed interface TxStage {
 
     /** The wallet signed; the swap is being sent and confirmed on Solana. */
     data object Sending : TxStage
-    data class Bought(val signature: String, val outAmountUi: String?) : TxStage
+    /** [watchNote]: what happened to the watchlist after the buy (e.g. full), or null to say nothing. */
+    data class Bought(val signature: String, val outAmountUi: String?, val watchNote: String? = null) : TxStage
 
     /** A sell went through; [outSolUi] is what the quote promised, in SOL. */
     data class Sold(val signature: String, val outSolUi: String?) : TxStage
@@ -139,8 +140,11 @@ class BuyViewModel(
     target: BuyTarget,
     private val actions: TradeActions,
     defaultLamports: Long = BuyUiState.PRESETS.first(),
-    /** Called once after a successful buy, e.g. to add the token to the watchlist. Failures are ignored. */
-    private val onBought: suspend (BuyTarget) -> Unit = {},
+    /**
+     * Called once after a successful buy, e.g. to add the token to the watchlist; returns a line
+     * for the success screen (or null). Failures are ignored.
+     */
+    private val onBought: suspend (BuyTarget) -> String? = { null },
 ) : ViewModel() {
     private val _state = MutableStateFlow(
         BuyUiState(target = target, preset = defaultLamports.takeIf { it in BuyUiState.PRESETS } ?: BuyUiState.PRESETS.first()),
@@ -246,8 +250,14 @@ class BuyViewModel(
                     is PayAmount.Sol -> actions.buy(host, s.target.mint, amount.lamports, onSigned)
                     is PayAmount.InSkr -> actions.buySkr(host, s.target.mint, amount.raw, onSigned)
                 }
-                runCatching { onBought(s.target) }
-                TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi)
+                val note = try {
+                    onBought(s.target)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi, note)
             } catch (e: Throwable) {
                 TxStage.Failed(e.toTradeUiError())
             }

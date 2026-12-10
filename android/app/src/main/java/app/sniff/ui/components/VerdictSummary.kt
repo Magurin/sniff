@@ -22,9 +22,72 @@ data class VerdictCount(val number: Int, val label: String) {
  */
 object VerdictSummary {
 
+    /** Under the hero when the response carries `stale: true` (contract v1.2 caching). */
+    const val STALE_NOTE = "Data may be out of date (CoinGecko unreachable)"
+
     /** Danger and warn signals, in the server's order (danger first). */
     fun redFlags(signals: List<Signal>): List<Signal> =
         signals.filter { it.severity == Severity.DANGER || it.severity == Severity.WARN }
+
+    /**
+     * Which signal speaks first in the backend's headline when several share the top severity
+     * (worker `HEADLINE_PRIORITY`, verdict/engine.ts). Ids not listed sort first, as there.
+     */
+    val HEADLINE_PRIORITY: List<String> = listOf(
+        "fake_liquidity", "honeypot", "liquidity_removed", "few_sellers", "impersonation", "mint_authority",
+        "price_crash", "liquidity", "exit_cost", "drawdown", "top10_share", "top_holders_labeled", "dev_share",
+        "pool_age", "price_spike", "sell_pressure", "holders_trend", "large_sells", "lp_unlocked", "top40_share",
+        "fdv_liquidity", "insider_pnl", "freeze_authority", "gt_score", "unique_buyers", "early_traders_exited",
+        "bonding_curve", "launchpad",
+    )
+
+    /**
+     * The red flag the headline is about, or null when it cannot be told (no red flags, a
+     * NO_RED_FLAGS or UNKNOWN level, or a partial verdict's generic headline). The backend writes
+     * the headline from one signal, so: a signal whose title is the headline; else one whose value
+     * the headline quotes ("Top 10 wallets hold 82% of supply" → the `82%` signal); else the
+     * backend's own pick: the worst severity the level allows (danger, else warn for DANGER; warn
+     * for CAUTION), first by [HEADLINE_PRIORITY].
+     */
+    fun headlineSignal(level: VerdictLevel, headline: String, signals: List<Signal>): Signal? {
+        if (level == VerdictLevel.NO_RED_FLAGS || level == VerdictLevel.UNKNOWN) return null
+        val flags = redFlags(signals)
+        if (flags.isEmpty()) return null
+        val h = headline.trim()
+        flags.firstOrNull { it.title.trim().equals(h, ignoreCase = true) }?.let { return it }
+        flags.firstOrNull { quotes(h, it.value) }?.let { return it }
+        val severity = when (level) {
+            VerdictLevel.DANGER -> if (flags.any { it.severity == Severity.DANGER }) Severity.DANGER else Severity.WARN
+            VerdictLevel.CAUTION -> Severity.WARN
+            VerdictLevel.NO_RED_FLAGS, VerdictLevel.UNKNOWN -> return null
+        }
+        return flags.filter { it.severity == severity }.minByOrNull { HEADLINE_PRIORITY.indexOf(it.id) }
+    }
+
+    /** True when [headline] contains [value] as a whole token ("82%" in "hold 82% of", not in "182%"). */
+    private fun quotes(headline: String, value: String?): Boolean {
+        val v = value?.trim()?.takeIf { it.length >= 2 } ?: return false
+        var i = headline.indexOf(v, ignoreCase = true)
+        while (i >= 0) {
+            val before = headline.getOrNull(i - 1)
+            val after = headline.getOrNull(i + v.length)
+            val startOk = before == null || !(before.isLetterOrDigit() || before == '.')
+            val endOk = after == null || !after.isLetterOrDigit()
+            if (startOk && endOk) return true
+            i = headline.indexOf(v, i + 1, ignoreCase = true)
+        }
+        return false
+    }
+
+    /** [redFlags] with the [headlineSignal] moved to the front, so a short list always shows it. */
+    fun redFlagsHeadlineFirst(level: VerdictLevel, headline: String, signals: List<Signal>): List<Signal> {
+        val flags = redFlags(signals)
+        val top = headlineSignal(level, headline, signals) ?: return flags
+        return listOf(top) + flags.filter { it !== top }
+    }
+
+    fun redFlagsHeadlineFirst(v: VerdictResponse): List<Signal> =
+        redFlagsHeadlineFirst(v.verdict.level, v.verdict.headline, v.signals)
 
     /** Checks that found nothing wrong. */
     fun passed(signals: List<Signal>): List<Signal> = signals.filter { it.severity == Severity.OK }

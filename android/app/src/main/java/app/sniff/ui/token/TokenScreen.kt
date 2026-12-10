@@ -114,6 +114,7 @@ import app.sniff.ui.trade.VoteViewModel
 import app.sniff.ui.trade.rememberSellButtonState
 import app.sniff.ui.trade.rememberTradeActions
 import app.sniff.ui.watch.WatchToggleButton
+import app.sniff.watch.WatchAddMessages
 import java.time.Instant
 
 private enum class TokenSheet { BUY, SELL, VOTE }
@@ -163,7 +164,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
                 Column(Modifier.navigationBarsPadding()) {
                     when (open) {
                         TokenSheet.BUY -> {
-                            val buy: BuyViewModel = viewModel { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { container.watchlist.watch(verdict) }) }
+                            val buy: BuyViewModel = viewModel { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { WatchAddMessages.afterBuy(container.watchlist.tryWatch(verdict)) }) }
                             BuyPanel(buy, onBack = close, onDone = close)
                         }
                         TokenSheet.SELL -> {
@@ -315,7 +316,7 @@ private fun LazyListScope.report(
             modifier = Modifier.testTag("verdictHero"),
         )
     }
-    val flags = VerdictSummary.redFlags(v.signals)
+    val flags = VerdictSummary.redFlagsHeadlineFirst(v)
     if (flags.isNotEmpty()) {
         item("flags") { RedFlagsCard(flags) }
     }

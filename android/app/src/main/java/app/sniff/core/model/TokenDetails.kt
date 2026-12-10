@@ -86,7 +86,11 @@ data class HolderCountPoint(
 @Serializable
 data class ActivityResponse(
     val mint: String,
+    /** Rows with a `kind` this build does not know are dropped. */
+    @Serializable(with = LargeTradeListSerializer::class)
     val largeTrades: List<LargeTrade> = emptyList(),
+    /** Rows with a `kind` this build does not know are dropped. */
+    @Serializable(with = LiquidityEventListSerializer::class)
     val liquidityEvents: List<LiquidityEvent> = emptyList(),
     /** False when the main pool's DEX has no liquidity-event feed (only PumpSwap and Meteora DAMM v2 do). */
     val liquidityEventsSupported: Boolean,
@@ -121,6 +125,10 @@ data class LiquidityEvent(
     val volumeUsd: String,
     val at: String,
 )
+
+internal object LargeTradeListSerializer : DropInvalidListSerializer<LargeTrade>(LargeTrade.serializer())
+
+internal object LiquidityEventListSerializer : DropInvalidListSerializer<LiquidityEvent>(LiquidityEvent.serializer())
 
 internal object CandleSerializer : KSerializer<Candle> {
     override val descriptor: SerialDescriptor = JsonArray.serializer().descriptor

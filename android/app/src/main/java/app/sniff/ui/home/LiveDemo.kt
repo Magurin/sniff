@@ -50,7 +50,12 @@ class LiveDemo(
         val results = capture.onPosted(DEMO_PACKAGE, messageFor(token))
         alerted?.let { return DemoOutcome.Alerted(it) }
         return when (val r = results.firstOrNull()) {
-            is CheckResult.Found -> DemoOutcome.Alerted(r.verdict)
+            // A partial verdict's CAUTION means "not checked": show it like a failed check.
+            is CheckResult.Found -> if (r.verdict.verdict.partial) {
+                DemoOutcome.Failed(PARTIAL, "Some CoinGecko data was unavailable, so not every check ran. Try again in a moment.")
+            } else {
+                DemoOutcome.Alerted(r.verdict)
+            }
             is CheckResult.Failed -> DemoOutcome.Failed(r.code, r.message)
             is CheckResult.NotFound -> DemoOutcome.Failed("NOT_FOUND", "CoinGecko has no data for this token right now.")
             null -> DemoOutcome.Failed("NO_ADDRESS", "No address found in the message.")
@@ -60,6 +65,9 @@ class LiveDemo(
     companion object {
         /** Stands in for the chat app's package in history ("Live demo"). Never a real package. */
         const val DEMO_PACKAGE = "app.sniff.demo"
+
+        /** [DemoOutcome.Failed.code] when the backend answered with a partial verdict. */
+        const val PARTIAL = "PARTIAL"
 
         /** How the demo's source is named in history and in the alert ("From Live demo"). */
         const val SOURCE_LABEL = "Live demo"

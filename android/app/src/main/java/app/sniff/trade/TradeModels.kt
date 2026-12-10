@@ -71,8 +71,12 @@ data class BuyQuote(
     /** "500 SKR" or "0.05 SOL". */
     val payText: String get() = skrRaw?.let { "${rawToUi(it, Skr.DECIMALS)} SKR" } ?: "${formatSol(lamports)} SOL"
 
-    /** Whole tokens received, as a decimal string from the backend. */
-    val outAmountUi: String get() = order.outAmountUi
+    /**
+     * Whole tokens received: the order's `outAmountUi` (checked against the mint's decimals when
+     * Solana could be read), or null when neither the backend nor Solana gave the decimals.
+     * Never the raw amount.
+     */
+    val outAmountUi: String? get() = order.outAmountUi
 
     /** Whole tokens received at the slippage limit, or null when the order doesn't say. */
     val minOutAmountUi: String? get() = worstCaseOutUi(order)
@@ -96,8 +100,8 @@ data class SellQuote(
     val quotedAtMs: Long,
     val check: TxCheck,
 ) {
-    /** SOL received, as a decimal string. */
-    val outSolUi: String get() = order.outAmountUi
+    /** SOL received, as a decimal string (from the lamports when the order leaves it out). */
+    val outSolUi: String get() = order.outAmountUi ?: order.outAmount.toBigIntegerOrNull()?.let { rawToUi(it, SOL_DECIMALS) } ?: "0"
 
     /** SOL received at the slippage limit, or null when the order doesn't say. */
     val minOutSolUi: String? get() = worstCaseOutUi(order)
@@ -105,6 +109,22 @@ data class SellQuote(
     val priceImpactText: String? get() = order.priceImpactPct?.let(::formatPercent)
 
     fun isStale(nowMs: Long): Boolean = nowMs - quotedAtMs > BuyQuote.QUOTE_TTL_MS
+}
+
+/** Decimals of SOL (lamports per SOL = 10^9). */
+const val SOL_DECIMALS = 9
+
+/**
+ * The order with its UI amounts filled in from the raw ones where the backend left them null
+ * (it does when it does not know the output mint's decimals), using [decimals] read on Solana.
+ * Amounts the backend did send are kept: [TxGuard] has already held them to [decimals].
+ * Without [decimals] the order is returned as is: raw units are never shown as whole tokens.
+ */
+fun SwapOrderResponse.withUiAmounts(decimals: Int?): SwapOrderResponse {
+    if (decimals == null || decimals < 0) return this
+    val out = outAmountUi ?: outAmount.toBigIntegerOrNull()?.let { rawToUi(it, decimals) }
+    val min = minOutAmountUi ?: minOutAmount?.toBigIntegerOrNull()?.let { rawToUi(it, decimals) }
+    return if (out == outAmountUi && min == minOutAmountUi) this else copy(outAmountUi = out, minOutAmountUi = min)
 }
 
 /** A completed sell. */
@@ -135,7 +155,7 @@ fun worstCaseOutUi(order: SwapOrderResponse): String? {
     order.minOutAmountUi?.takeIf { it.toBigDecimalOrNull() != null }?.let { return it }
     val bps = order.slippageBps ?: return null
     if (bps !in 0..10_000) return null
-    val out = order.outAmountUi.toBigDecimalOrNull() ?: return null
+    val out = order.outAmountUi?.toBigDecimalOrNull() ?: return null
     return plain(out.multiply(BigDecimal(10_000 - bps)).movePointLeft(4))
 }
 
@@ -164,8 +184,8 @@ data class BuyResult(
     val mint: String,
     /** Base58 transaction signature. */
     val signature: String,
-    /** What the quote promised, in whole tokens. */
-    val quotedOutAmountUi: String,
+    /** What the quote promised, in whole tokens; null when the decimals were unknown. */
+    val quotedOutAmountUi: String?,
     /** Raw units actually received, when Jupiter reports it. */
     val outAmountRaw: String?,
 ) {
