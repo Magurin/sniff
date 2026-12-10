@@ -11,20 +11,19 @@ Sniff is a native Android app for the Solana Seeker that turns any Solana token 
 5. Type `bonk` in the home field: the real Bonk comes first; copies that reuse its ticker or name are labelled **Look-alike of $Bonk**, or **Not the real $Bonk** when their own quick check found no red flags (both in the warning colour).
 6. Optional: tap **Vote scam** (or **Vote** on the alert), connect a wallet (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet) and sign. A vote is a signed message: no transaction, no SOL needed.
 
-**Links:** [README](https://github.com/Magurin/sniff#readme) · demo video: VIDEO_URL
+**Links:** [README](https://github.com/Magurin/sniff#readme) · [website](https://magurin.github.io/sniff/) · demo video: coming soon
 
-**What's new in 0.5.1**
-- Search puts the real token first: the CoinGecko-listed exact match ranks above copies that claim huge reserves, and fakes go last.
-- Copies that borrow a famous name are labelled even with a different ticker; a copy with no red flags of its own reads **Not the real $Bonk**, in the same warning colour.
-- Tiles show the verdict's price, 24h change and pool, so a dead copy no longer shows a big gain next to "price down 100%".
-- Holder signals tell one story, and a nearly empty pool leads with "Almost no liquidity: $X left to sell into".
-- The sheet's link names what it hides ("+2 more red flags"), and "No major red flags" verdicts say what the minor flag or note is.
-- The live demo leads with a risky token that is still trading, not one that is already dead.
+**What's new in 0.5.2**
+- A token that is not established and jumps hundreds of percent in a day is now at least **Caution**, and a young pool's passed check reads "Pool under a week old" instead of "Established pool".
+- Red-flag values are counts, not ratios: "Few sellers 26/1,970", "Few distinct buyers 12/wallet", "Top traders still holding 5/5".
+- Passed checks no longer overclaim: "Fair liquidity" below $250k, "Moderate exit cost" from 1%, "Below its 7-day peak" after a big fall.
+- If a CoinGecko call fails during the full check, the verdict is marked as partial and re-checked within seconds instead of being served as complete.
+- The Danger sheet puts "+N more red flags" right under the shown ones, in the Danger colour; onboarding names the apps whose notifications are read.
+- The watchlist re-checks lists of 20-50 tokens in the background without stalling; search grades the look-alikes first.
 
-<!-- owner: check the lines below against the build you attach before running gh release edit -->
-Backend 0.5.1. Backtest re-graded on the same recorded answers: 104/110, no level changed.
+Backend 0.5.2. Backtest re-graded on the same recorded answers: 104/110, no level changed.
 
-APK signed with the release key (certificate SHA-256 `7ebe603076aa20e54c631d5825075b4066cc22e78f2fd80daeb90a6d633b24ec`); installs over 0.4.x and 0.5.0.
-File SHA-256: `74519ba7b3f7f54d67e1473f49ded53dc7ff718699c3e54b47e45c91c0f27cb6`
+APK signed with the release key (certificate SHA-256 `7ebe603076aa20e54c631d5825075b4066cc22e78f2fd80daeb90a6d633b24ec`); installs over 0.4.x and 0.5.x.
+File SHA-256: `8bd51275c34d504bf07146cc2cc30e33738c49d9f962b50cc726604a5042bae8`
 
 Data provided by CoinGecko.
