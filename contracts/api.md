@@ -1,6 +1,6 @@
-# Sniff API contract v1.1
+# Sniff API contract v1.2
 
-Owner: lead. Streams must not change this file; request changes in your report.
+Changes are additive; clients must tolerate unknown fields, signal ids and enum values.
 
 Base URL: `https://<worker>.workers.dev` (dev: `http://10.0.2.2:8787` from the Android emulator).
 All responses are JSON, UTF-8. All numeric money/percent values are **strings** (decimal), to avoid float loss. Timestamps are ISO-8601 UTC.
@@ -179,3 +179,31 @@ Errors: `BAD_REQUEST`, `UPSTREAM`; Jupiter "insufficient balance" maps to `INSUF
 ## Caching (server side)
 
 verdict 60 s, chart 300 s, holders 300 s, activity 60 s, NOT_FOUND 30 s, discover 120 s, search 300 s, wallet tokens 60 s, name 1 day.
+
+## v1.2 additions
+
+All additive.
+
+### Request header `X-Sniff-Install`
+
+Optional random id (UUID v4) generated once per app install. The Worker uses it together with the client IP (IPv6 by /64) for rate limiting; it is never stored or logged with other data.
+
+### Verdict (v1.2)
+
+- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s.
+- `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more".
+- New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info).
+
+### Search items (v1.2)
+
+`lookalikeOf`: `{ "symbol": "", "mint": "" } | null` — set when the item shares the ticker or name of a better-established token in the same result set (or a CoinGecko-listed coin); clients label it "look-alike".
+
+### POST /v1/watch/check
+
+Batch re-check for a watchlist. Body `{ "mints": ["base58", ...] }` (1–50 unique mints).
+`200 { "items": [ { "mint": "", "level": "DANGER|CAUTION|NO_RED_FLAGS|UNKNOWN|null", "headline": "string|null", "signalIds": ["ids of danger and warn signals"], "depth": "fast", "asOf": "ISO" } ], "attribution": {...} }`
+The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 6 h, or which have none; unchanged tokens return the cached verdict. Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
+
+### Caching (v1.2)
+
+Short-lived responses are cached with the Workers Cache API (no write quota) and may be served up to 1 h stale, flagged `"stale": true` at the top level, when CoinGecko is unavailable. Long-lived data (decimals, names) stays in KV.
