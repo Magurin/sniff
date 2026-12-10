@@ -73,6 +73,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // The UI is English only: keep libraries' translations out of the APK and the store listing.
+    androidResources {
+        localeFilters += listOf("en")
+    }
     buildFeatures {
         compose = true
         buildConfig = true

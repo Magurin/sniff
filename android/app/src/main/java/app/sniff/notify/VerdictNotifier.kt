@@ -211,7 +211,7 @@ class VerdictNotifier(private val context: Context) {
         const val GROUP = "app.sniff.verdict_alerts"
         private const val SUMMARY_ID = 0x5317F0
         private const val MAX_SUMMARY_LINES = 5
-        private val ACCENT = 0xFF0E9F6E.toInt()
+        private val ACCENT = 0xFF087350.toInt() // MintDeep (AA contrast)
 
         /** One long buzz. */
         private val VIBRATE_DANGER = longArrayOf(0, 900)
