@@ -3,6 +3,7 @@ package app.sniff.ui.components
 import app.sniff.capture.Fixtures
 import app.sniff.core.model.Community
 import app.sniff.core.model.Severity
+import app.sniff.core.model.Signal
 import app.sniff.core.model.SniffJson
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
@@ -64,6 +65,46 @@ class VerdictSummaryTest {
         assertEquals("✓ 3 checks passed", VerdictSummary.passedLine(Fixtures.verdict("caution").signals))
         assertEquals("1 note", VerdictSummary.passedLine(Fixtures.verdict("unknown").signals))
         assertNull(VerdictSummary.passedLine(emptyList()))
+    }
+
+    private fun sig(id: String, severity: Severity, title: String) = Signal(id, severity, title, "detail", source = "tokens/{mint}")
+
+    @Test fun heroNoteExplainsANoRedFlagsVerdict() {
+        val ok = sig("liquidity", Severity.OK, "Deep liquidity")
+        val note = sig("mint_authority", Severity.INFO, "Mint authority held by the issuer")
+        val note2 = sig("top10_share", Severity.INFO, "Concentrated supply")
+        val warn = sig("fdv_liquidity", Severity.WARN, "Valuation far above liquidity")
+        val nrf = VerdictLevel.NO_RED_FLAGS
+        assertEquals("1 note: mint authority held by the issuer", VerdictSummary.heroNote(nrf, listOf(note, ok)))
+        assertEquals("2 notes: mint authority held by the issuer and 1 more", VerdictSummary.heroNote(nrf, listOf(note, note2, ok)))
+        // Warns are why the headline says "major": they speak first.
+        assertEquals("1 minor flag: valuation far above liquidity", VerdictSummary.heroNote(nrf, listOf(warn, note, ok)))
+        assertEquals(
+            "2 minor flags: valuation far above liquidity and 1 more",
+            VerdictSummary.heroNote(nrf, listOf(warn, sig("sell_pressure", Severity.WARN, "Heavy selling"), ok)),
+        )
+        assertEquals("acronyms keep their case", "1 note: LP not locked", VerdictSummary.heroNote(nrf, listOf(sig("lp_unlocked", Severity.INFO, "LP not locked"))))
+        assertNull("every check passed", VerdictSummary.heroNote(nrf, listOf(ok)))
+        assertNull(VerdictSummary.heroNote(VerdictLevel.CAUTION, listOf(warn, note)))
+        assertNull(VerdictSummary.heroNote(VerdictLevel.DANGER, listOf(note)))
+        assertNull(VerdictSummary.heroNote(VerdictLevel.UNKNOWN, listOf(note)))
+        val fixture = Fixtures.verdict("no-red-flags")
+        assertEquals(VerdictSummary.heroNote(fixture.verdict.level, fixture.signals), VerdictSummary.heroNote(fixture))
+        assertNull(VerdictSummary.heroNote(Fixtures.verdict("danger")))
+    }
+
+    @Test fun moreLabelNamesWhatIsHidden() {
+        val danger = VerdictLevel.DANGER
+        assertEquals("+7 more red flags", VerdictSummary.moreLabel(danger, 7, 0))
+        assertEquals("+1 more red flag", VerdictSummary.moreLabel(danger, 1, 0))
+        assertEquals("+3 more checks", VerdictSummary.moreLabel(danger, 2, 1))
+        assertEquals("+1 more note", VerdictSummary.moreLabel(danger, 0, 1))
+        assertEquals("+2 more notes", VerdictSummary.moreLabel(VerdictLevel.NO_RED_FLAGS, 0, 2))
+        assertEquals("+1 more minor flag", VerdictSummary.moreLabel(VerdictLevel.NO_RED_FLAGS, 1, 0))
+        assertNull(VerdictSummary.moreLabel(danger, 0, 0))
+        assertEquals("7 more red flags in the full report", VerdictSummary.moreDescription(danger, 7, 0))
+        assertEquals("3 more checks in the full report", VerdictSummary.moreDescription(VerdictLevel.CAUTION, 2, 1))
+        assertNull(VerdictSummary.moreDescription(danger, 0, 0))
     }
 
     @Test fun exitSentence() {

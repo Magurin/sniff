@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -367,9 +369,12 @@ private fun ColumnScope.SheetVerdict(
     }
     // Hidden flags and notes link to the full report; with nothing hidden, the "Full report"
     // button below is the only way there (one label, one place).
-    val more = (flags.size - shown.size) + VerdictSummary.notes(v.signals).size
-    if (more > 0) {
-        MoreRow(more, onDetails)
+    val hiddenFlags = flags.size - shown.size
+    val hiddenNotes = VerdictSummary.notes(v.signals).size
+    val more = VerdictSummary.moreLabel(level, hiddenFlags, hiddenNotes)
+    val moreDescription = VerdictSummary.moreDescription(level, hiddenFlags, hiddenNotes)
+    if (more != null && moreDescription != null) {
+        MoreRow(more, moreDescription, onDetails)
     }
 
     val exit = if (level == VerdictLevel.DANGER || level == VerdictLevel.CAUTION) VerdictSummary.exitSentence(v.exit.impactPct1000) else null
@@ -479,9 +484,12 @@ private fun PassedRow(n: Int) {
     }
 }
 
-/** "+2 more checks", shown only when the sheet hides some; opens the token screen. */
+/**
+ * "+7 more red flags" ([VerdictSummary.moreLabel]), shown only when the sheet hides some; opens
+ * the token screen. TalkBack reads [description] ("7 more red flags in the full report").
+ */
 @Composable
-private fun MoreRow(more: Int, onDetails: () -> Unit) {
+private fun MoreRow(label: String, description: String, onDetails: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -491,10 +499,10 @@ private fun MoreRow(more: Int, onDetails: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "+$more more ${if (more == 1) "check" else "checks"}",
+            label,
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
         )
         Icon(SniffIcons.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
     }
