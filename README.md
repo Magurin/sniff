@@ -1,5 +1,12 @@
 # Sniff
 
+**TL;DR**
+- **What:** a native Android app that turns any Solana token address on your phone into a plain-English verdict (Danger, Caution, No red flags) with the facts behind it.
+- **Who:** memecoin traders who get token addresses in Telegram, X and Discord all day and paste each one into a bot or a website to check it.
+- **Phone-only:** it catches the address where it lands (a chat notification, the share sheet, a screenshot, selected text, a QR code) and shows the verdict as a heads-up alert or a sheet over the app you are in.
+- **CoinGecko depth:** 18 CoinGecko API endpoints (16 on-chain, 2 main-API) feed the verdicts, chart, holders, activity, discover, search, wallet and watchlist.
+- **Backtest:** 104 of 110 labelled Solana tokens graded right at both depths; all 42 dead or rugged tokens flagged, no established token called Danger ([details](docs/backtest.md)).
+
 **Check any Solana token address the moment it hits your phone.**
 
 Sniff is a native Android app for the Solana Seeker. A token address that reaches your phone (a chat notification, a shared link or text, a shared screenshot, a text selection, the clipboard, a QR code) becomes an explainable verdict built on CoinGecko on-chain data. From the verdict you can warn your chat with a shareable card, vote on the token by signing a message with your wallet, buy or sell it through Jupiter, or put it on a watchlist that re-checks it in the background.
@@ -24,7 +31,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [home-screen widget](docs/screenshots/widget.png). Sharing a screenshot to Sniff works too: text recognition runs on the phone and an address split over two lines is rejoined. <!-- owner: add a 0.5.0 capture of the shared-screenshot flow here; the old one is in docs/screenshots/archive/ -->
 
 - **APK:** [`sniff-v0.5.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.0/sniff-v0.5.0.apk) from the [v0.5.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.5.0)
-- **Demo video:** (link will be added) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
+- **Demo video:** coming soon (the link will be added here) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
 
@@ -48,7 +55,7 @@ Memecoin traders who receive token addresses in Telegram, X and Discord all day 
 
 Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/main/java/app/sniff/core/extract/TokenExtractor.kt)) from plain base58 mints and pool addresses, and from links of pump.fun, dexscreener.com, birdeye.so, geckoterminal.com, solscan.io, jup.ag, gmgn.ai, photon-sol.tinyastro.io and raydium.io. Wallet and transaction links, wSOL/USDC/USDT, system programs and your own wallet are ignored.
 
-**Explainable verdict.** One of `DANGER`, `CAUTION`, `NO_RED_FLAGS`, `UNKNOWN`, with a one-line headline and the facts (signals) behind it; each signal says why it matters to a buyer and names the CoinGecko endpoint it came from. Sniff never calls a token "safe". The verdict comes first on every surface: the hero shows the number of red flags (or, without any, how many checks ran) instead of a score, unless the headline already says it. It is shown as a notification, as a bottom sheet over the current app, and on a token screen that continues with the red flags, passed checks, cost to sell, community votes, price chart, market data, holders and large-trade / liquidity activity. When the full check on the token screen finds more than the quick one, a "Full check found more" pill says so (e.g. "Caution → Danger").
+**Explainable verdict.** One of `DANGER`, `CAUTION`, `NO_RED_FLAGS`, `UNKNOWN`, with a one-line headline and the facts (signals) behind it; each signal says why it matters to a buyer and names the CoinGecko endpoint it came from. Sniff never calls a token "safe". The verdict comes first on every surface: the hero shows the number of red flags (or, without any, how many checks ran) instead of a score, unless the headline already says it. It is shown as a notification, as a bottom sheet over the current app, and on a token screen that continues with the red flags, passed checks, cost to sell, community votes, price chart, market data, holders and large-trade / liquidity activity. When the full check on the token screen finds more than the quick one, a "Full check found more" pill says so (e.g. "Caution → Danger"). A token that borrows the name or ticker of a famous Solana token (BONK, JUP, WIF, …) on another mint gets a **Borrows a famous name** flag at every depth (only a note when it is established in its own right), also when it swaps in look-alike letters (a Cyrillic О in "BОNK") or digits.
 
 **Backtest.** 110 labelled Solana tokens in two batches (27 established, 25 young-healthy as a control group, 16 copycats of famous tokens, 34 dead, 8 rugged), graded on recorded CoinGecko data: 104/110 hits at both depths. Five misses are young tokens rated `DANGER`: three for top-10 concentration (82–99 %), one for a 20 % creator stake and one for an FDV 7,033 times its pool liquidity; the sixth is Jupiter USD, an issuer-backed stablecoin that the `borrowed_name` rule deliberately leaves alone. All of it was recorded on 9–10 Dec 2026: see [`docs/backtest.md`](docs/backtest.md) for the method and limitations.
 
@@ -162,18 +169,25 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
 
 ## Status / known limitations
 
-Run on an Android emulator against the production backend (v0.3.0–v0.5.0): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, the shared verdict card, and the home-screen widget (placed from the launcher, refreshing after a live check); shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
+Everything below was built and tested without a Seeker or a funded wallet, so it is split three ways: what was run end to end, what is covered by tests only, and what still needs real hardware or real money.
 
-Not verified yet:
-- **A completed Jupiter swap or sell.** The flows up to signing are built and unit-tested against Jupiter's transaction format, but no swap has been executed from a funded wallet, and the sign-and-send fallback has not met a real wallet that lacks `signTransactions`.
-- **A background watchlist alert on a real deterioration.** The hourly job and the "got worse" rules are unit-tested; no watched token happened to get worse during testing.
-- **A vote from a real Seeker.** The Genesis Token check runs in production against a Solana RPC, but no vote has been signed by a wallet that actually holds a Genesis Token.
-- **Clipboard tile** is covered by unit tests only, not exercised on a device.
-- **QR scanner** ([`QrScanActivity.kt`](android/app/src/main/java/app/sniff/capture/QrScanActivity.kt)) opens from the home screen; scanning a real code was not tested on a device.
-- **Seeker badge and SKR payment on a real wallet.** The Seeker status endpoint was checked against a real Genesis-holding wallet; the app's badge, SKR row and SKR-paid buy are unit-tested but were not exercised with a wallet that holds a Genesis Token or SKR.
-- **Real Seeker hardware.** All testing so far was on an emulator.
+**Verified on the Android emulator** against the production backend (v0.3.0–v0.5.0):
+- onboarding ending in a live check; the live demo's heads-up **Danger · $SYM** alert and its Full report / Vote actions;
+- the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway; the verdict-first token screen; the shared verdict card;
+- search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist;
+- My wallet with a connected (empty) wallet; the home-screen widget, placed from the launcher and refreshing after a live check;
+- on v0.2.0: a shared screenshot read by on-device OCR, a vote signed with Solana Mobile's mock wallet, and the "Not enough SOL" pre-check before a buy.
 
-Other limitations:
+**Covered by unit tests on recorded data**, not yet by a run on a device: the trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist's "got worse" rules, the verdict engine (plus the [110-token backtest](docs/backtest.md)), the clipboard Quick Settings tile, and the Seeker badge, SKR row and SKR-paid buy.
+
+**Not yet verified on a real device or with real funds:**
+- **Real Seeker hardware.** All runs so far were on an emulator.
+- **A completed Jupiter swap or sell.** The flows up to signing work and are tested against Jupiter's transaction format, but no swap has been sent from a funded wallet, and the sign-and-send fallback has not met a real wallet that lacks `signTransactions`.
+- **A vote from a Genesis Token holder.** The Genesis Token check runs in production, and the Seeker status endpoint was checked against a real Genesis-holding wallet, but no vote has been signed by such a wallet, and no wallet holding SKR has paid for a buy.
+- **A background watchlist alert on a real deterioration.** No watched token happened to get worse during testing, so the alert has not fired on live data.
+- **Scanning a real QR code.** The scanner ([`QrScanActivity.kt`](android/app/src/main/java/app/sniff/capture/QrScanActivity.kt)) opens from the home screen; scanning a real code was not tested on a device.
+
+**Other limitations:**
 - Solana mainnet only.
 - A verdict summarizes observable data; `NO_RED_FLAGS` is not a guarantee, and it is not investment advice. The backtest covers two days of one market regime, with a 25-young-token control group.
 - Notification capture needs notification text: muted chats or hidden previews give Sniff nothing to read. Share, text selection and paste always work.
