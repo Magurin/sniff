@@ -19,23 +19,26 @@ class TokenListRowTest {
     @Test
     fun lookalikeLabel() {
         val base = TokenListItem(mint = "m", name = "n", symbol = "WIF")
-        assertEquals(null, base.lookalikeChip())
-        assertEquals("Look-alike of \$WIF", base.copy(lookalikeOf = LookalikeOf("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeChip()?.label)
-        assertEquals("Look-alike of \$WIF", base.copy(lookalikeOf = LookalikeOf("\$WIF", "x")).lookalikeChip()?.label)
-        assertEquals("Look-alike of EKpQ…zcjm", base.copy(lookalikeOf = LookalikeOf(" ", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeChip()?.label)
+        assertEquals(null, base.lookalikeLabel())
+        assertEquals("Look-alike of \$WIF", base.copy(lookalikeOf = LookalikeOf("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeLabel())
+        assertEquals("Look-alike of \$WIF", base.copy(lookalikeOf = LookalikeOf("\$WIF", "x")).lookalikeLabel())
+        assertEquals("Look-alike of EKpQ…zcjm", base.copy(lookalikeOf = LookalikeOf(" ", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeLabel())
     }
 
     @Test
-    fun lookalikeWithoutRedFlagsIsNeutral() {
+    fun lookalikeWithoutRedFlagsGetsSofterWordsNotANeutralChip() {
+        // The quick check's NO_RED_FLAGS can turn CAUTION on the full check (impersonation is only
+        // looked up from cache at quick depth): the chip keeps its warning styling (one label type,
+        // always caution in TokenListRow), only the words soften.
         val copy = TokenListItem(mint = "m", name = "n", symbol = "WIF", lookalikeOf = LookalikeOf("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"))
-        assertEquals(LookalikeChip("Not the real \$WIF", warning = false), copy.copy(level = VerdictLevel.NO_RED_FLAGS).lookalikeChip())
-        assertEquals(LookalikeChip("Look-alike of \$WIF", warning = true), copy.copy(level = VerdictLevel.CAUTION).lookalikeChip())
-        assertEquals(LookalikeChip("Look-alike of \$WIF", warning = true), copy.copy(level = VerdictLevel.DANGER).lookalikeChip())
-        assertEquals("unchecked keeps the warning", true, copy.copy(level = null).lookalikeChip()?.warning)
-        assertEquals("unknown keeps the warning", true, copy.copy(level = VerdictLevel.UNKNOWN).lookalikeChip()?.warning)
+        assertEquals("Not the real \$WIF", copy.copy(level = VerdictLevel.NO_RED_FLAGS).lookalikeLabel())
+        assertEquals("Look-alike of \$WIF", copy.copy(level = VerdictLevel.CAUTION).lookalikeLabel())
+        assertEquals("Look-alike of \$WIF", copy.copy(level = VerdictLevel.DANGER).lookalikeLabel())
+        assertEquals("unchecked", "Look-alike of \$WIF", copy.copy(level = null).lookalikeLabel())
+        assertEquals("unknown", "Look-alike of \$WIF", copy.copy(level = VerdictLevel.UNKNOWN).lookalikeLabel())
         assertEquals(
             "Not the real EKpQ…zcjm",
-            copy.copy(level = VerdictLevel.NO_RED_FLAGS, lookalikeOf = LookalikeOf("", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeChip()?.label,
+            copy.copy(level = VerdictLevel.NO_RED_FLAGS, lookalikeOf = LookalikeOf("", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm")).lookalikeLabel(),
         )
     }
 
