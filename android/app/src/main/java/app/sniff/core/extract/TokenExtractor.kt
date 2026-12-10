@@ -81,11 +81,13 @@ object TokenExtractor {
      * Undoes URL encoding where it hides an address: `https%3A%2F%2Fpump.fun%2Fcoin%2F<mint>`
      * becomes `https://pump.fun/coin/<mint>`, and `CA%3A%20<mint>` becomes `CA: <mint>` (the `20`
      * would otherwise read as part of the word). One pass over a fixed list of codes; any other
-     * `%` is left alone, so "100%<mint>" still yields the mint.
+     * `%` is left alone, so "100%<mint>" still yields the mint, also when the mint happens to
+     * begin like a code ([isPercentageBeforeAddress]).
      */
     internal fun decodePercent(text: String): String {
         if ('%' !in text) return text
         return PERCENT_CODE.replace(text) { m ->
+            if (isPercentageBeforeAddress(text, m.range.first)) return@replace m.value
             when (m.groupValues[1].uppercase()) {
                 "2F" -> "/"
                 "3A" -> ":"
@@ -96,6 +98,18 @@ object TokenExtractor {
                 else -> " "
             }
         }
+    }
+
+    /**
+     * "up 300%3Axyz…": the `%` at [percent] ends a number, and what follows it, the two code
+     * characters included, is a whole address. That is a percentage written right before a mint
+     * starting with `3A`, not an encoded colon. An encoded link has a letter or a punctuation
+     * mark before its codes (`https%3A`, `coin%2F`), or more than an address after them.
+     */
+    private fun isPercentageBeforeAddress(text: String, percent: Int): Boolean {
+        if (percent == 0 || text[percent - 1] !in '0'..'9') return false
+        val word = CANDIDATE.matchAt(text, percent + 1) ?: return false
+        return isAddress(word.value)
     }
 
     private fun scan(text: String, exclude: Set<String>): List<String> {

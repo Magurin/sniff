@@ -105,10 +105,13 @@ object Format {
 
     /**
      * From 1,000 up: whole percent with grouped thousands, as [count] writes them (a token that
-     * rose 4,110x reads `411,057`, not `411057.3`). Below that the decimals stay.
+     * rose 4,110x reads `411,057`, not `411057.3`). Below that the decimals stay. The line is drawn
+     * on the rounded value, so `999.95` reads `1,000` like `1000` does.
      */
     private fun percentBody(v: BigDecimal): String {
-        if (v >= THOUSAND) return DecimalFormat("#,##0", symbols).format(v.setScale(0, RoundingMode.HALF_UP))
+        if (v.setScale(1, RoundingMode.HALF_UP) >= THOUSAND) {
+            return DecimalFormat("#,##0", symbols).format(v.setScale(0, RoundingMode.HALF_UP))
+        }
         val scale = if (v >= BigDecimal.TEN) 1 else 2
         return v.setScale(scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }

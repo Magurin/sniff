@@ -60,6 +60,9 @@ internal class ConfirmActions(wallet: WalletSession? = connectedSession()) : Tra
     /** What the wallet holds of the token being sold. */
     var held = TokenBalance(BONK, BigInteger.valueOf(1_000_000), 5)
 
+    /** When true the holding cannot be read. */
+    var holdingFails = false
+
     private fun order(inLamports: String, out: String) =
         SwapOrderResponse("r", "", "0", inLamports, "1", out, feeBps = 0, router = "metis")
 
@@ -75,7 +78,7 @@ internal class ConfirmActions(wallet: WalletSession? = connectedSession()) : Tra
         error("needs an Activity")
 
     override suspend fun holding(mint: String): TokenBalance =
-        if (mint == Skr.MINT) throw IOException("no SKR here") else held
+        if (mint == Skr.MINT || holdingFails) throw IOException("no balance here") else held
 
     override suspend fun quoteSell(mint: String, amountRaw: BigInteger): SellQuote {
         sellQuotes += amountRaw

@@ -109,10 +109,11 @@ class SellViewModelTest {
         vm.backToEditing()
         assertEquals(TxStage.Editing, vm.state.value.stage)
         assertFalse("the old quote is not offered again", vm.state.value.canSell)
+        assertEquals("the spent quote is gone", null, vm.state.value.quote)
         advanceUntilIdle()
         assertFalse("still loading", vm.state.value.canSell)
-        assertTrue("a new quote was asked for", actions.sellQuotes.size > before)
-        assertTrue(actions.sellQuotes.drop(before).all { it == all })
+        assertEquals(Load.Loading, vm.state.value.quote)
+        assertEquals("one new quote, asked once the holding is back", listOf(all), actions.sellQuotes.drop(before))
 
         gate.complete(Unit)
         advanceUntilIdle()
@@ -131,11 +132,37 @@ class SellViewModelTest {
 
         // The sell landed after all: the wallet now holds half.
         actions.held = actions.held.copy(amountRaw = half)
+        val before = actions.sellQuotes.size
         vm.backToEditing()
         advanceUntilIdle()
         assertEquals(half, vm.state.value.amountRaw)
         assertEquals("never the old amount's quote", half, vm.state.value.quotedForRaw)
-        assertEquals(half, actions.sellQuotes.last())
+        assertEquals("the amount the wallet no longer holds is not quoted", listOf(half), actions.sellQuotes.drop(before))
+        assertTrue(vm.state.value.canSell)
+    }
+
+    @Test
+    fun aHoldingThatCannotBeReadAgainLeavesNoQuote() = runTest(dispatcher) {
+        val actions = ConfirmActions()
+        val vm = SellViewModel(target, actions)
+        advanceUntilIdle()
+        vm.sell { _, _ -> throw WalletException(WalletErrorKind.DECLINED, "Declined in wallet") }
+        advanceUntilIdle()
+
+        actions.holdingFails = true
+        val before = actions.sellQuotes.size
+        vm.backToEditing()
+        advanceUntilIdle()
+        assertTrue(vm.state.value.holding is Load.Failed)
+        assertEquals(null, vm.state.value.quote)
+        assertFalse(vm.state.value.canSell)
+        assertEquals(before, actions.sellQuotes.size)
+
+        // "Try again" on the holding line: the amount is back and gets its quote.
+        actions.holdingFails = false
+        vm.loadHolding()
+        advanceUntilIdle()
+        assertEquals(listOf(all), actions.sellQuotes.drop(before))
         assertTrue(vm.state.value.canSell)
     }
 }

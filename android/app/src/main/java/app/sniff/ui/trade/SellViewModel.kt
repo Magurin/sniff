@@ -188,12 +188,14 @@ class SellViewModel(target: SellTarget, private val actions: TradeActions) : Vie
 
     /**
      * Back to the amount after a decline or a failure. The quote that was on screen is spent or
-     * old, so a fresh one loads before the button comes back; the holding is read again since a
-     * failed or unknown sell may have changed it (a changed amount is then quoted once more).
+     * old, so it goes, and the holding is read again since a failed or unknown sell may have
+     * changed it. While the holding loads there is no amount; once it is back the amount is quoted
+     * like any newly chosen one (one request, for what the wallet holds now), and only then does
+     * the button come back.
      */
     fun backToEditing() {
-        _state.update { it.copy(stage = TxStage.Editing) }
-        retryQuote()
+        quoteJob?.cancel()
+        _state.update { it.copy(stage = TxStage.Editing, quote = null, quotedForRaw = null) }
         loadHolding()
     }
 }

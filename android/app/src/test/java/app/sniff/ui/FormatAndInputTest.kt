@@ -65,6 +65,10 @@ class FormatAndInputTest {
         assertEquals("−12,346%", Format.signedPercent("-12345.6"))
         assertEquals("+1,234,568%", Format.signedPercent("1234567.89"))
         assertEquals("2,500%", Format.percent("2500.4"))
+        // A value that rounds up to 1,000 is written like 1,000.
+        assertEquals("+1,000%", Format.signedPercent("999.95"))
+        assertEquals("−1,000%", Format.signedPercent("-999.99"))
+        assertEquals("1,000%", Format.percent("999.96"))
         // Below 1,000 nothing changes.
         assertEquals("+999.9%", Format.signedPercent("999.94"))
         assertEquals("−999.9%", Format.signedPercent("-999.94"))

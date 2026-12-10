@@ -21,6 +21,9 @@ class TokenExtractorTest {
         const val POOL = "6nJtok8hyuJFGAC2VYfFuoG5TjZkGdQBwhQwJcgn9T7Q"
         const val LEADING_ONE = "1fVsCQarHbb7eF9UcBXXE5vnNRGZks5aW9QAA3A3KnL"
 
+        /** A valid address whose first two characters read as the percent code of a colon. */
+        const val STARTS_3A = "3ADiwt2r8zEhuoJ1vC3GXiaC1ruUZAYehYxHihn1qSiA"
+
         /** 44 base58 characters that decode to 33 bytes: looks like an address, is not one. */
         const val DECODES_TO_33 = "rtACAXgo8c4MkaacXsr7yc4GDJ3r7ZVc2qz5VMgZfZDm"
         const val TX_SIGNATURE =
@@ -221,6 +224,19 @@ class TokenExtractorTest {
         assertEquals(listOf(BONK), x("100%$BONK"))
         assertEquals(listOf(BONK), x("up 300% today: $BONK"))
         assertEquals("100%$BONK", TokenExtractor.decodePercent("100%$BONK"))
+    }
+
+    @Test fun aPercentageRightBeforeAnAddressThatStartsLikeACode() {
+        // "%3A" and "%3f" here are a percent sign and the first two characters of the address.
+        assertEquals(listOf(STARTS_3A), x("up 300%$STARTS_3A"))
+        assertEquals("up 300%$STARTS_3A", TokenExtractor.decodePercent("up 300%$STARTS_3A"))
+        assertEquals(listOf(WALLET), x("already +100%$WALLET lfg"))
+        // After a number too, a code with more than an address behind it is still a code.
+        assertEquals(listOf(BONK), x("https://x.com/intent/tweet?text=top10%3A$BONK"))
+        assertEquals(listOf(STARTS_3A), x("https://x.com/intent/tweet?text=top10%3A$STARTS_3A"))
+        assertEquals(listOf(STARTS_3A), x("https://x.com/intent/tweet?text=x100%20$STARTS_3A"))
+        // No number before the sign: an encoded colon, as before.
+        assertEquals("CA:${STARTS_3A.drop(2)}", TokenExtractor.decodePercent("CA%$STARTS_3A"))
     }
 
     @Test fun decodePercentTouchesOnlyTheListedCodes() {
