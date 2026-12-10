@@ -313,3 +313,22 @@ fun SheetHandle(modifier: Modifier = Modifier) {
         Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(SniffTheme.colors.line))
     }
 }
+
+/**
+ * The buy action. On a DANGER verdict it is a secondary "Buy anyway" button, so the screen does
+ * not push a token it has just warned about; otherwise the primary button.
+ */
+@Composable
+fun BuyActionButton(
+    level: app.sniff.core.model.VerdictLevel,
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    if (level == app.sniff.core.model.VerdictLevel.DANGER) {
+        SecondaryButton("Buy anyway", onClick, modifier, enabled = enabled)
+    } else {
+        PrimaryButton(text, onClick, modifier, enabled = enabled, icon = SniffIcons.Bolt)
+    }
+}

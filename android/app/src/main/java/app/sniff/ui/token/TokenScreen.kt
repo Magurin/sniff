@@ -63,6 +63,7 @@ import app.sniff.core.model.ResolvedFrom
 import app.sniff.core.model.TradeKind
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
+import app.sniff.ui.components.BuyActionButton
 import app.sniff.ui.components.ChangeText
 import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.CommunityVotes
@@ -627,12 +628,12 @@ private fun BottomActions(v: VerdictResponse, onBuy: () -> Unit, onFlag: () -> U
                 if (sell.visible) {
                     SecondaryButton("Sell", onSell, Modifier.weight(1f).testTag("tokenSell"), enabled = sell.enabled)
                 }
-                PrimaryButton(
+                BuyActionButton(
+                    v.verdict.level,
                     if (sell.visible) "Buy" else "Buy ${v.token.symbol}",
                     onBuy,
                     Modifier.weight(if (sell.visible) 1f else 2f).testTag("tokenBuy"),
                     enabled = v.verdict.level != VerdictLevel.UNKNOWN,
-                    icon = SniffIcons.Bolt,
                 )
             }
         }

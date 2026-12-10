@@ -48,6 +48,7 @@ import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictRepository
 import app.sniff.core.model.VerdictResponse
 import app.sniff.data.recordVerdict
+import app.sniff.ui.components.BuyActionButton
 import app.sniff.ui.components.ChangeText
 import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.ErrorPanel
@@ -322,13 +323,13 @@ private fun ColumnScope.SheetVerdict(
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Sell", onSell, Modifier.weight(1f).testTag("sheetSell"), enabled = sell.enabled)
-            PrimaryButton("Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown, icon = SniffIcons.Bolt)
+            BuyActionButton(v.verdict.level, "Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown)
         }
     } else {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("Details", onDetails, Modifier.weight(1f).testTag("sheetDetails"))
             SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("sheetFlag"), icon = SniffIcons.Flag)
-            PrimaryButton("Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown, icon = SniffIcons.Bolt)
+            BuyActionButton(v.verdict.level, "Buy", onBuy, Modifier.weight(1f).testTag("sheetBuy"), enabled = !unknown)
         }
     }
     if (unknown) {
