@@ -130,6 +130,9 @@ const HOSTS: Record<CgMode, string> = {
 
 const NET = "/networks/solana";
 
+/** Timeout of `searchPools` (every other call: the client's `timeoutMs`, 4 s). The app waits 10 s for an answer. */
+export const SEARCH_POOLS_TIMEOUT_MS = 8000;
+
 /** Status used for timeouts and network failures. */
 export const STATUS_TIMEOUT = 504;
 export const STATUS_NETWORK = 599;
@@ -174,10 +177,15 @@ export class CoinGeckoClient {
   }
 
   /**
-   * GET with timeout and a single retry on 5xx. Upstream failures come back as `{ ok: false }`;
-   * the only throw is CgBudgetExceeded once the daily budget is used up.
+   * GET with timeout and a single retry on 5xx (never on a timeout). Upstream failures come back as `{ ok: false }`;
+   * the only throw is CgBudgetExceeded once the daily budget is used up. `opts.timeoutMs` replaces the client's
+   * timeout for this call (each attempt).
    */
-  async get<T>(path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<CgResult<T>> {
+  async get<T>(
+    path: string,
+    query: Record<string, string | number | boolean | undefined> = {},
+    opts: { timeoutMs?: number } = {},
+  ): Promise<CgResult<T>> {
     const qs = Object.entries(query)
       .filter(([, v]) => v !== undefined)
       .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
@@ -185,17 +193,17 @@ export class CoinGeckoClient {
     const url = `${this.base}${path}${qs ? `?${qs}` : ""}`;
     let last: CgResult<T> = { ok: false, status: STATUS_NETWORK, message: "not attempted" };
     for (let attempt = 0; attempt < 2; attempt++) {
-      last = await this.once<T>(url);
+      last = await this.once<T>(url, opts.timeoutMs ?? this.timeoutMs);
       if (last.ok || last.status < 500 || last.status === STATUS_TIMEOUT) return last;
     }
     return last;
   }
 
-  private async once<T>(url: string): Promise<CgResult<T>> {
+  private async once<T>(url: string, timeoutMs: number): Promise<CgResult<T>> {
     this.budget?.take();
     let res: Response;
     try {
-      res = await this.fetchFn(url, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
+      res = await this.fetchFn(url, { headers: this.headers(), signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
       const name = (e as { name?: string })?.name;
       const timeout = name === "TimeoutError" || name === "AbortError";
@@ -259,9 +267,12 @@ export class CoinGeckoClient {
     return this.get<PoolListResponse>(`${NET}/new_pools`, { include: "base_token", page: 1 });
   }
 
-  /** `/onchain/search/pools` is not under /networks; the network goes in the query. */
+  /**
+   * `/onchain/search/pools` is not under /networks; the network goes in the query. It is the one slow endpoint: a
+   * cold short query ("pump", "sol") takes 6 to 7 s, so it gets SEARCH_POOLS_TIMEOUT_MS instead of the client's 4 s.
+   */
   searchPools(query: string) {
-    return this.get<PoolListResponse>(`/search/pools`, { query, network: "solana", include: "base_token", page: 1 });
+    return this.get<PoolListResponse>(`/search/pools`, { query, network: "solana", include: "base_token", page: 1 }, { timeoutMs: SEARCH_POOLS_TIMEOUT_MS });
   }
 
   /** Up to 30 addresses per call. Unknown addresses are simply absent from `data`. */

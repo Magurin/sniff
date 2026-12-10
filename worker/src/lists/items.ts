@@ -59,10 +59,25 @@ export interface SearchGroup {
   listed: boolean;
   /** Creation time (ms) of its oldest matched pool, or null. */
   oldestPoolAt: number | null;
-  /** Its fast verdict found its listed reserve unreal (set once graded, see `settleSearch`). */
+  /**
+   * Its listed reserve is not real: before grading, one of its pools has a fake reserve (the composition pre-screen,
+   * see `screenSearch`); once graded, what its fast verdict found instead (see `settleSearch`).
+   */
   unreal?: boolean;
   /** Its fast verdict says it uses another token's name: a `borrowed_name` or `impersonation` signal (see `settleSearch`). */
   borrower?: boolean;
+  /** What the composition pre-screen found for it (`screenSearch`); absent when the token was not screened. */
+  screen?: SearchScreen;
+  /** It has no fast verdict in this answer (set by `settleSearch`). */
+  ungraded?: boolean;
+}
+
+/** A search result token as its top pools' composition shows it, before any verdict (see `searchScreenOf`). */
+export interface SearchScreen {
+  /** The liquidity its verdict would count, or null when CoinGecko lists no pool for it. */
+  liquidityUsd: number | null;
+  /** One of its pools has a fake reserve, and the token is not an established one (as for the verdict's `fake_liquidity`). */
+  fake: boolean;
 }
 
 /**

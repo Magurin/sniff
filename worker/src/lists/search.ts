@@ -1,9 +1,12 @@
-import type { PoolListResponse } from "../coingecko/types";
-import { num } from "../lib/num";
+import { MULTI_MAX } from "../coingecko/client";
+import { idToAddress, isPool, type PoolListResponse, type PoolResource } from "../coingecko/types";
+import { fixed, num } from "../lib/num";
 import type { Services } from "../services";
 import { FAMOUS } from "../verdict/famous";
+import { mainPoolOf, PAYOUT_MINTS, poolView, realReserveUsd, saneTotalUsd } from "../verdict/pools";
+import { ESTABLISHED_LISTED, ESTABLISHED_POOL } from "../verdict/signals";
 import type { VerdictResponse } from "../verdict/types";
-import { addLevels, reserveUnreal, searchGroups, type SearchGroup, type TokenListItem } from "./items";
+import { addLevels, reserveUnreal, searchGroups, type SearchGroup, type SearchScreen, type TokenListItem } from "./items";
 
 /** Contract v1.2 search item. */
 export interface SearchItem extends TokenListItem {
@@ -31,11 +34,14 @@ function namesOf(i: TokenListItem): Set<string> {
 /**
  * `a` is better established than `b`: CoinGecko-listed while `b` is not, or ≥10× its liquidity with a track record.
  * Never when `b` is listed and `a` is not (an unlisted copy's fake reserve dwarfs the real token's), nor when `a`'s
- * verdict found its reserve unreal or found it using another token's name (a copy is never the token copied). The
- * relation is strict, so look-alike marks never point at each other.
+ * reserve is unreal (its verdict's finding, or a fake pool in the pre-screen) or its verdict found it using another
+ * token's name (a copy is never the token copied), nor, once the answer is graded, when `a` is unlisted and has no
+ * verdict: its liquidity is then a pool list's claim that nothing has checked. The relation is strict, so look-alike
+ * marks never point at each other.
  */
 function moreEstablished(a: SearchGroup, b: SearchGroup, now: number): boolean {
   if (a.unreal || a.borrower) return false;
+  if (a.ungraded && !a.listed) return false;
   if (b.listed && !a.listed) return false;
   if (a.listed && !b.listed) return true;
   const seasoned = a.oldestPoolAt !== null && now - a.oldestPoolAt >= LOOKALIKE_MIN_AGE_MS;
@@ -125,6 +131,88 @@ export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[]
   return null;
 }
 
+/** A search result token as `tokens/multi` describes it, for `searchScreenOf`. */
+export interface ScreenedToken {
+  mint: string;
+  /** CoinGecko-listed (`coingecko_coin_id`). */
+  listed: boolean;
+  /** CoinGecko's `total_reserve_in_usd`, or null. */
+  totalReserveUsd: number | null;
+}
+
+/**
+ * What the top pools of a search result token (with composition, from `tokens/multi`) say before any verdict, read
+ * the way its verdict reads them (`realLiquidityUsd`, `fakeLiquidity` in verdict/signals.ts):
+ * - `liquidityUsd`: the main pool's real reserve (`mainPoolOf`), or for an established token its sane total when that
+ *   is at least twice the main pool's (it trades across many pools). Without a main pool: CoinGecko's total when no
+ *   pool is fake, else the real reserves of its pools together (a copy whose only pool claims $211M against $15 of
+ *   SOL: $30).
+ * - `fake`: one of its pools has a fake reserve and the token is not established. Not `poolCheckOf`'s "emptied" test,
+ *   which compares the matched pool with what the item showed: a search item shows its deepest matched pool, and for
+ *   a real token that can be a spam pair claiming many times its real liquidity (see `reserveUnreal`).
+ * "Established" is what a pool list can tell of the verdict's rule: a settlement asset (wSOL, USDC, USDT), a listed
+ * token whose main pool is a month old, or a main pool six months old holding $1M. The verdict raises no
+ * `fake_liquidity` for such a token either: its side of a one-sided stable or concentrated pool is real money.
+ */
+export function searchScreenOf(t: ScreenedToken, pools: PoolResource[], now: number): SearchScreen {
+  const views = pools.map((p) => poolView(p, t.mint));
+  const main = mainPoolOf(views);
+  const created = main?.createdAt ? Date.parse(main.createdAt) : NaN;
+  const ageDays = Number.isFinite(created) ? (now - created) / 86_400_000 : null;
+  const established =
+    PAYOUT_MINTS.has(t.mint) ||
+    (!!main &&
+      ageDays !== null &&
+      ((t.listed && ageDays >= ESTABLISHED_LISTED.minPoolAgeDays) || (ageDays >= ESTABLISHED_POOL.minAgeDays && main.reserveUsd >= ESTABLISHED_POOL.minReserveUsd)));
+  const anyFake = views.some((v) => v.fake);
+  let liquidityUsd: number | null;
+  if (main) {
+    const spread = established && t.totalReserveUsd !== null ? saneTotalUsd(views, t.totalReserveUsd) : null;
+    liquidityUsd = spread !== null && spread >= 2 * main.liquidityUsd ? spread : main.liquidityUsd;
+  } else if (views.length === 0) liquidityUsd = null;
+  else if (!anyFake && t.totalReserveUsd !== null) liquidityUsd = t.totalReserveUsd;
+  else liquidityUsd = views.reduce((sum, v) => sum + realReserveUsd(v), 0);
+  return { liquidityUsd, fake: anyFake && !established };
+}
+
+/**
+ * Composition pre-screen of search results, one `tokens/multi?include=top_pools&include_composition=true` call for
+ * all of them (pool lists carry no composition), made before any verdict so the request's subrequest budget cannot
+ * refuse it: each group CoinGecko answers for gets its `screen`, and `unreal` when one of its pools is fake. Only
+ * about ten results get a verdict; without this the others showed the pool list's raw reserve ($211M for a copy whose
+ * verdict counts $30) and ranked above graded fakes. When the call fails the groups are returned as they are.
+ */
+export async function screenSearch(s: Services, groups: SearchGroup[]): Promise<SearchGroup[]> {
+  const mints = groups.slice(0, MULTI_MAX).map((g) => g.mint);
+  if (mints.length === 0) return groups;
+  const screens = new Map<string, SearchScreen>();
+  try {
+    const r = await s.cg.tokensMulti(mints);
+    if (!r.ok) {
+      console.warn("search tokens/multi failed", r.status, r.message);
+      return groups;
+    }
+    const pools = new Map<string, PoolResource>();
+    for (const inc of r.data.included ?? []) if (isPool(inc)) pools.set(inc.id, inc);
+    const listed = new Map(groups.map((g) => [g.mint, g.listed]));
+    for (const t of r.data.data ?? []) {
+      const mint = t.attributes?.address ?? idToAddress(t.id);
+      if (!mint) continue;
+      const refs = t.relationships?.top_pools?.data ?? [];
+      const token = { mint, listed: !!t.attributes?.coingecko_coin_id || listed.get(mint) === true, totalReserveUsd: num(t.attributes?.total_reserve_in_usd) };
+      screens.set(mint, searchScreenOf(token, refs.map((x) => pools.get(x.id)).filter((p): p is PoolResource => !!p), s.now()));
+    }
+  } catch (e) {
+    // The CoinGecko daily budget ran out: the search still answers from the pool list.
+    console.warn("search tokens/multi failed", (e as Error)?.message ?? String(e));
+    return groups;
+  }
+  return groups.map((g) => {
+    const screen = screens.get(g.mint);
+    return screen ? { ...g, screen, ...(screen.fake ? { unreal: true } : {}) } : g;
+  });
+}
+
 /**
  * Search results once graded: look-alike marks and order from what the verdicts found, not from raw reserves, which
  * fake pools inflate (a copy "POPCAT" claiming $210M outranked the real one and made it look like the copy).
@@ -133,15 +221,20 @@ export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[]
  *   of the real token does not count, see `reserveUnreal`) or finds it borrowing another token's name is never the
  *   better-established token. Look-alikes are marked again on that basis (`markLookalikes`), then from the verdict's
  *   name signals (`nameLookalike`); famous tokens themselves are never marked.
+ * - Groups without a verdict (past the ones graded, or a verdict that failed or did not fit the request) keep what
+ *   the pre-screen found (`screenSearch`): unreal when one of their pools is fake, and compared by the liquidity it
+ *   counted. An unlisted one is never the better-established token, with or without a pre-screen (`moreEstablished`):
+ *   nothing has checked the reserve its pool claims, so no token is labelled a look-alike of it.
  * - Order: CoinGecko-listed tokens that match the query exactly, are not look-alikes and borrow no name first (the
  *   real token for "bonk", "jup", "render"), then the other graded tokens, then the ungraded ones, then those whose
- *   reserve is unreal; by liquidity within each (the verdict's when graded), then by the original order.
- * `groups[i].item` is item `i` as the pool list gave it (before its verdict was applied).
+ *   reserve is unreal, graded or not; by liquidity within each (the verdict's when graded, else the pre-screen's),
+ *   then by the original order.
+ * `groups[i].item` is item `i` as the pool list gave it (before the pre-screen and its verdict were applied).
  */
 export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded: Map<SearchItem, Graded>, q: string, now: number): SearchItem[] {
   const sane = groups.map((g, i): SearchGroup => {
     const x = graded.get(items[i]!);
-    if (!x) return g;
+    if (!x) return { ...g, ungraded: true, totalUsd: g.screen?.liquidityUsd ?? g.totalUsd };
     const unreal = reserveUnreal(g.item, x.v, { mainPoolOnly: true });
     const borrower = !FAMOUS_MINTS.has(g.mint) && borrowsName(x.v);
     return { ...g, totalUsd: unreal ? 0 : (num(x.v.market.liquidityUsd) ?? g.totalUsd), unreal, borrower };
@@ -165,17 +258,26 @@ export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded:
   return keyed.map((k) => k.it);
 }
 
-/** Search items with fast verdict levels for the matching ones, look-alike marks and an order that trusts them. */
-export async function searchItems(s: Services, r: PoolListResponse, q: string, limit: number): Promise<SearchItem[]> {
+/**
+ * Search items with fast verdict levels for the matching ones, look-alike marks and an order that trusts them.
+ * Every item's liquidity is what its verdict counts: the verdict's own for the graded ones, the pre-screen's for the
+ * rest (the pool list's raw reserve only for a token the pre-screen did not cover). `levels` caps the verdicts
+ * (default SEARCH_LEVELS).
+ */
+export async function searchItems(s: Services, r: PoolListResponse, q: string, limit: number, opts: { levels?: number } = {}): Promise<SearchItem[]> {
   const now = s.now();
-  const groups = searchGroups(r, limit);
-  // First marks from the pool list alone: look-alikes are among the items graded.
+  const groups = await screenSearch(s, searchGroups(r, limit));
+  // First marks from the pool list and the pre-screen alone: look-alikes are among the items graded.
   const marks = markLookalikes(groups, now);
-  const items: SearchItem[] = groups.map((g, i) => ({ ...g.item, lookalikeOf: marks[i] ?? null }));
+  const items: SearchItem[] = groups.map((g, i) => ({
+    ...g.item,
+    liquidityUsd: g.screen && g.screen.liquidityUsd !== null ? fixed(g.screen.liquidityUsd, 0) : g.item.liquidityUsd,
+    lookalikeOf: marks[i] ?? null,
+  }));
   // Graded in `gradeTargets` order (exact matches and look-alikes first), not list order: when the request runs out of
   // subrequests (a cold search on the Free plan grades about 8 of 10), the ones left without a level are the loosest
   // matches, not the exact-ticker copies of the token searched for (the route then keeps that answer only briefly).
-  const targets = gradeTargets(items, q).map((i) => items[i]!);
+  const targets = gradeTargets(items, q, opts.levels ?? SEARCH_LEVELS).map((i) => items[i]!);
   const graded = new Map<SearchItem, Graded>();
   await addLevels(s, targets, targets.length, undefined, (item, v) => graded.set(item, { v }));
   return settleSearch(groups, items, graded, q, now);

@@ -130,7 +130,9 @@ describe("GET /v1/discover", () => {
 
 describe("GET /v1/search", () => {
   it("bonk: one item per token, the real BONK first by liquidity, matching tokens graded, copies marked", async () => {
-    const h = listHarness();
+    // Room for all eight cold verdicts (Workers Paid): on the Free plan's 50 subrequests a cold search grades seven of
+    // them and the next request the last one (the budget is covered in watch-budget.test.ts).
+    const h = listHarness({ env: { SUBREQUEST_LIMIT: "1000" } });
     const { status, body } = await getJson(h, "/v1/search?q=bonk");
     expect(status).toBe(200);
     expect(shapeErrors("search", body)).toEqual([]);

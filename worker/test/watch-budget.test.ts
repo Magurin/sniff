@@ -170,7 +170,7 @@ describe("GET /v1/search on the Free plan", () => {
     return (await (await h.get("/v1/search?q=wif")).json()) as any;
   }
 
-  it("a cold search stays within 50 subrequests, grades every look-alike and saves its answer", async () => {
+  it("a cold search stays within 50 subrequests, grades the exact matches and look-alikes first and saves its answer", async () => {
     const clock = { now: V12_NOW };
     const edge = new MemoryEdgeStore(() => clock.now);
     const ops = recordEdge(edge);
@@ -188,14 +188,31 @@ describe("GET /v1/search on the Free plan", () => {
     // The real token is graded first-hand even on a cold, budget-bound search.
     expect(body.items[0]).toMatchObject({ symbol: "$WIF", lookalikeOf: null });
     expect(body.items[0].level).not.toBeNull();
-    // Exact matches and look-alikes are graded first, so the ones the budget leaves out are never copies of $WIF: the
-    // same look-alikes are marked as with room for every verdict, each with a level ("WIF" wifofwallstreet: DANGER).
+    // The pool search's own cache entry (one read, one write) and the composition pre-screen (one fetch) come out of
+    // the same 50: before any verdict, the search has made these five subrequests.
+    expect(ops.slice(0, 3)).toEqual([
+      { op: "match", key: "search:wif" },
+      { op: "match", key: "searchpools:wif" },
+      { op: "put", key: "searchpools:wif" },
+    ]);
+    expect(h.cg.calls.slice(0, 2).map((u) => (u.includes("/search/pools?") ? "search" : u.includes("/tokens/multi/") ? "multi" : u))).toEqual(["search", "multi"]);
+    // Exact matches and the look-alikes by ticker or name are graded first, so what the budget leaves out are loose
+    // matches: every look-alike marked is one marked with room for every verdict too, each with a level ("WIF"
+    // wifofwallstreet: DANGER). A mark that only a verdict gives ("cat wif helmet" borrows the name) waits for that
+    // verdict: the token shows no badge and no mark until the next request grades it.
     const full = await paid();
-    expect(marks(body)).toEqual(marks(full));
-    expect(Object.keys(marks(body)).length).toBeGreaterThanOrEqual(6);
+    for (const [k, target] of Object.entries(marks(body))) expect(marks(full)[k], k).toBe(target);
+    expect(Object.keys(marks(body)).length).toBeGreaterThanOrEqual(5);
     expect(body.items.filter((x: any) => x.lookalikeOf && x.level === null)).toEqual([]);
-    expect(levels(body)["WIF|wifofwallstreet"]).toBe(levels(full)["WIF|wifofwallstreet"]);
-    expect(levels(body)["PWC|pepe wif cig"]).toBe(levels(full)["PWC|pepe wif cig"]);
+    expect(Object.keys(marks(full)).filter((k) => !(k in marks(body)) && levels(body)[k] !== null)).toEqual([]);
+    for (const k of ["WIF|wifofwallstreet", "Wif|Dog wif hat", "PWC|pepe wif cig"]) {
+      expect(marks(body)[k], k).toBe("$WIF");
+      expect(levels(body)[k], k).toBe(levels(full)[k]);
+    }
+    // Of the ten matches graded with room for all, a cold search on the Free plan grades eight: the five verdicts of
+    // the first round in full, then as many token lookups as fit.
+    expect(full.items.filter((x: any) => x.level !== null)).toHaveLength(10);
+    expect(body.items.filter((x: any) => x.level !== null).length).toBeGreaterThanOrEqual(7);
     const ungraded = Object.keys(levels(full)).filter((k) => levels(full)[k] !== null && levels(body)[k] === null);
     expect(ungraded.length).toBeGreaterThan(0); // what the Free plan's budget left for later: loose matches only
 
@@ -208,13 +225,20 @@ describe("GET /v1/search on the Free plan", () => {
     expect(ops).toEqual([{ op: "match", key: "search:wif" }]);
     expect(again.items.map((x: any) => x.mint)).toEqual(body.items.map((x: any) => x.mint));
 
-    // An answer the budget cut short is kept only TTL.partial (30 s): the rebuild after it finds the verdicts graded
-    // so far still cached (60 s), grades the rest, and that complete answer is kept the full TTL.search.
+    // An answer the budget cut short is kept only TTL.partial (30 s): the rebuild after it starts from the kept pool
+    // search (no second `search/pools` call), finds the verdicts graded so far still cached (60 s), grades the rest,
+    // and that complete answer is kept the full TTL.search.
     clock.now += 15_000;
     h2 = at(clock.now);
     ops.length = 0;
     const rebuilt = (await (await h2.get("/v1/search?q=wif")).json()) as any;
     expect(h2.cg.calls.length + ops.length).toBeLessThanOrEqual(MAX_PER_REQUEST);
+    expect(ops.slice(0, 2)).toEqual([
+      { op: "match", key: "search:wif" },
+      { op: "match", key: "searchpools:wif" },
+    ]);
+    expect(ops.filter((o) => o.key === "searchpools:wif" && o.op === "put")).toEqual([]);
+    expect(h2.cg.calls.filter((u) => u.includes("/search/pools?"))).toEqual([]);
     expect(levels(rebuilt)).toEqual(levels(full));
     expect(marks(rebuilt)).toEqual(marks(full));
     clock.now += 200_000;
