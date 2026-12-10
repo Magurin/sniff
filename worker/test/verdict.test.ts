@@ -76,7 +76,9 @@ describe("verdict levels on recorded CoinGecko data", () => {
     expect(sev(body, "fdv_liquidity")).toBe("info"); // capped for listed tokens
     expect(sev(body, "holders_trend")).toBe("ok");
     expect(body.signals.filter((s: any) => s.severity === "danger")).toEqual([]);
-    expect(Number(body.exit.impactPct1000)).toBeLessThan(1);
+    // Main pool: $129k of BONK, $59k of SOL. A sell is priced against the SOL side: 1000 / (59316 + 1000).
+    expect(body.exit).toEqual({ impactPct100: "0.17", impactPct1000: "1.66" });
+    expect(sev(body, "exit_cost")).toBe("ok");
   });
 
   it("USDC: active authorities are downgraded to info, fake-reserve pools ignored", async () => {

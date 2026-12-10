@@ -135,16 +135,32 @@ describe("fast signals", () => {
     expect(headlineOf(computeSignals(curve, "fast"), "DANGER")).toBe("Still on a bonding curve");
   });
 
-  it("exit cost from pool composition (constant product)", () => {
+  it("exit cost from pool composition (constant product over the quote side)", () => {
     expect(sellImpactPct(100_000, 1000)).toBeCloseTo(0.990, 3);
     expect(sellImpactPct(0, 1000)).toBeNull();
-    // $1000 into a $19k side ~ 5% (boundary) ; $4k side ~ 20%
-    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "100000" } })))).toBe("ok");
-    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "15000" } })))).toBe("warn");
-    expect(sevOf(S.exitCost(facts({ pool: { base_token_liquidity_usd: "3000" } })))).toBe("danger");
+    // $1000 into a $19k quote side ~ 5% (boundary); $4k side ~ 20%
+    expect(sevOf(S.exitCost(facts({ pool: { quote_token_liquidity_usd: "100000" } })))).toBe("ok");
+    expect(sevOf(S.exitCost(facts({ pool: { quote_token_liquidity_usd: "15000" } })))).toBe("warn");
+    expect(sevOf(S.exitCost(facts({ pool: { quote_token_liquidity_usd: "3000" } })))).toBe("danger");
   });
 
-  it("exit cost uses the token's side when it is the quote token", () => {
+  it("exit cost is priced against the SOL/USDC side, not the token's side", () => {
+    // Concentrated-liquidity pools are lopsided. Lots of token and little SOL: selling is expensive.
+    const tokenHeavy = facts({ pool: { reserve_in_usd: "759000", base_token_liquidity_usd: "753000", quote_token_liquidity_usd: "6000" } });
+    expect(tokenHeavy.mainPool!.exitLiqUsd).toBe(6000);
+    expect(S.exitCost(tokenHeavy)).toMatchObject({ severity: "warn", value: "14%" });
+    // Little token and lots of SOL: selling is cheap (the token-side formula said 5.9%).
+    const solHeavy = facts({ pool: { reserve_in_usd: "259000", base_token_liquidity_usd: "15838", quote_token_liquidity_usd: "243336" } });
+    expect(S.exitCost(solHeavy)).toMatchObject({ severity: "ok", value: "0.41%" });
+    // Without composition: half the reserve, as before.
+    const bare = facts({ pool: { reserve_in_usd: "40000", base_token_liquidity_usd: null, quote_token_liquidity_usd: null } });
+    expect(bare.mainPool!.exitLiqUsd).toBe(20000);
+    // A bonding curve prices over virtual reserves: its token side as reported, unchanged.
+    const curve = facts({ dex: "pump-fun", pool: { reserve_in_usd: "5000", base_token_liquidity_usd: "4900", quote_token_liquidity_usd: "100" } });
+    expect(curve.mainPool!.exitLiqUsd).toBe(4900);
+  });
+
+  it("exit cost uses the other side when the token is the quote token", () => {
     const p = poolView(
       {
         attributes: { address: "p", reserve_in_usd: "30000", base_token_liquidity_usd: "25000", quote_token_liquidity_usd: "5000" },
@@ -154,6 +170,22 @@ describe("fast signals", () => {
     );
     expect(p.tokenSide).toBe("quote");
     expect(p.tokenLiqUsd).toBe(5000);
+    expect(p.exitLiqUsd).toBe(25000);
+  });
+
+  it("a drained pool: the stale reserve gives way to what its vaults hold", () => {
+    // Kumar (Dpo18…) on 2026-12-10: PumpSwap pool listed at $24.1k, composition (and the vaults on chain) ~$0.
+    const drained = { reserve_in_usd: "24118.4782", base_token_liquidity_usd: "0.0000002921706734619428", quote_token_liquidity_usd: "0.0000003043111546275853" };
+    const f = facts({ dex: "pumpswap", pool: drained });
+    expect(f.mainPool).toMatchObject({ drained: true });
+    expect(f.mainPool!.reserveUsd).toBeLessThan(0.001);
+    expect(S.liquidity(f)).toMatchObject({ severity: "danger", detail: expect.stringMatching(/^The main pool holds \$0 \(its listed reserve of \$24\.1k is out of date: the pool was emptied\)/) });
+    expect(S.exitCost(f)).toMatchObject({ severity: "danger", value: "100%" });
+    // A sane pool, and a lopsided but real one, keep the listed reserve.
+    expect(pool().drained).toBe(false);
+    expect(pool({ reserve_in_usd: "759000", base_token_liquidity_usd: "753000", quote_token_liquidity_usd: "6000" })).toMatchObject({ drained: false, reserveUsd: 759000 });
+    // Bonding curves report virtual reserves: never treated as drained.
+    expect(pool({ reserve_in_usd: "5000", base_token_liquidity_usd: "1", quote_token_liquidity_usd: "1" }, "pump-fun").drained).toBe(false);
   });
 
   it("unique buyers: warn below 0.2 buyers per buy", () => {
@@ -312,8 +344,8 @@ describe("combination rules", () => {
   });
 
   it("established token with liquidity spread over many pools: graded on the total, exit cost capped at warn", () => {
-    // Main pool $7k (token side $1.7k), $117k across all pools: like DRIFT, whose real $1,000 sell cost ~6.7% on Jupiter.
-    const thin = { reserve_in_usd: "7000", base_token_liquidity_usd: "1700", quote_token_liquidity_usd: "5300" };
+    // Main pool $7k (SOL side $3.3k), $117k across all pools: like DRIFT, whose real $1,000 sell cost ~6.7% on Jupiter.
+    const thin = { reserve_in_usd: "7000", base_token_liquidity_usd: "3700", quote_token_liquidity_usd: "3300" };
     const listed = computeSignals(facts({ pool: thin, token: { total_reserve_in_usd: "117000" }, info: { coingecko_coin_id: "drift-protocol" } }), "fast");
     expect(listed.find((x) => x.id === "liquidity")).toMatchObject({ severity: "ok", detail: expect.stringMatching(/\$117k in total/) });
     expect(listed.find((x) => x.id === "exit_cost")).toMatchObject({ severity: "warn", why: expect.stringMatching(/upper bound/) });

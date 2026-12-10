@@ -6,12 +6,26 @@ export interface PoolView {
   name: string;
   dex: string;
   createdAt: string | null;
+  /**
+   * USD the pool holds: CoinGecko's `reserve_in_usd`, or the sum of its two sides when that sum is far below the
+   * reported reserve (see `drained`).
+   */
   reserveUsd: number;
   /** Which side of the pair is the token we are judging. */
   tokenSide: "base" | "quote";
   /** USD value of the judged token's side of the pool (from include_composition). */
   tokenLiqUsd: number;
   otherLiqUsd: number | null;
+  /**
+   * USD that selling the token runs into (see `sellImpactPct`): the other (SOL/USDC) side of a DEX pool; on a
+   * bonding curve, which prices over virtual reserves, the token's side as reported.
+   */
+  exitLiqUsd: number;
+  /**
+   * The pool's two sides together hold under STALE_RESERVE_RATIO of the reported `reserve_in_usd`: its vaults
+   * were emptied and the reserve figure is out of date. `reserveUsd` then is what the vaults hold.
+   */
+  drained: boolean;
   /** Composition is wildly lopsided (fake reserve). Excluded from main-pool selection. */
   anomalous: boolean;
   /**
@@ -39,6 +53,13 @@ export const ANOMALY_MIN_SIDE_USD = 10_000;
  * other side, or (b) a reserve in the hundreds of millions that is nearly all token and barely trades
  * (concentrated-liquidity pools priced up by their creator: $0.1B–1.8B "reserves" with a few million in volume).
  */
+/**
+ * Both sides of a pool together below this share of `reserve_in_usd` mean the reserve figure is stale. Seen on
+ * PumpSwap pools whose liquidity was withdrawn: `reserve_in_usd` kept the pre-withdrawal value ($13k–90k)
+ * while composition, and the vaults on chain, held a few thousand lamports.
+ */
+export const STALE_RESERVE_RATIO = 0.1;
+
 export const FAKE = { minTokenSideUsd: 100_000, maxOtherSideRatio: MIN_SIDE_RATIO, hugeReserveUsd: 100_000_000, hugeTokenShare: 0.9, hugeMaxVolumeShare: 0.01 } as const;
 
 export function poolView(
@@ -49,13 +70,16 @@ export function poolView(
   const baseAddr = idToAddress(p.relationships?.base_token?.data?.id);
   const quoteAddr = idToAddress(p.relationships?.quote_token?.data?.id);
   const tokenSide: "base" | "quote" = quoteAddr === mint && baseAddr !== mint ? "quote" : "base";
-  const reserveUsd = num(a.reserve_in_usd) ?? 0;
+  const reportedReserveUsd = num(a.reserve_in_usd) ?? 0;
   const baseLiq = num(a.base_token_liquidity_usd);
   const quoteLiq = num(a.quote_token_liquidity_usd);
   const tokenLiq = tokenSide === "base" ? baseLiq : quoteLiq;
   const otherLiq = tokenSide === "base" ? quoteLiq : baseLiq;
   const dex = p.relationships?.dex?.data?.id ?? "unknown";
   const bondingCurve = LAUNCHPAD_DEX.test(dex) || a.launchpad_details?.completed === false;
+  const sidesUsd = baseLiq !== null && quoteLiq !== null ? Math.max(0, baseLiq) + Math.max(0, quoteLiq) : null;
+  const drained = !bondingCurve && sidesUsd !== null && reportedReserveUsd > 0 && sidesUsd < STALE_RESERVE_RATIO * reportedReserveUsd;
+  const reserveUsd = drained ? sidesUsd : reportedReserveUsd;
   let anomalous = false;
   let fake = false;
   if (baseLiq !== null && quoteLiq !== null && !bondingCurve) {
@@ -82,6 +106,8 @@ export function poolView(
     tokenSide,
     tokenLiqUsd: tokenLiq ?? reserveUsd / 2,
     otherLiqUsd: otherLiq,
+    exitLiqUsd: (bondingCurve ? tokenLiq : otherLiq) ?? reserveUsd / 2,
+    drained,
     anomalous,
     fake,
     tokenBalance,
@@ -119,11 +145,26 @@ export function realReserveUsd(p: PoolView): number {
 }
 
 /**
- * Price impact (%) of selling `usd` worth of the token into a constant-product pool whose token side
- * holds `tokenLiqUsd`: out/spot = x / (x + dx)  =>  impact = dx / (x + dx).
- * Concentrated-liquidity pools are approximated by the same curve over their reported reserves.
+ * Price impact (%) of selling `usd` worth of the token into a pool whose other (SOL/USDC) side holds `quoteLiqUsd`.
+ *
+ * Constant product: token reserve x, quote reserve y, spot price y/x. Selling dx tokens pays out
+ * dy = y·dx / (x + dx), i.e. the price received is x / (x + dx) of spot, so impact = dx / (x + dx). In USD at
+ * spot, with X = the value sold and T = x·price, impact = X / (T + X). A constant-product pool keeps its two
+ * sides equal in value (T = Q), so this is also X / (Q + X), and the payout Q·X / (Q + X) never exceeds Q.
+ *
+ * Most Solana pools are concentrated-liquidity (CLMM, DLMM, DAMM v2), where the sides are not equal: tokens
+ * sold are absorbed only by quote liquidity at and below the current price, and the token-side inventory
+ * above it serves buyers only. So the quote side Q is what bounds and prices a sell, and the impact is
+ * approximated as X / (Q + X), the constant-product curve over Q. The token side would mislead both ways: a
+ * pool holding $16k of token and $243k of SOL would read 5.9% for a $1,000 sell (it is ~0.4%), and one holding
+ * $753k of token and $6k of SOL would read 0.13% (it is ~14%).
  */
-export function sellImpactPct(tokenLiqUsd: number, usd: number): number | null {
-  if (!(tokenLiqUsd > 0)) return null;
-  return (100 * usd) / (tokenLiqUsd + usd);
+export function sellImpactPct(quoteLiqUsd: number, usd: number): number | null {
+  if (!(quoteLiqUsd > 0)) return null;
+  return (100 * usd) / (quoteLiqUsd + usd);
+}
+
+/** `sellImpactPct` for a pool (see `PoolView.exitLiqUsd`). */
+export function exitImpactPct(p: PoolView, usd: number): number | null {
+  return sellImpactPct(p.exitLiqUsd, usd);
 }
