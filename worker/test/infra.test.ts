@@ -112,7 +112,7 @@ describe("rate limit", () => {
 
 describe("routes", () => {
   it("health mirrors CG_ANALYST", async () => {
-    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: "0.4.1", analyst: true });
+    expect(await (await harness().get("/v1/health")).json()).toEqual({ ok: true, version: VERSION, analyst: true });
     // One version everywhere: the health constant is the package version.
     expect(JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf8")).version).toBe(VERSION);
     expect(((await (await harness({ env: { CG_ANALYST: "0" } }).get("/v1/health")).json()) as any).analyst).toBe(false);

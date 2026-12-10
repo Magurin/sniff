@@ -72,7 +72,7 @@ private val PROXIED_LOGO_HOSTS = setOf("coin-images.coingecko.com", "assets.coin
 internal fun proxiedLogoUrl(apiBaseUrl: String, url: String): String? {
     val host = runCatching { java.net.URI(url) }.getOrNull()?.takeIf { it.scheme == "https" }?.host ?: return null
     if (host !in PROXIED_LOGO_HOSTS) return null
-    return apiBaseUrl.trimEnd('/') + "/img?u=" + java.net.URLEncoder.encode(url, Charsets.UTF_8)
+    return apiBaseUrl.trimEnd('/') + "/img?u=" + java.net.URLEncoder.encode(url, "UTF-8") // the Charset overload needs API 33
 }
 
 /**

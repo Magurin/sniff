@@ -36,7 +36,6 @@ class WatchNotifier(private val context: Context) : WatchAlertSink {
             .setSmallIcon(R.drawable.ic_tile_sniff)
             .setContentTitle(content.title)
             .setContentText(content.text)
-            .setSubText(WatchAlertContent.ATTRIBUTION)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content.bigText))
             .setColor(if (danger) COLOR_DANGER else COLOR_CAUTION)
             .setCategory(NotificationCompat.CATEGORY_STATUS)

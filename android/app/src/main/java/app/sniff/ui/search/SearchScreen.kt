@@ -80,7 +80,7 @@ fun SearchScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, initialQuery
     val container = context.appContainer
     val vm: SearchViewModel = viewModel { SearchViewModel(container.api, initialQuery) }
     val state by vm.model.state.collectAsStateWithLifecycle()
-    remember { TokenLogos.init(context) }
+    LaunchedEffect(Unit) { TokenLogos.init(context) }
     LaunchedEffect(state.results) {
         state.results?.valueOrNull?.items?.forEach { TokenLogos.put(it.mint, it.imageUrl) }
     }

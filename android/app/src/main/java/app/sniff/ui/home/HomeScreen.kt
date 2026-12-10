@@ -196,7 +196,7 @@ fun HomeScreen(
     }
     val discover by vm.discover.state.collectAsStateWithLifecycle()
     val demo by vm.demo.state.collectAsStateWithLifecycle()
-    remember { TokenLogos.init(context) }
+    LaunchedEffect(Unit) { TokenLogos.init(context) }
     RememberLogos(history, discover, demo, sheetAddress)
 
     val openSheet: (String, Boolean) -> Unit = { address, record ->

@@ -82,7 +82,7 @@ cd android
 ```
 
 `apksigner` must print your release certificate, not "Android Debug". `aapt2` must show
-`package: name='app.sniff' versionCode='5' versionName='0.4.1'` for the 0.4.1 submission (or later).
+`package: name='app.sniff' versionCode='6' versionName='0.5.0'` for the 0.5.0 submission (or later).
 
 **Signing key, read this before you submit:**
 
@@ -200,7 +200,7 @@ use Store Listing → publish. That creates a release with the same APK and goes
 
 Checked against the merged release manifest of v0.3.0 (`processReleaseMainManifest`) and the source
 manifest of 0.4.x, which adds the home-screen widget receiver (not exported). Re-run
-`processReleaseMainManifest` on the 0.4.1 build before submitting:
+`processReleaseMainManifest` on the 0.5.0 build before submitting:
 
 - **SDK levels:** `minSdk 26`, `targetSdk 37`, `compileSdk 37`. That is the newest platform, so no
   target-SDK requirement applies.
@@ -256,7 +256,7 @@ manifest of 0.4.x, which adds the home-screen widget receiver (not exported). Re
    resources, so the v0.3.0 APK claimed 86 locales (`aapt2 dump badging`). **Addressed:**
    `android/app/build.gradle.kts` now sets `androidResources { localeFilters += listOf("en") }`,
    and `config.yaml` keeps the `locales: [en-US]` override for the legacy CLI. Check the
-   `locales` line of `aapt2 dump badging` on the 0.4.1 build.
+   `locales` line of `aapt2 dump badging` on the 0.5.0 build.
 7. **The publisher wallet and the signing key are single points of failure.** Back both up before
    the first submission (see above).
 

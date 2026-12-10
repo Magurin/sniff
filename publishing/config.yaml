@@ -105,9 +105,11 @@ release:
         Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
         Jupiter.
       new_in_version: >-
-        0.4.1: pay for buys with SKR as well as SOL; a Seeker verified badge, your SKR balance
-        and faster watchlist re-checks for Seeker Genesis Token holders; the "Sniff watch"
-        home-screen widget; search that labels look-alike tokens; and safer swaps, which Sniff
+        0.5.0: a new "Borrows a famous name" check catches copycats of BONK, JUP, WIF and other
+        well-known tokens, even when they swap letters for look-alikes; the cost to sell now
+        counts every real pool; the token screen puts the verdict and its evidence first, with
+        a gentle buzz when the verdict lands; faster start-up; a tidier widget, alert and
+        settings. Also: pay for buys with SKR, a Seeker verified badge, and swaps that Sniff
         decodes and simulates on Solana before your wallet opens.
       saga_features: >-
         Sign votes and swaps with the Seeker wallet (Mobile Wallet Adapter / Seeker Connect).

@@ -52,9 +52,9 @@
   6 h (or unknown), else `warn`. Both tokens are now `CAUTION`; no dead or rugged token changed level.
   Follow-up after this run: a price only "held" when the main pool traded in those 24 hours (≥ 20
   trades or ≥ $1k of volume); a quiet pool reports a flat 0%, which now counts as unknown and keeps the
-  `danger`. That targets dead pools that went quiet after an earlier crash, such as GORF ($297) and
-  AMEP ($396), whose rows above still show the `warn` they had when graded; they keep their other
-  dangers, so no level can change. Quanticular and BABOON trade actively and are unaffected.
+  `danger`. It guards pools that go fully quiet after an earlier crash. Re-graded with it on the same
+  recorded answers, no level and no signal in the 110-token set changed (GORF and AMEP still traded
+  enough in their last 24 hours to count); Quanticular and BABOON trade actively and are unaffected.
 - **Rule change 3: exit cost across pools** for established tokens whose liquidity is spread (the rule
   `market.liquidityUsd` already used): the listed pools that pay out SOL, USDC or USDT and are not fake,
   lopsided, drained or bonding curves count as parallel liquidity, `X / (ΣQ + X)`. BONK's $1,000 sell

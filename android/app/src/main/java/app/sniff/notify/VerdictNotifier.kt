@@ -1,6 +1,7 @@
 package app.sniff.notify
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -136,8 +137,10 @@ class VerdictNotifier(private val context: Context) {
 
     /**
      * Group summary once two or more alerts are in the shade (Android shows the alerts bundled
-     * under it). [postedId] was just posted and may not be listed as active yet.
+     * under it). [postedId] was just posted and may not be listed as active yet. Called only from
+     * [post], after its permission check and inside its SecurityException guard.
      */
+    @SuppressLint("MissingPermission")
     private fun updateSummary(postedId: Int, postedTitle: String, channelId: String) {
         val others = activeAlerts(context).filter { it.first != postedId }
         if (others.isEmpty()) {
