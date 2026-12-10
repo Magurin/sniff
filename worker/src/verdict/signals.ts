@@ -11,7 +11,8 @@ import type {
 } from "../coingecko/types";
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
 import type { CoinMeta } from "./coins";
-import { exitImpactPct, realReserveUsd, saneTotalUsd, type PoolView } from "./pools";
+import { famousBorrowed } from "./famous";
+import { exitImpactPct, payoutPools, realReserveUsd, saneTotalUsd, sellImpactPct, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
 export type InfoAttrs = TokenInfoResponse["data"]["attributes"];
@@ -64,7 +65,8 @@ export const T = {
   exitImpact1000Pct: { warn: 5, danger: 20 },
   uniqueBuyers: { warnRatio: 0.2, minBuys24h: 50 },
   // Holder counts jitter by a few tenths of a percent; only a real decline is a warning.
-  holdersTrend24hPct: { warn: -2, danger: -10 },
+  // v1.4: danger also needs the main-pool price down at least 20% over 24 h or 6 h (see holdersTrend).
+  holdersTrend24hPct: { warn: -2, danger: -10, dangerNeedsPriceChangePct: -20 },
   insiderPnlPct: { warn: 1_900 }, // +1900% = position worth 20x its cost
   largeSellShareOfLiquidityPct: { warn: 5 },
   largeSellMinLiquidityUsd: 1_000,
@@ -219,6 +221,40 @@ const SRC = {
 } as const;
 
 /**
+ * v1.4: USD on the side sellers are paid from, summed over the listed pools of an established token whose liquidity
+ * is spread (`spreadLiquidityUsd`), or null when that rule does not apply or the sum adds nothing to the main pool.
+ * A pool counts when it is a DEX pool against SOL, USDC or USDT that is neither fake, lopsided nor drained
+ * (`payoutPools`; the main pool always counts), at most at what it can pay out. Pools CoinGecko does not list are
+ * left out: on DRIFT (main pool $7k of $117k) counting them at half their reserve read 1.6% for a $1,000 sell that
+ * cost 6.7% on Jupiter, while the listed pools read 14%; an exit estimate should err high, not low.
+ */
+export function spreadExitLiqUsd(f: Facts): number | null {
+  const p = f.mainPool;
+  if (!p || spreadLiquidityUsd(f) === null) return null;
+  const pools = payoutPools(f.pools);
+  if (!pools.includes(p)) pools.push(p);
+  const q = pools.reduce((s, x) => s + Math.min(x.exitLiqUsd, x.liquidityUsd), 0);
+  return q > p.exitLiqUsd ? q : null;
+}
+
+/**
+ * Price impact (%) of selling `usd` of the token (`exit_cost` and `exit`). Into the main pool; for an established
+ * token whose liquidity is spread across pools, across all of them as parallel liquidity (`spreadExitLiqUsd`):
+ * constant-product pools with a sell split in proportion to their payout sides Q_i each take X / (Q + X),
+ * Q = sum(Q_i), which is the best split for small sells (it equalizes their marginal prices). Swaps route across
+ * pools, so the main pool alone overstates the cost. Never read as worse than the main pool alone.
+ */
+export function exitImpact(f: Facts, usd: number): number | null {
+  const p = f.mainPool;
+  if (!p) return null;
+  const main = exitImpactPct(p, usd);
+  const q = spreadExitLiqUsd(f);
+  const spread = q === null ? null : sellImpactPct(q, usd);
+  if (spread === null) return main;
+  return main === null ? spread : Math.min(main, spread);
+}
+
+/**
  * Why each fact matters to a buyer: one plain line per signal id, the same whatever the severity
  * (the engine replaces it for capped signals of established tokens). Never "safe" or "guaranteed".
  */
@@ -251,6 +287,7 @@ export const WHY: Record<SignalId, string> = {
   lp_unlocked: "Liquidity that is not locked can be withdrawn by its owner at any moment, which ends the market for everyone else.",
   top40_share: "When a few dozen wallets hold nearly all of the supply, they set the price, not the market.",
   bonding_curve: "Bonding-curve tokens are minutes or hours old, and most never reach a DEX listing.",
+  borrowed_name: "Copycat tokens borrow a famous token's name so buyers think they are getting it, or something tied to it.",
 };
 
 function sig(
@@ -426,10 +463,49 @@ export function fakeLiquidity(f: Facts): RichSignal | null {
 export function impersonation(f: Facts): RichSignal | null {
   const l = f.lookalike;
   if (!l || isEstablished(f)) return null;
+  // v1.4: `borrowed_name` already warns about this coin (same ticker); one warning per fact, unless the X account is copied too.
+  const b = borrowedName(f);
+  if (!l.sameTwitter && b?.severity === "warn" && b.value?.toLowerCase() === l.symbol.toLowerCase()) return null;
   const who = `${l.name} (${l.symbol.toUpperCase()}, CoinGecko rank ${l.rank})`;
   if (l.sameTwitter)
     return sig("impersonation", "danger", "Impersonates a known coin", `This token uses the name or ticker of ${who} and even its X account, but it is a different contract.`, l.symbol.toUpperCase(), SRC.coinSearch, `Poses as ${l.name}, but it is a different token`);
   return sig("impersonation", "warn", "Look-alike of a known coin", `This token shares the name or ticker of ${who}, but it is a different contract.`, l.symbol.toUpperCase(), SRC.coinSearch, `Same name as ${l.name}, but a different token`);
+}
+
+/**
+ * Established by its own standing, not by a CoinGecko listing alone (which copycats obtain too): a CoinGecko rank
+ * within the top 1000, or a main pool older than 180 days holding at least $1M.
+ */
+export function establishedByStanding(f: Facts): boolean {
+  const rank = f.coin?.rank;
+  if (typeof rank === "number" && rank <= ESTABLISHED_LISTED.maxRank) return true;
+  const age = mainPoolAgeDays(f);
+  const p = f.mainPool;
+  return !!p && age !== null && age >= ESTABLISHED_POOL.minAgeDays && p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd;
+}
+
+/**
+ * v1.4 (fast, no network call): the name or ticker uses a famous Solana token's (`famous.ts`: "Bonk Level Saviour",
+ * "BONK2.0", "cat wif sword") and the mint is not that token's. Warn while the token is young
+ * (main pool under 30 days) or thin (liquidity under $50k), when copycats do their damage; otherwise a note. Silent
+ * for tokens established by their own standing (rank or a deep long-lived pool) and issuer-backed ones (e.g. Jupiter
+ * Staked SOL, Jupiter USD), whose names name their issuer.
+ */
+export function borrowedName(f: Facts): RichSignal | null {
+  const b = famousBorrowed(f.mint, f.token.name ?? f.info?.name, f.token.symbol ?? f.info?.symbol);
+  if (!b || establishedByStanding(f) || isIssuerBacked(f)) return null;
+  const { famous, term } = b;
+  const age = mainPoolAgeDays(f);
+  const liq = realLiquidityUsd(f);
+  const young = age === null || age < ESTABLISHED_LISTED.minPoolAgeDays;
+  const thin = liq === null || liq < T.liquidityUsd.warn;
+  const other = `${famous.mint.slice(0, 4)}…${famous.mint.slice(-4)}`;
+  const detail = `Its name or ticker uses "${term}" from ${famous.name} (${famous.symbol}), but it is a different token: ${famous.symbol}'s contract is ${other}.`;
+  if (young || thin) {
+    const why = young ? "it is new" : "its pool is thin";
+    return sig("borrowed_name", "warn", "Borrows a famous name", `${detail} Copycats like this, while ${why}, count on buyers mixing them up.`, famous.symbol, SRC.token, `Uses ${famous.name}'s name, but it is not ${famous.symbol}`);
+  }
+  return sig("borrowed_name", "info", "Borrows a famous name", `${detail} It has its own trading history; make sure it is the token you mean.`, famous.symbol, SRC.token);
 }
 
 function humanAge(ms: number): string {
@@ -594,10 +670,20 @@ export function bondingCurve(f: Facts): RichSignal | null {
 export function exitCost(f: Facts): RichSignal | null {
   const p = f.mainPool;
   if (!p) return null;
-  const i1000 = exitImpactPct(p, 1000);
-  const i100 = exitImpactPct(p, 100);
+  const i1000 = exitImpact(f, 1000);
+  const i100 = exitImpact(f, 100);
   if (i1000 === null || i100 === null) return null;
   const v = pctShort(i1000);
+  const q = spreadExitLiqUsd(f);
+  if (q !== null) {
+    // v1.4: an established token whose liquidity is spread over pools; swaps route across them.
+    const main1000 = exitImpactPct(p, 1000);
+    const detail = `Split across its pools (about ${usdShort(q)} on the side sellers are paid from), selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}${main1000 !== null && main1000 > i1000 ? `; the largest pool alone, about ${pctShort(main1000)}` : ""}.`;
+    const why = "Price impact is what you give up when you sell; swaps split a sale across a listed token's pools, so this is an estimate over all of them.";
+    // An estimate over many pools of an established token: at most a warning, never a scam sign.
+    if (i1000 > T.exitImpact1000Pct.warn) return { ...sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 could move the price ~${v}`), why };
+    return { ...sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools), why };
+  }
   const detail = `Selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}.`;
   if (spreadLiquidityUsd(f) !== null && i1000 > T.exitImpact1000Pct.warn) {
     // Measured on one pool of a token whose liquidity is spread over many: an upper bound, never a scam sign.
@@ -801,8 +887,16 @@ export function holdersTrend(f: Facts): RichSignal | null {
   const ch24 = (100 * (last[1] - prev[1])) / prev[1];
   const ch7 = (100 * (last[1] - first[1])) / first[1];
   const signed = (n: number) => `${n >= 0 ? "+" : ""}${pctShort(n)}`;
-  if (ch24 <= T.holdersTrend24hPct.danger)
+  // v1.4: a fast fall is a danger only while the price falls too (or its change is unknown). Holders who sell out
+  // move the price; a count that drops while the price holds is dust and bot wallets churning (backtest: young
+  // tokens trading both ways lost 14–17% of holders in a day at +17% and −2%, dead ones 44–100% as the price
+  // collapsed).
+  const pc = [basePriceChange(f, "h24"), basePriceChange(f, "h6")].filter((x): x is number => x !== null);
+  const priceHeld = pc.length > 0 && Math.min(...pc) > T.holdersTrend24hPct.dangerNeedsPriceChangePct;
+  if (ch24 <= T.holdersTrend24hPct.danger && !priceHeld)
     return sig("holders_trend", "danger", "Holders leaving fast", `Holder count fell ${pctShort(-ch24)} in 24 hours.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
+  if (ch24 <= T.holdersTrend24hPct.danger)
+    return sig("holders_trend", "warn", "Holders leaving", `Holder count fell ${pctShort(-ch24)} in 24 hours while the price held.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
   if (ch24 <= T.holdersTrend24hPct.warn)
     return sig("holders_trend", "warn", "Holders leaving", `Holder count fell ${pctShort(-ch24)} in 24 hours.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
   const word = ch7 >= 0 ? "rose" : "fell";
@@ -837,6 +931,7 @@ export const FAST_SIGNALS = [
   exitCost,
   uniqueBuyers,
   impersonation,
+  borrowedName,
 ];
 
 export const FULL_SIGNALS = [holdersTrend, topHoldersLabeled, insiderPnl, earlyTradersExited, largeSells, liquidityRemoved, lpUnlocked, drawdown, top40Share];

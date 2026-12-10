@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PoolAttributes, TokenAttributes } from "../src/coingecko/types";
-import { buildVerdict, computeSignals, headlineOf, levelOf, scoreOf, sortSignals, youngPoolFloor } from "../src/verdict/engine";
+import { buildVerdict, computeSignals, HEADLINE_PRIORITY, headlineOf, levelOf, scoreOf, sortSignals, youngPoolFloor } from "../src/verdict/engine";
+import { FAMOUS, famousBorrowed, words } from "../src/verdict/famous";
 import { mainPoolOf, poolView, sellImpactPct } from "../src/verdict/pools";
 import * as S from "../src/verdict/signals";
 import type { Facts, InfoAttrs } from "../src/verdict/signals";
@@ -252,7 +253,15 @@ describe("full-depth signals", () => {
     const chart = (pts: Array<[number, number]>) => ({ data: { id: "x", type: "t", attributes: { token_holders_list: pts.map(([h, c]) => [new Date(NOW - h * H).toISOString(), c] as [string, number]) } } });
     expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 1105]]) })))).toBe("ok");
     expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 1070]]) })))).toBe("warn");
-    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("danger");
+    // v1.4: a fall of 10%+ is a danger only while the price falls too (main pool -20% over 24 h or 6 h, or unknown).
+    const falling = { price_change_percentage: { m5: "0", h1: "-5", h6: "-10", h24: "-45" } };
+    expect(sevOf(S.holdersTrend(facts({ pool: falling, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("danger");
+    expect(sevOf(S.holdersTrend(facts({ pool: { price_change_percentage: { h6: "-25", h24: "-5" } }, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("danger");
+    expect(sevOf(S.holdersTrend(facts({ pool: { price_change_percentage: {} }, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("danger");
+    // Like Quanticular (-17% holders at +17% price) and BABOON (-14% at -2%): dust and bot wallets churning.
+    const held = S.holdersTrend(facts({ pool: { price_change_percentage: { h6: "3", h24: "17" } }, holdersChart: chart([[168, 1000], [24, 1100], [0, 913]]) }));
+    expect(held).toMatchObject({ severity: "warn", detail: "Holder count fell 17% in 24 hours while the price held." });
+    expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("warn"); // default pool: flat price
     expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1000], [0, 995]]) })))).toBe("ok"); // jitter
   });
 
@@ -541,5 +550,144 @@ describe("v1.1 young tokens", () => {
     const sig = S.priceSpike(facts({ pool: { price_change_percentage: { m5: "0", h1: "0", h6: "0", h24: "500" } as any } }));
     expect(sig?.title).toBe("Price spike");
     expect(S.WHY.price_spike).toMatch(/late buyers/);
+  });
+});
+
+describe("v1.4 borrowed_name", () => {
+  const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const days = (d: number) => new Date(NOW - d * 24 * H).toISOString();
+  const coin = (rank: number | null, categories: string[] = []) => ({ id: "c", symbol: "c", name: "C", rank, categories, twitter: null, solanaMint: null });
+
+  it("matches a famous name or ticker as whole words, or equal once spaces are dropped", () => {
+    expect(famousBorrowed(MINT, "Bonk Level Saviour", "SAVIOUR")).toMatchObject({ famous: { symbol: "BONK" }, term: "bonk" });
+    expect(famousBorrowed(MINT, "Bonk 2.0", "BONK2.0")?.famous.symbol).toBe("BONK");
+    expect(famousBorrowed(MINT, "Kitten Wif Hat", "KWIF")?.famous.symbol).toBe("WIF");
+    expect(famousBorrowed(MINT, "Dog Wif Hat", "DWH")).toMatchObject({ famous: { symbol: "WIF" }, term: "wif" });
+    expect(famousBorrowed(MINT, "DogWifHat", "DWH")).toMatchObject({ famous: { symbol: "WIF" }, term: "dogwifhat" });
+    expect(famousBorrowed(MINT, "Something", "$WIF")?.famous.symbol).toBe("WIF");
+    expect(famousBorrowed(MINT, "Moo Deng 2", "MD2")?.famous.symbol).toBe("MOODENG");
+    expect(famousBorrowed(MINT, "Pudgy Penguins Classic", "PPC")?.famous.symbol).toBe("PENGU");
+    // Compound words are other names: BonkEarn, Bonkey, Jupyter.
+    expect(famousBorrowed(MINT, "BonkEarn", "BERN")).toBeNull();
+    expect(famousBorrowed(MINT, "Bonkey", "BONKEY")).toBeNull();
+    expect(famousBorrowed(MINT, "Jupyter", "JPY")).toBeNull();
+    // The famous tokens themselves, even when their name contains another famous term.
+    expect(famousBorrowed(BONK, "Bonk", "Bonk")).toBeNull();
+    expect(famousBorrowed("FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P", "Official Melania Meme", "MELANIA")).toBeNull();
+    expect(words("BONK2.0 ($wif)")).toEqual(["bonk", "2", "0", "wif"]);
+  });
+
+  it("FAMOUS lists unique mints and lowercase terms", () => {
+    expect(new Set(FAMOUS.map((t) => t.mint)).size).toBe(FAMOUS.length);
+    for (const t of FAMOUS) for (const term of t.terms) expect(term).toBe(term.toLowerCase());
+  });
+
+  it("warns on a young or thin copycat, notes an older deep one, stays silent for well-established or issuer-backed tokens", () => {
+    const named = { name: "Bonk Level Saviour", symbol: "SAVIOUR" };
+    // Young pump.fun-style copycat: warn, with a headline that names the real token.
+    const young = S.borrowedName(facts({ token: named, pool: { pool_created_at: days(2) } }));
+    expect(young).toMatchObject({ id: "borrowed_name", severity: "warn", value: "BONK", source: "tokens/{mint}", headline: "Uses Bonk's name, but it is not BONK" });
+    expect(young!.detail).toMatch(/uses "bonk" from Bonk \(BONK\), but it is a different token: BONK's contract is DezX…B263\. .*while it is new/);
+    // Old but thin (like Kitten Wif Hat, $45k): warn, even when CoinGecko lists it.
+    const thin = { reserve_in_usd: "45000", base_token_liquidity_usd: "22500", quote_token_liquidity_usd: "22500", pool_created_at: days(600) };
+    expect(sevOf(S.borrowedName(facts({ token: { ...named, total_reserve_in_usd: "45000" }, pool: thin, info: { coingecko_coin_id: "x", gt_verified: true } })))).toBe("warn");
+    // Like SAVIOUR: listed, 17 months old, $166k: a note, and the verdict stays NO_RED_FLAGS.
+    const deep = { reserve_in_usd: "166000", base_token_liquidity_usd: "83000", quote_token_liquidity_usd: "83000", pool_created_at: days(520) };
+    const saviour = facts({ token: named, pool: deep, info: { coingecko_coin_id: "bonk-level-saviour-2", gt_verified: true } });
+    expect(S.borrowedName(saviour)).toMatchObject({ severity: "info", detail: expect.stringMatching(/own trading history/) });
+    const v = buildVerdict({ facts: saviour, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.verdict.level).toBe("NO_RED_FLAGS");
+    expect(v.signals.find((x) => x.id === "borrowed_name")?.severity).toBe("info");
+    // Established by standing: a top-1000 rank, or a pool older than 180 days holding $1M.
+    expect(S.borrowedName({ ...saviour, coin: coin(800) })).toBeNull();
+    expect(S.borrowedName(facts({ token: named, pool: { ...deep, reserve_in_usd: "1200000", base_token_liquidity_usd: "600000", quote_token_liquidity_usd: "600000" } }))).toBeNull();
+    // Issuer-backed (Jupiter USD, Jupiter Staked SOL): its name names its issuer.
+    const jupUsd = facts({ token: { name: "Jupiter USD", symbol: "JupUSD" }, pool: deep, info: { coingecko_coin_id: "jupusd", gt_verified: true }, coin: coin(null, ["Stablecoins"]) });
+    expect(S.borrowedName(jupUsd)).toBeNull();
+    // Not a copycat at all.
+    expect(S.borrowedName(facts({ pool: { pool_created_at: days(2) } }))).toBeNull();
+  });
+
+  it("is a fast signal and leads the headline only after impersonation", () => {
+    expect(S.FAST_SIGNALS).toContain(S.borrowedName);
+    expect(HEADLINE_PRIORITY.indexOf("borrowed_name")).toBe(HEADLINE_PRIORITY.indexOf("impersonation") + 1);
+    expect(S.WHY.borrowed_name).toMatch(/famous token's name/);
+  });
+
+  it("impersonation steps aside when borrowed_name already warns about the same coin, unless the X account is copied too", () => {
+    const token = { name: "bonkcoin", symbol: "BONK" };
+    const pool = { pool_created_at: days(1) };
+    const lookalike = { id: "bonk", name: "Bonk", symbol: "bonk", rank: 159, sameTwitter: false };
+    const f = facts({ token, pool, lookalike });
+    expect(S.borrowedName(f)?.severity).toBe("warn");
+    expect(S.impersonation(f)).toBeNull();
+    expect(S.impersonation({ ...f, lookalike: { ...lookalike, sameTwitter: true } })?.severity).toBe("danger");
+    // A look-alike of another coin than the borrowed one is still reported.
+    expect(S.impersonation({ ...f, lookalike: { ...lookalike, id: "x", name: "Other", symbol: "oth" } })?.severity).toBe("warn");
+  });
+});
+
+describe("v1.4 exit cost across pools", () => {
+  const SOL = "So11111111111111111111111111111111111111112";
+  const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const old = new Date(NOW - 400 * 24 * H).toISOString();
+  const mk = (address: string, other: string, base: number, quote: number, over: Partial<PoolAttributes> = {}, dex = "orca") =>
+    poolView(
+      {
+        attributes: { address, name: "TKN / X", pool_created_at: old, reserve_in_usd: String(base + quote), base_token_liquidity_usd: String(base), quote_token_liquidity_usd: String(quote), ...over },
+        relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: `solana_${other}` } }, dex: { data: { id: dex } } },
+      },
+      MINT,
+    );
+  // Like BONK on 2026-12-10: main pool $59k on the USDC side, two SOL pools ($59k, $18k), $1.3M across all pools.
+  const main = mk("main", USDC, 129000, 59316, {}, "meteora");
+  const sol1 = mk("sol1", SOL, 126000, 59274);
+  const sol2 = mk("sol2", SOL, 29500, 18301);
+  const listed = (pools: Array<ReturnType<typeof mk>>, total = "1313342", info: Partial<InfoAttrs> = { coingecko_coin_id: "bonk", gt_verified: true }): Facts => {
+    const f = facts({ token: { total_reserve_in_usd: total }, info });
+    return { ...f, pools, mainPool: pools[0]! };
+  };
+
+  it("prices a sell across the SOL/USD pools as parallel liquidity: X / (sum Q + X)", () => {
+    const f = listed([main, sol1, sol2]);
+    expect(S.spreadExitLiqUsd(f)).toBeCloseTo(59316 + 59274 + 18301, 6);
+    expect(S.exitImpact(f, 1000)).toBeCloseTo((100 * 1000) / (136891 + 1000), 6);
+    const v = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.exit).toEqual({ impactPct100: "0.07", impactPct1000: "0.73" });
+    expect(v.signals.find((x) => x.id === "exit_cost")).toMatchObject({
+      severity: "ok",
+      value: "0.73%",
+      detail: expect.stringMatching(/\$137k on the side sellers are paid from.*largest pool alone, about 1\.7%/),
+    });
+  });
+
+  it("leaves out pools that pay out another token, fake, lopsided or drained pools, and bonding curves", () => {
+    const other = mk("other", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", 50000, 50000);
+    const fake = mk("fake", SOL, 500000, 10);
+    const drained = mk("drained", SOL, 30, 20, { reserve_in_usd: "40000" });
+    const curve = mk("curve", SOL, 40000, 40000, {}, "pump-fun");
+    expect(fake.fake && drained.drained && curve.bondingCurve).toBe(true);
+    const f = listed([main, other, fake, drained, curve]);
+    expect(S.spreadExitLiqUsd(f)).toBeNull(); // nothing beyond the main pool
+    expect(S.exitImpact(f, 1000)).toBeCloseTo((100 * 1000) / (59316 + 1000), 6);
+  });
+
+  it("only for established tokens whose liquidity is spread, and never worse than the main pool alone", () => {
+    // Unlisted: the total may include fake pools, so the main pool decides.
+    const unlisted = listed([main, sol1, sol2], "1313342", { coingecko_coin_id: null, gt_verified: false });
+    expect(S.spreadExitLiqUsd(unlisted)).toBeNull();
+    expect(S.exitImpact(unlisted, 1000)).toBeCloseTo((100 * 1000) / (59316 + 1000), 6);
+    // Listed, but its pools hold less than twice the main pool: not spread.
+    expect(S.spreadExitLiqUsd(listed([main, sol2], "160000"))).toBeNull();
+    // DRIFT-like: one thin pool listed, the rest unlisted: unlisted pools are not counted, the old upper bound stays.
+    const drift = listed([mk("thin", SOL, 3700, 3300)], "117000");
+    expect(S.spreadExitLiqUsd(drift)).toBeNull();
+    expect(S.exitCost(drift)).toMatchObject({ severity: "warn", why: expect.stringMatching(/upper bound/) });
+  });
+
+  it("a costly spread estimate is at most a warning", () => {
+    const f = listed([mk("a", USDC, 3000, 3000), mk("b", SOL, 3000, 3000), mk("c", SOL, 2000, 2000)], "60000");
+    expect(S.exitImpact(f, 1000)).toBeCloseTo((100 * 1000) / (8000 + 1000), 6);
+    expect(S.exitCost(f)).toMatchObject({ severity: "warn", headline: "Selling $1,000 could move the price ~11%" });
   });
 });

@@ -22,6 +22,8 @@ export interface PoolView {
   /** USD value of the judged token's side of the pool (from include_composition). */
   tokenLiqUsd: number;
   otherLiqUsd: number | null;
+  /** Mint on the other side of the pair (SOL, USDC...), or null when CoinGecko does not say. */
+  otherMint: string | null;
   /**
    * USD that selling the token runs into (see `sellImpactPct`): the other (SOL/USDC) side of a DEX pool; on a
    * bonding curve, which prices over virtual reserves, the token's side as reported.
@@ -113,6 +115,7 @@ export function poolView(
     tokenSide,
     tokenLiqUsd: tokenLiq ?? reserveUsd / 2,
     otherLiqUsd: otherLiq,
+    otherMint: (tokenSide === "base" ? quoteAddr : baseAddr) ?? null,
     exitLiqUsd: (bondingCurve ? tokenLiq : otherLiq) ?? reserveUsd / 2,
     drained,
     anomalous,
@@ -203,4 +206,21 @@ export function sellImpactPct(quoteLiqUsd: number, usd: number): number | null {
 /** `sellImpactPct` for a pool (see `PoolView.exitLiqUsd`). */
 export function exitImpactPct(p: PoolView, usd: number): number | null {
   return sellImpactPct(p.exitLiqUsd, usd);
+}
+
+/** Wrapped SOL, USDC and USDT: selling into a pool against one of these pays out SOL or dollars. */
+export const PAYOUT_MINTS = new Set([
+  "So11111111111111111111111111111111111111112",
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+]);
+
+/**
+ * Pools a sell can be split across: DEX pools (not bonding curves) against SOL, USDC or USDT that are neither
+ * fake, lopsided nor drained, with something on the payout side.
+ */
+export function payoutPools(pools: PoolView[]): PoolView[] {
+  return pools.filter(
+    (p) => !p.anomalous && !p.fake && !p.drained && !p.bondingCurve && p.otherMint !== null && PAYOUT_MINTS.has(p.otherMint) && (p.otherLiqUsd ?? 0) > 0,
+  );
 }

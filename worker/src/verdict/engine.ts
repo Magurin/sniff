@@ -1,6 +1,5 @@
 import { fixed, num, sig as sigDigits } from "../lib/num";
-import { exitImpactPct } from "./pools";
-import { coinIdOf, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, realLiquidityUsd, type Facts } from "./signals";
+import { coinIdOf, exitImpact, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, realLiquidityUsd, type Facts } from "./signals";
 
 export { ESTABLISHED_POOL, isEstablished, isIssuerBacked, isListed } from "./signals";
 import type { Depth, Level, RichSignal, Severity, Signal, SignalId, VerdictResponse } from "./types";
@@ -22,6 +21,7 @@ export const HEADLINE_PRIORITY: SignalId[] = [
   "liquidity_removed",
   "few_sellers",
   "impersonation",
+  "borrowed_name",
   "mint_authority",
   "price_crash",
   "liquidity",
@@ -293,8 +293,9 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = fa
     },
     signals: sorted.map(({ headline: _h, ...s }) => s),
     exit: {
-      impactPct100: fixed(p ? exitImpactPct(p, 100) : null),
-      impactPct1000: fixed(p ? exitImpactPct(p, 1000) : null),
+      // Across its SOL/USD pools for an established token whose liquidity is spread (see `exitImpact`).
+      impactPct100: fixed(exitImpact(f, 100)),
+      impactPct1000: fixed(exitImpact(f, 1000)),
     },
     community: { ...EMPTY_COMMUNITY },
     attribution: { ...ATTRIBUTION },
