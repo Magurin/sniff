@@ -270,7 +270,8 @@ describe("POST /v1/watch/check", () => {
     expect(multiCalls(h)).toHaveLength(2);
     expect(tokenCalls(h)).toHaveLength(10);
     expect(infoCalls(h)).toHaveLength(10);
-    expect(h.cg.calls).toHaveLength(Math.ceil(35 / 30) + 2 * 10);
+    // Plus at most a few day-cached /coins/{id} lookups for listed tokens (verdict v1.2).
+    expect(h.cg.calls.filter((u) => !u.includes("/coins/"))).toHaveLength(Math.ceil(35 / 30) + 2 * 10);
     // signalIds are the danger and warn signals of the fast verdict.
     const one = graded[0];
     const v = await getJson(h, `/v1/token/${one.mint}/verdict?depth=fast`);

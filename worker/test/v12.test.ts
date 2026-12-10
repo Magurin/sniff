@@ -316,7 +316,8 @@ describe("v1.2 full-depth signals", () => {
     h.clock.now = V12_NOW;
     // What GET /chart?tf=hour caches (route format): 30 hourly candles, peak 10, last close 0.5.
     const candles = Array.from({ length: 30 }, (_, i) => [1_800_000_000 + i * 3600, "1", "1", "1", i === 29 ? "0.5" : i === 10 ? "10" : "5", "100"]);
-    h.kv.store.set(`chart:hour:${V12.ubf}`, JSON.stringify({ v: { mint: V12.ubf, pool: "p", tf: "hour", candles }, exp: V12_NOW + 300_000 }));
+    // Short-lived responses live in the edge cache (Cache API double in tests).
+    await h.edge.put(`chart:hour:${V12.ubf}`, JSON.stringify({ v: { mint: V12.ubf, pool: "p", tf: "hour", candles }, exp: V12_NOW + 300_000 }), 300);
     const v = await verdict(V12.ubf, "full", V12_NOW, h);
     expect(h.cg.calls.some((u) => u.includes(`/tokens/${V12.ubf}/ohlcv/hour`))).toBe(false);
     expect(sig(v, "drawdown")).toMatchObject({ severity: "danger", value: "-95%" });
@@ -356,10 +357,15 @@ describe("v1.2 main pool hysteresis", () => {
     expect(mainPoolOf([a, b], "gone")!.address).toBe("B");
   });
 
-  it("the verdict remembers its main pool between computations", async () => {
+  it("the verdict remembers its main pool between computations (isolate memory, no KV write)", async () => {
     const h = harness();
     await verdict(MINTS.bonk, "fast", Date.parse("2026-12-08T20:45:00Z"), h);
-    expect(h.kv.store.has(`mainpool:${MINTS.bonk}`)).toBe(true);
+    expect(h.kv.store.has(`mainpool:${MINTS.bonk}`)).toBe(false);
+    const first = h.cg.calls.length;
+    // A second computation (verdict cache expired) still finds the remembered pool: the result is stable.
+    const again = await verdict(MINTS.bonk, "fast", Date.parse("2026-12-08T20:47:00Z"), h);
+    expect(h.cg.calls.length).toBeGreaterThan(first);
+    expect(again.market.mainPool).not.toBeNull();
   });
 });
 
