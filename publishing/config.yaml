@@ -104,8 +104,8 @@ release:
         token address and runs it through the same pipeline as a real notification.
 
 
-        Privacy: only the token address leaves your phone. Message text and screenshots are
-        read on the device and are never uploaded or logged. No accounts, no ads, no
+        Privacy: to check a token, only its address is sent to the Sniff server. Message text
+        and screenshots are read on the device and are never uploaded or logged. No accounts, no ads, no
         analytics trackers.
 
 

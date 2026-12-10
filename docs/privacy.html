@@ -30,7 +30,7 @@
     <ul>
       <li><strong>Only the token address leaves your phone.</strong> When Sniff finds a token address, it sends just that address to the Sniff server to get a verdict.</li>
       <li><strong>Your messages and screenshots stay on your phone.</strong> The text of notifications, shared text and screenshots is read on the device to find a token address. It is never uploaded and never written to logs.</li>
-      <li><strong>Your wallet address is sent only when you act.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy or sell a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter. When you open My wallet, your public wallet address is sent to show your balances, your .skr name and your Seeker status. While a wallet is connected, Sniff asks a public Solana RPC node (api.mainnet-beta.solana.com) for your balance of each token you view, so it can show a Sell button.</li>
+      <li><strong>When your wallet address is sent.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy or sell a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter. When you open My wallet, your public wallet address is sent to show your balances, your .skr name and your Seeker status. While a wallet is connected, Sniff asks a public Solana RPC node (api.mainnet-beta.solana.com) for your balance of each token you view, so it can show a Sell button.</li>
       <li><strong>Your private keys never reach Sniff.</strong> Signing happens in your wallet app (for example Seed Vault on Seeker). Sniff only receives the signed result.</li>
     </ul>
 
@@ -63,7 +63,7 @@
     <ul>
       <li><strong>Verdict cache.</strong> Verdicts and market data are cached by token address for a few minutes. The cache contains no information about you.</li>
       <li><strong>Votes.</strong> For each vote the server stores the token address, the vote and the voting wallet address; for Seeker Genesis Token holders also the Genesis Token mint, so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
-      <li><strong>Wallet lookups.</strong> My wallet balances (1 minute), Seeker status (10 minutes) and .skr names (24 hours) are cached by public wallet address, then expire.</li>
+      <li><strong>Wallet lookups.</strong> My wallet balances (1 minute), Seeker status (10 minutes) and .skr names (24 hours) are cached by public wallet address. Balances and Seeker status may be kept up to one hour longer, so that an earlier answer can still be shown when the Solana RPC provider or CoinGecko is unreachable. Then they expire.</li>
       <li><strong>Vote nonces.</strong> The one-time code issued before each vote is tied to your wallet address and expires after five minutes.</li>
     </ul>
     <ul>

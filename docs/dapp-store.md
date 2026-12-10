@@ -247,8 +247,9 @@ exported). Re-run `processReleaseMainManifest` on the build you submit:
    for addresses, and the message text stays on your phone") and the privacy policy. Do not
    widen the default allow-list beyond chat apps and browsers.
 4. **Named tokens in screenshots.** The store screenshots show real tokens rated Danger (Saturn
-   $STRN in the alert and sheet; Tiger Kumar in the live demo and watchlist). That is the app's normal output and is labelled as data, but if a reviewer objects,
-   regenerate the screenshots on a fixture or a clearly dead token.
+   $STRN in the alert and sheet; Tiger Kumar in the widget under the alert, the live demo and
+   the watchlist). That is the app's normal output and is labelled as data, but if a reviewer
+   objects, regenerate the screenshots on a fixture or a clearly dead token.
 5. **Trading.** Buying and selling through Jupiter is non-custodial and signed in the user's
    wallet, so no financial-services licence documentation should apply. Keep the "not financial
    advice" wording and never market the verdict as a "safe to buy" signal.

@@ -11,7 +11,7 @@ Sniff is a native Android app for the Solana Seeker that turns any Solana token 
 5. Type `bonk` in the home field: the real Bonk comes first; copies that reuse its ticker or name are labelled **Look-alike of $Bonk**, or **Not the real $Bonk** when their own quick check found no red flags (both in the warning colour).
 6. Optional: tap **Vote scam** (or **Vote** on the alert), connect a wallet (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet) and sign. A vote is a signed message: no transaction, no SOL needed.
 
-**Links:** [README](https://github.com/Magurin/sniff#readme) · demo video: <video link>
+**Links:** [README](https://github.com/Magurin/sniff#readme) · demo video: VIDEO_URL
 
 **What's new in 0.5.1**
 - Search puts the real token first: the CoinGecko-listed exact match ranks above copies that claim huge reserves, and fakes go last.
