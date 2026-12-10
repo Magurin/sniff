@@ -7,7 +7,7 @@ CG_PLAN=pro
 CG_ANALYST=0
 # Optional: free key from developers.jup.ag (raises Jupiter limit from 0.5 to 1 req/s).
 JUPITER_API_KEY=
-# Optional: mainnet RPC for Seeker Genesis Token checks. Empty = votes are counted as unverified.
+# Recommended: mainnet RPC for Genesis Token checks, My wallet and Seeker status. Empty = votes are stored as unverified, .skr names use PublicNode, and My wallet holdings and Seeker status fail (public RPCs refuse Workers).
 SOLANA_RPC_URL=
 # Optional: HMAC key for vote nonces and swap order ids. Empty = derived from COINGECKO_API_KEY (or a dev key).
 NONCE_SECRET=

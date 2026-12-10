@@ -44,7 +44,7 @@ and reviewer testing instructions. Copy from it into the portal.
 | Public support channel | https://github.com/Magurin/sniff/issues | linked from the website footer and in the reviewer notes |
 | App icon | `docs/brand/icon-512.png` | 512×512, opaque (no alpha channel), as required |
 | Banner | `docs/brand/banner-1200x600.png` | 1200×600, as required |
-| Screenshots | `publishing/media/screenshot-1…6-*.png` | 6 images (4–8 required), all 1080×1920 (9:16), 100–470 KB each (limit 3 MB). Rebuild with `publishing/make-media.ps1` |
+| Screenshots | `publishing/media/screenshot-1…6-*.png` | 6 images (4–8 required), all 1080×1920 (9:16), about 300–900 KB each (limit 3 MB). Rebuild with `publishing/make-media.ps1` |
 | Feature graphic | not made | optional (1200×1200), only for Editor's Choice |
 | Preview video | not made | optional (`.mp4`, ≤ 30 MB, 1080p recommended) |
 | Reviewer testing instructions | `config.yaml` → `testing_instructions` | ready: onboarding → live demo, other capture paths, why Notification access is needed |
@@ -81,8 +81,8 @@ cd android
 "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | head -5
 ```
 
-`apksigner` must print your release certificate, not "Android Debug". `aapt2` must show
-`package: name='app.sniff' versionCode='6' versionName='0.5.0'` for the 0.5.0 submission (or later).
+`apksigner` must print your release certificate, not "Android Debug". `versionCode`/`versionName` in
+`aapt2 dump badging` must match `android/app/build.gradle.kts` for the build you submit.
 
 **Signing key, read this before you submit:**
 
@@ -200,7 +200,7 @@ use Store Listing → publish. That creates a release with the same APK and goes
 
 Checked against the merged release manifest of v0.3.0 (`processReleaseMainManifest`) and the source
 manifest of 0.5.x, which is unchanged since 0.4.0 added the home-screen widget receiver (not
-exported). Re-run `processReleaseMainManifest` on the 0.5.0 build before submitting:
+exported). Re-run `processReleaseMainManifest` on the build you submit:
 
 - **SDK levels:** `minSdk 26`, `targetSdk 37`, `compileSdk 37`. That is the newest platform, so no
   target-SDK requirement applies.
@@ -246,8 +246,8 @@ exported). Re-run `processReleaseMainManifest` on the 0.5.0 build before submitt
    in `testing_instructions`, onboarding ("Android shows a strong warning here: Sniff only looks
    for addresses, and the message text stays on your phone") and the privacy policy. Do not
    widen the default allow-list beyond chat apps and browsers.
-4. **Named tokens in screenshots.** The store screenshots show a real token ("Tiger Kumar") rated
-   Danger. That is the app's normal output and is labelled as data, but if a reviewer objects,
+4. **Named tokens in screenshots.** The store screenshots show real tokens rated Danger (Saturn
+   $STRN in the alert and sheet; Tiger Kumar in the live demo and watchlist). That is the app's normal output and is labelled as data, but if a reviewer objects,
    regenerate the screenshots on a fixture or a clearly dead token.
 5. **Trading.** Buying and selling through Jupiter is non-custodial and signed in the user's
    wallet, so no financial-services licence documentation should apply. Keep the "not financial
@@ -256,7 +256,7 @@ exported). Re-run `processReleaseMainManifest` on the 0.5.0 build before submitt
    resources, so the v0.3.0 APK claimed 86 locales (`aapt2 dump badging`). **Addressed:**
    `android/app/build.gradle.kts` now sets `androidResources { localeFilters += listOf("en") }`,
    and `config.yaml` keeps the `locales: [en-US]` override for the legacy CLI. Check the
-   `locales` line of `aapt2 dump badging` on the 0.5.0 build.
+   `locales` line of `aapt2 dump badging` on the build you submit.
 7. **The publisher wallet and the signing key are single points of failure.** Back both up before
    the first submission (see above).
 
