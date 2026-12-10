@@ -27,6 +27,13 @@ class ShareTextTest {
         assertTrue(ShareText.message(v).lines().first().endsWith("(4 checks run)"))
     }
 
+    @Test fun countIsNotRepeatedWhenTheHeadlineSaysIt() {
+        val base = Fixtures.verdict("no-red-flags")
+        val v = base.copy(verdict = base.verdict.copy(headline = "No red flags in 4 checks"))
+        assertNull(ShareText.countLine(v))
+        assertEquals("\$${v.token.symbol}: No red flags — No red flags in 4 checks", ShareText.message(v).lines().first())
+    }
+
     @Test fun statsRowAgesThePoolAgainstAsOf() {
         val v = Fixtures.verdict("danger")
         val stats = ShareText.stats(v).toMap()

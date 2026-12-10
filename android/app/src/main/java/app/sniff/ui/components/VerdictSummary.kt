@@ -112,6 +112,25 @@ object VerdictSummary {
 
     fun count(v: VerdictResponse): VerdictCount? = count(v.verdict.level, v.signals)
 
+    /**
+     * [count] for the hero, share card and share text: null when the headline already says it
+     * ("No red flags in 15 checks" next to a big "15 checks run" read the same fact twice).
+     */
+    fun heroCount(level: VerdictLevel, headline: String, signals: List<Signal>): VerdictCount? {
+        val c = count(level, signals) ?: return null
+        val said = Regex("""(?<![\d.,])${c.number}\s+(?:red flags?|checks?)\b""", RegexOption.IGNORE_CASE)
+        return if (said.containsMatchIn(headline)) null else c
+    }
+
+    fun heroCount(v: VerdictResponse): VerdictCount? = heroCount(v.verdict.level, v.verdict.headline, v.signals)
+
+    /**
+     * Whether a verdict that just landed should be felt (one haptic tick): the first level shown,
+     * or a change of level (the full check escalating the quick one). Never for UNKNOWN.
+     */
+    fun buzzOnArrival(previous: VerdictLevel?, current: VerdictLevel?): Boolean =
+        current != null && current != VerdictLevel.UNKNOWN && current != previous
+
     fun checksRun(n: Int): String = if (n == 1) "check run" else "checks run"
 
     fun redFlagsLabel(n: Int): String = if (n == 1) "red flag" else "red flags"
