@@ -11,6 +11,10 @@ export const TTL = {
   search: 300,
   walletTokens: 60,
   name: 24 * 3600,
+  /** v1.3 Seeker status (Genesis Token, SKR balance, .skr name) per wallet. */
+  seeker: 600,
+  /** SKR's USD price, shared by every wallet's Seeker status. */
+  skrPrice: 300,
   /** Responses built from partial upstream data. */
   partial: 30,
 } as const;

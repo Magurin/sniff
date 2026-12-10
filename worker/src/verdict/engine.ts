@@ -1,5 +1,5 @@
 import { fixed, num, sig as sigDigits } from "../lib/num";
-import { sellImpactPct } from "./pools";
+import { exitImpactPct } from "./pools";
 import { coinIdOf, FAST_SIGNALS, FULL_SIGNALS, isEstablished, isIssuerBacked, realLiquidityUsd, type Facts } from "./signals";
 
 export { ESTABLISHED_POOL, isEstablished, isIssuerBacked, isListed } from "./signals";
@@ -293,8 +293,8 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = fa
     },
     signals: sorted.map(({ headline: _h, ...s }) => s),
     exit: {
-      impactPct100: fixed(p ? sellImpactPct(p.tokenLiqUsd, 100) : null),
-      impactPct1000: fixed(p ? sellImpactPct(p.tokenLiqUsd, 1000) : null),
+      impactPct100: fixed(p ? exitImpactPct(p, 100) : null),
+      impactPct1000: fixed(p ? exitImpactPct(p, 1000) : null),
     },
     community: { ...EMPTY_COMMUNITY },
     attribution: { ...ATTRIBUTION },

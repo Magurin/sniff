@@ -170,6 +170,8 @@ export interface FakeRpc {
   refuse: string[];
   /** method -> forced HTTP status */
   fail: Record<string, number>;
+  /** Synthetic answers, tried before the recordings: return a JSON-RPC `result`, or undefined to fall through. */
+  answer?: (method: string, params: any) => unknown;
 }
 
 /** Replays test/fixtures/rpc/recorded.json, keyed by method and exact params. */
@@ -186,6 +188,8 @@ export function fakeRpc(): FakeRpc {
       if (fake.refuse.some((r) => url.startsWith(r)))
         return json({ jsonrpc: "2.0", error: { code: 403, message: "Your IP or provider is blocked from this endpoint" }, id: p.id }, 403);
       if (fake.fail[p.method]) return json({ error: "injected" }, fake.fail[p.method]);
+      const made = fake.answer?.(p.method, p.params);
+      if (made !== undefined) return json({ jsonrpc: "2.0", result: made, id: p.id });
       const hit = recorded[`${p.method} ${JSON.stringify(p.params)}`];
       if (!hit) return json({ jsonrpc: "2.0", error: { code: -32601, message: `not recorded: ${p.method}` }, id: p.id });
       return json({ ...hit, id: p.id });

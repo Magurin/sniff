@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeBase58 } from "../src/lib/base58";
-import { toUi } from "../src/routes/swap";
+import { MAX_BUY_SKR_RAW, toUi } from "../src/routes/swap";
+import { SKR_MINT } from "../src/solana/seeker";
 import { harness, MINTS } from "./helpers";
 
 const TAKER = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -104,6 +105,100 @@ describe("GET /v1/swap/order v1.1 fields", () => {
     const j = jupiter(() => ({ body: bare }));
     const body = (await (await harness({ jupiter: j.fetchFn }).get(`/v1/swap/order?mint=${MINTS.bonk}&lamports=10000000&taker=${TAKER}`)).json()) as any;
     expect(body).toMatchObject({ inputMint: "So11111111111111111111111111111111111111112", outputMint: MINTS.bonk, inAmount: "10000000", minOutAmount: null, minOutAmountUi: null, slippageBps: null });
+  });
+});
+
+describe("GET /v1/swap/order paid with SKR (v1.3)", () => {
+  const WSOL = "So11111111111111111111111111111111111111112";
+  const SKR_ORDER = { ...ORDER_OK, inputMint: SKR_MINT, inAmount: "2500000000", requestId: "req-skr" };
+  const url = (qs: string) => `/v1/swap/order?mint=${MINTS.bonk}&taker=${TAKER}&${qs}`;
+
+  it("sends SKR as Jupiter's inputMint with the raw amount; same response shape, inLamports 0", async () => {
+    const j = jupiter(() => ({ body: SKR_ORDER }));
+    const r = await harness({ jupiter: j.fetchFn }).get(url(`inputMint=${SKR_MINT}&amount=2500000000`));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({
+      requestId: expect.stringMatching(/^req-skr\.\d+\.[\w-]{22}$/),
+      transaction: "AQAAAA==",
+      lastValidBlockHeight: "312345678",
+      inLamports: "0",
+      outAmount: "98765432100",
+      outAmountUi: "987654.321",
+      priceImpactPct: "0.0123",
+      feeBps: 10,
+      router: "metis",
+      inputMint: SKR_MINT,
+      outputMint: MINTS.bonk,
+      inAmount: "2500000000",
+      minOutAmount: "98271604939",
+      minOutAmountUi: "982716.04939",
+      slippageBps: 50,
+    });
+    expect(Object.fromEntries(j.calls[0]!.url.searchParams)).toEqual({ inputMint: SKR_MINT, outputMint: MINTS.bonk, amount: "2500000000", taker: TAKER });
+  });
+
+  it("explicit wSOL inputMint is the default SOL order", async () => {
+    const j = jupiter(() => ({ body: ORDER_OK }));
+    const r = await harness({ jupiter: j.fetchFn }).get(url(`inputMint=${WSOL}&lamports=10000000`));
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as any).inLamports).toBe("10000000");
+    expect(j.calls[0]!.url.searchParams.get("inputMint")).toBe(WSOL);
+  });
+
+  it("an SKR order executes only for the wallet it was built for", async () => {
+    const j = jupiter((u) => (u.pathname.endsWith("/order") ? { body: SKR_ORDER } : { body: { status: "Success", signature: "5sig" } }));
+    const h = harness({ jupiter: j.fetchFn });
+    const { requestId } = (await (await h.get(url(`inputMint=${SKR_MINT}&amount=2500000000`))).json()) as any;
+    expect((await h.post("/v1/swap/execute", { requestId, signedTransaction: signedTx(MINTS.jup) })).status).toBe(400);
+    const ok = await h.post("/v1/swap/execute", { requestId, signedTransaction: signedTx(TAKER) });
+    expect(ok.status).toBe(200);
+    const exec = j.calls.find((c) => c.url.pathname.endsWith("/execute"))!;
+    expect(JSON.parse(String(exec.init?.body)).requestId).toBe("req-skr");
+  });
+
+  it("caps an SKR buy at 1,000,000 SKR", async () => {
+    const h = harness({ jupiter: jupiter(() => ({ body: SKR_ORDER })).fetchFn });
+    expect(MAX_BUY_SKR_RAW).toBe(1_000_000_000_000n);
+    expect((await h.get(url(`inputMint=${SKR_MINT}&amount=${MAX_BUY_SKR_RAW}`))).status).toBe(200);
+    const r = await h.get(url(`inputMint=${SKR_MINT}&amount=${MAX_BUY_SKR_RAW + 1n}`));
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as any).error.message).toMatch(/1,000,000 SKR/);
+  });
+
+  it.each([
+    [`inputMint=${MINTS.usdc}&amount=1000`], // only wSOL or SKR
+    [`inputMint=${MINTS.usdc}&lamports=1000`],
+    [`inputMint=SKR&amount=1000`], // the mint, not a symbol
+    [`inputMint=${SKR_MINT}`], // amount missing
+    [`inputMint=${SKR_MINT}&amount=0`],
+    [`inputMint=${SKR_MINT}&amount=1.5`],
+    [`inputMint=${SKR_MINT}&lamports=1000`], // lamports do not apply to SKR
+    [`inputMint=${SKR_MINT}&amount=1000&lamports=1000`],
+  ])("bad params %s -> 400, Jupiter not called", async (qs) => {
+    const j = jupiter(() => ({ body: SKR_ORDER }));
+    const r = await harness({ jupiter: j.fetchFn }).get(url(qs));
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as any).error.code).toBe("BAD_REQUEST");
+    expect(j.calls).toEqual([]);
+  });
+
+  it("buying SKR with SKR -> 400", async () => {
+    const r = await harness({ jupiter: jupiter(() => ({ body: SKR_ORDER })).fetchFn }).get(`/v1/swap/order?mint=${SKR_MINT}&taker=${TAKER}&inputMint=${SKR_MINT}&amount=1000`);
+    expect(r.status).toBe(400);
+  });
+
+  it.each([
+    [1, "metis", 409, "INSUFFICIENT_SOL", /Not enough SKR/],
+    [1, "jupiterz", 409, "INSUFFICIENT_SOL", /Not enough SKR/],
+    [2, "metis", 409, "INSUFFICIENT_SOL", /SOL to pay network fees/],
+    [2, "jupiterz", 502, "UPSTREAM", /code 2/],
+  ])("errorCode %s from %s -> %s %s", async (code, router, status, err, msg) => {
+    const j = jupiter(() => ({ body: { ...SKR_ORDER, transaction: "", router, errorCode: code, errorMessage: "Insufficient balance" } }));
+    const r = await harness({ jupiter: j.fetchFn }).get(url(`inputMint=${SKR_MINT}&amount=1000`));
+    expect(r.status).toBe(status);
+    const e = ((await r.json()) as any).error;
+    expect(e.code).toBe(err);
+    expect(e.message).toMatch(msg);
   });
 });
 

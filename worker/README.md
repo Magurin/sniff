@@ -2,8 +2,8 @@
 
 Cloudflare Worker behind the Sniff Android app. It turns a Solana token or pool address into an
 explainable verdict built on CoinGecko onchain data, lists trending, new, searched and held tokens with
-their verdict level, records signed community votes, resolves `.skr` names, and proxies Jupiter buys and
-sells. The CoinGecko key lives only in Worker secrets.
+their verdict level, records signed community votes, resolves `.skr` names and a wallet's Seeker status
+(Genesis Token, SKR), and proxies Jupiter buys (paid in SOL or SKR) and sells. The CoinGecko key lives only in Worker secrets.
 
 Stack: Hono, TypeScript, vitest. The Workers Cache API caches short-lived responses, KV keeps
 long-lived data (decimals, `.skr` names), D1 stores votes and used vote nonces, the Workers Rate
@@ -34,7 +34,7 @@ shapes, about 30 requests per minute). That fallback is for development only.
 | `CG_PLAN` | var | `pro` (default): `pro-api.coingecko.com` with `x-cg-pro-api-key`. `demo`: `api.coingecko.com` with `x-cg-demo-api-key`. |
 | `CG_ANALYST` | var | `1` turns on the Analyst-only endpoints (top holders, holders chart, top traders, token trades, liquidity events). Off by default: `full` depth then runs on the base signals. |
 | `JUPITER_API_KEY` | secret, optional | Sent as `x-api-key`. Raises Jupiter's limit from 0.5 to 1 request per second. |
-| `SOLANA_RPC_URL` | secret, recommended | Mainnet RPC (e.g. Helius) for wallet balances, `.skr` names and the Seeker Genesis Token check. Without it, votes count as unverified, `.skr` names fall back to public endpoints, and `/wallet/{address}/tokens` returns `502`: `api.mainnet-beta.solana.com` refuses requests from Workers (it blocks the `CF-Worker` header, under `wrangler dev` too) and PublicNode, the second fallback, blocks `getTokenAccountsByOwner`. |
+| `SOLANA_RPC_URL` | secret, recommended | Mainnet RPC (e.g. Helius) for wallet balances, `.skr` names and the Seeker Genesis Token check. Without it, votes count as unverified, `.skr` names fall back to public endpoints, `/seeker/{wallet}` reports no Genesis Token, and `/wallet/{address}/tokens` and `/seeker/{wallet}` return `502`: `api.mainnet-beta.solana.com` refuses requests from Workers (it blocks the `CF-Worker` header, under `wrangler dev` too) and PublicNode, the second fallback, blocks `getTokenAccountsByOwner`. |
 | `RATE_LIMIT_PER_MIN` | var | Default-bucket limit used only when the `RATE_LIMITER` binding is missing. |
 | `CG_DAILY_BUDGET` | var | CoinGecko calls per UTC day before the breaker refuses new ones (default 15000; Analyst gives 500k credits a month). |
 | `SUBREQUEST_LIMIT` | var | Subrequests (fetch + Cache API calls) one request may make: 50 on Workers Free (default), 1000 on Paid. Cache API reads and writes are skipped near the limit. |
@@ -44,7 +44,7 @@ shapes, about 30 requests per minute). That fallback is for development only.
 
 `src/lib/cache.ts` keeps the `get`/`put` interface and routes each key by prefix:
 
-- Verdicts, chart, holders, activity, discover, search and wallet lists go to the Cache API
+- Verdicts, chart, holders, activity, discover, search, wallet lists and Seeker status go to the Cache API
   (`caches.default`, synthetic `https://cache.sniff.internal/<key>` URLs): no write quota. Entries are
   kept 1 h past their TTL; when the producer fails with `UPSTREAM` or `RATE_LIMITED` the last copy is
   served with top-level `"stale": true` (contract v1.2). The Cache API is per data center.
@@ -61,7 +61,7 @@ shapes, about 30 requests per minute). That fallback is for development only.
 
 Key: client IP (IPv6 by its /64) plus the `X-Sniff-Install` id when sent. Buckets, per minute
 (`BUCKETS` in `src/lib/ratelimit.ts`, one Rate Limiting binding each in `wrangler.jsonc`): default 60;
-expensive on a cache miss (`/wallet/{address}/tokens`, `/search`, `/verdict?depth=full`, `/watch/check`)
+expensive on a cache miss (`/wallet/{address}/tokens`, `/seeker/{wallet}`, `/search`, `/verdict?depth=full`, `/watch/check`)
 20; `/swap/order` and `/swap/sell` 10; `/swap/execute` 5; `/auth/nonce` 5; `/img` 300. With an install
 id, the IP also has ceilings of 240 (all routes) and 60 (the costly buckets), so rotating ids does not
 multiply the quota. A failing binding lets the request through and logs a warning.
@@ -104,7 +104,9 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | GET | `/v1/wallet/{address}/tokens` | 60 s |
 | POST | `/v1/watch/check` | per mint: last verdict kept 7 days, recomputed on a move or after 6 h |
 | GET | `/v1/name/{address}` | 1 day |
+| GET | `/v1/seeker/{wallet}` | 10 min (30 s when the SKR price or the name lookup failed) |
 | GET | `/v1/swap/order?mint&lamports&taker` | none |
+| GET | `/v1/swap/order?mint&inputMint=SKR…&amount&taker` | none |
 | GET | `/v1/swap/sell?mint&amount&taker` | none |
 | POST | `/v1/swap/execute` | none |
 
@@ -118,7 +120,8 @@ nonce into `used_nonces` (insert-if-absent, so it stays single use); expired row
 Swaps: `requestId` returned by `/swap/order` and `/swap/sell` is Jupiter's id wrapped as
 `<id>.<expiry>.<HMAC(id|taker|expiry)>` (opaque to clients, valid 3 minutes). `/swap/execute` reads the
 taker from the signed transaction's fee payer and answers `400 BAD_REQUEST "Unknown or expired order."`
-for anything else, without calling Jupiter. Buys are capped at 100 SOL; `/execute` waits up to 55 s.
+for anything else, without calling Jupiter. Buys are capped at 100 SOL, or 1,000,000 SKR when paid with
+SKR; `/execute` waits up to 55 s.
 
 `fast` makes 2 CoinGecko calls (token with top pools, token info), plus one `/coins/{id}` call
 (cached a day) for a CoinGecko-listed token whose main pool is younger than 30 days or which keeps a
@@ -180,6 +183,32 @@ calls are retried; a refused call degrades like a failed one.
   `/swap/sell` also return `inputMint`, `outputMint`, `inAmount`, `minOutAmount`/`minOutAmountUi`
   (Jupiter `otherAmountThreshold`) and `slippageBps`. On a sell, Jupiter's balance errors name the
   missing asset (the token, or SOL for fees) and map to `INSUFFICIENT_SOL`.
+
+### Seeker (contract v1.3)
+
+- `/seeker/{wallet}` (`src/routes/seeker.ts`): `genesis` is the Genesis Token check used for verified
+  votes (`@solana-mobile/skr-genesis-token`, needs `SOLANA_RPC_URL`; without it `holder` is `false`).
+  `skr` is the SKR balance (`SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3`, 6 decimals) from one
+  `getTokenAccountsByOwner` call with a `mint` filter (`jsonParsed`; the filter covers whichever token
+  program owns the mint), summed over accounts, `null` when zero. It is priced with CoinGecko
+  `/tokens/{SKR}` (price cached 5 min for all wallets; `valueUsd: null` if CoinGecko fails). `skrName`
+  reuses `/name/{address}` and its 1-day cache; a failed name lookup gives `null`. A failed Genesis
+  Token or balance call is `502 UPSTREAM` (a wrong badge would mislead); a stale copy is then served
+  with `"stale": true` when there is one. Example:
+
+  ```json
+  { "wallet": "2c43Cag8oYcLKdSDKde9dj632LpejDAXB6DF32z9Ef7P",
+    "genesis": { "holder": true, "mint": "Bb3NXZzakWbXeC1Jf2R4GZeYQ3C6EhT7zYg5oQbHbJ4n" },
+    "skr": { "amountUi": "6.756479", "amountRaw": "6756479", "valueUsd": "0.06" },
+    "skrName": "beeman.skr",
+    "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" } }
+  ```
+- `/swap/order?inputMint=SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3&amount=<raw SKR>&mint&taker` buys
+  `mint` with SKR. `inputMint` accepts only wSOL (the default, with `lamports`) and the SKR mint (with
+  `amount`; `lamports` is then rejected, as is buying SKR itself). The response has the same shape:
+  `inputMint` and `inAmount` are SKR, `inLamports` is `"0"`. The order is bound to the taker like a
+  SOL buy. Jupiter's balance errors map to `INSUFFICIENT_SOL` with "Not enough SKR in the wallet for
+  this amount." (code 1) or "Not enough SOL to pay network fees." (code 2).
 
 ## How the CoinGecko API is used
 
@@ -254,7 +283,9 @@ Combining the signals into a level:
 
 Main pool: the deepest pool by `reserve_in_usd` whose two sides are not wildly lopsided. A pool with a side ≥ $10k and the other side under 2% of it counts as a fake reserve and is skipped, as with USDC's top pools. Bonding-curve venues are exempt. The previous verdict's main pool is kept unless another pool is at least 1.5× deeper. `market.liquidityUsd` never includes a fake reserve.
 
-Exit cost: the constant-product estimate `impact = x / (pool token side + x)` on the main pool. For concentrated-liquidity pools this is an approximation.
+Exit cost: `impact = x / (Q + x)` for a sell worth `x`, where `Q` is the main pool's SOL/USDC side. In a constant-product pool both sides are worth the same, so this is the exact constant-product impact; in the concentrated-liquidity pools common on Solana the sides differ, and only the quote side at and below the price absorbs a sell, so `Q` is what bounds it (the token side misread lopsided pools both ways). Bonding curves price over virtual reserves and keep the token side. Without composition data, half the reserve.
+
+Drained pools: when a pool's two sides together hold under 10% of `reserve_in_usd`, the reserve figure is out of date (seen on PumpSwap pools after the liquidity was withdrawn: $13k–90k listed, a few thousand lamports in the vaults on chain), and the pool counts what its sides hold; `liquidity` says the listed reserve is out of date.
 
 ## Backtest
 

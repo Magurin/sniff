@@ -132,6 +132,14 @@ const SHAPES = {
   watch: obj({ items: arr(watchItem), attribution: ATTR }),
   wallet: obj({ wallet: str, items: arr(walletItem), truncated: bool, attribution: ATTR }),
   name: obj({ address: str, skr: nullable(str) }),
+  // v1.3
+  seeker: obj({
+    wallet: str,
+    genesis: obj({ holder: bool, mint: nullable(str) }),
+    skr: nullable(obj({ amountUi: decStr, amountRaw: rawInt, valueUsd: nullable(decStr) })),
+    skrName: nullable(str),
+    attribution: ATTR,
+  }),
 };
 
 /** Contract violations of a v1.1 list/name response (empty = valid). */

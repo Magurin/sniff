@@ -11,8 +11,8 @@ import { isAddress } from "../lib/base58";
 import { TTL } from "../lib/cache";
 import { ApiError } from "../lib/errors";
 import { isoNow } from "../lib/num";
-import { skrNameOf } from "../solana/names";
-import { RpcError, rpcUrlsOf } from "../solana/rpc";
+import { cachedSkrName } from "../solana/names";
+import { RpcError } from "../solana/rpc";
 import { ATTRIBUTION } from "../verdict/types";
 
 export const listRoutes = new Hono<{ Bindings: Env; Variables: AppVars }>();
@@ -92,20 +92,11 @@ listRoutes.get("/wallet/:address/tokens", async (c) => {
 });
 
 listRoutes.get("/name/:address", async (c) => {
-  const s = c.var.services;
   const address = addressParam(c.req.param("address"));
-  const key = `name:${address}`;
-  const cached = await s.cache.get<{ address: string; skr: string | null }>(key);
-  if (cached) return c.json(cached);
-
-  let skr: string | null;
   try {
-    skr = await skrNameOf(s.fetch, rpcUrlsOf(s.env), address);
+    return c.json(await cachedSkrName(c.var.services, address));
   } catch (e) {
     // Never echo RPC error text verbatim: it can carry the provider URL.
     throw new ApiError("UPSTREAM", e instanceof RpcError ? e.message : "Name lookup failed.");
   }
-  const body = { address, skr };
-  await s.cache.put(key, body, TTL.name);
-  return c.json(body);
 });

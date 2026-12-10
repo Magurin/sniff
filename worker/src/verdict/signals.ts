@@ -11,7 +11,7 @@ import type {
 } from "../coingecko/types";
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
 import type { CoinMeta } from "./coins";
-import { realReserveUsd, sellImpactPct, type PoolView } from "./pools";
+import { exitImpactPct, realReserveUsd, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
 export type InfoAttrs = TokenInfoResponse["data"]["attributes"];
@@ -304,10 +304,12 @@ export function liquidity(f: Facts): RichSignal | null {
   if (spread !== null) {
     return grade(spread, `Its pools hold ${usdShort(spread)} in total; the largest one holds ${usdShort(p.reserveUsd)}.`, "its pools");
   }
-  const impact = sellImpactPct(p.tokenLiqUsd, 1000);
+  const impact = exitImpactPct(p, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
   const where = curve ? "its bonding curve" : "the main pool";
-  return grade(p.reserveUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.reserveUsd)}${tail}.`, where);
+  // The listed reserve outlived a withdrawal: say so, since other apps may still show it.
+  const stale = p.drained ? ` (its listed reserve of ${usdShort(num(p.attrs.reserve_in_usd) ?? 0)} is out of date: the pool was emptied)` : "";
+  return grade(p.reserveUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.reserveUsd)}${stale}${tail}.`, where);
 
   function grade(usd: number, detail: string, where: string): RichSignal {
     const v = usdShort(usd);
@@ -530,8 +532,8 @@ export function bondingCurve(f: Facts): RichSignal | null {
 export function exitCost(f: Facts): RichSignal | null {
   const p = f.mainPool;
   if (!p) return null;
-  const i1000 = sellImpactPct(p.tokenLiqUsd, 1000);
-  const i100 = sellImpactPct(p.tokenLiqUsd, 100);
+  const i1000 = exitImpactPct(p, 1000);
+  const i100 = exitImpactPct(p, 100);
   if (i1000 === null || i100 === null) return null;
   const v = pctShort(i1000);
   const detail = `Selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}.`;

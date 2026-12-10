@@ -28,6 +28,8 @@ describe("bucketOf", () => {
     ["/v1/search", undefined, "expensive"],
     ["/v1/wallet/abc/tokens", undefined, "expensive"],
     ["/v1/watch/check", undefined, "expensive"],
+    ["/v1/seeker/abc", undefined, "expensive"],
+    ["/v1/seeker/abc/", undefined, "expensive"],
     ["/v1/discover", undefined, "default"],
     ["/v1/swap/order", undefined, "swapOrder"],
     ["/v1/swap/sell", undefined, "swapOrder"],

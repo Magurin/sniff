@@ -5,6 +5,7 @@ import { rateLimit } from "./lib/ratelimit";
 import { flagRoutes } from "./routes/flags";
 import { imgRoutes } from "./routes/img";
 import { listRoutes } from "./routes/lists";
+import { seekerRoutes } from "./routes/seeker";
 import { swapRoutes } from "./routes/swap";
 import { tokenRoutes } from "./routes/token";
 import { forRequest, makeServices, type ServiceOverrides, type Services } from "./services";
@@ -81,6 +82,7 @@ export function createApp(overrides: ServiceOverrides = {}) {
   app.route("/v1", flagRoutes);
   app.route("/v1/swap", swapRoutes);
   app.route("/v1", listRoutes);
+  app.route("/v1/seeker", seekerRoutes);
 
   app.notFound((c) => c.json(errorBody("NOT_FOUND", "No such endpoint."), 404));
   app.onError((err, c) => {

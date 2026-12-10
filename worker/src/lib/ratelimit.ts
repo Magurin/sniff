@@ -58,7 +58,7 @@ export function bucketOf(path: string, query: (k: string) => string | undefined)
   if (p === "/v1/auth/nonce") return "nonce";
   if (p === "/v1/swap/order" || p === "/v1/swap/sell") return "swapOrder";
   if (p === "/v1/swap/execute") return "swapExecute";
-  if (p === "/v1/search" || p === "/v1/watch/check" || /^\/v1\/wallet\/[^/]+\/tokens$/.test(p)) return "expensive";
+  if (p === "/v1/search" || p === "/v1/watch/check" || /^\/v1\/wallet\/[^/]+\/tokens$/.test(p) || /^\/v1\/seeker\/[^/]+$/.test(p)) return "expensive";
   if (/^\/v1\/token\/[^/]+\/verdict$/.test(p) && query("depth") === "full") return "expensive";
   return "default";
 }
