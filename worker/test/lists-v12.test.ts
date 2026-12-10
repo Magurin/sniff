@@ -7,13 +7,13 @@ import { describe, expect, it } from "vitest";
 import type { PoolResource } from "../src/coingecko/types";
 import { SUBREQUEST_BUDGET, withBudget } from "../src/lists/budget";
 import { newPoolRejection } from "../src/lists/discover";
-import type { SearchGroup, TokenListItem } from "../src/lists/items";
+import { LAZY_LEVELS_MAX, type SearchGroup, type TokenListItem } from "../src/lists/items";
 import { gradeTargets, markLookalikes, normName, type SearchItem } from "../src/lists/search";
 import { moveScore, WATCH_RECOMPUTE_MAX, WATCH_STALE_SEC } from "../src/lists/watch";
 import { WALLET_LEVELS } from "../src/lists/wallet";
 import { makeServices } from "../src/services";
 import { shapeErrors } from "./contract";
-import { FIXTURES, fixture, harness, MINTS, TEST_RPC, WALLET } from "./helpers";
+import { FIXTURES, fixture, harness, MINTS, route, TEST_RPC, WALLET } from "./helpers";
 
 const V12_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_V12"), "utf8").trim());
 const WATCH_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_WATCH"), "utf8").trim());
@@ -74,7 +74,8 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
 
     const raw = fixture("lists", "megafilter");
     const pools = new Map<string, PoolResource>(raw.data.map((p: PoolResource) => [p.attributes.address, p]));
-    expect(body.items.length).toBeGreaterThan(10);
+    // The graded top 10 less Kumar (a cold build has no room to grade more).
+    expect(body.items.length).toBe(9);
     for (const i of body.items) {
       const p = pools.get(i.poolAddress)!;
       expect(newPoolRejection(p), i.symbol).toBeNull();
@@ -100,7 +101,43 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
     expect(body.items.map((i: any) => i.mint)).not.toContain(KUMAR);
     // Kumar's slot went to SATOSHI, the next item (not recorded, so its verdict fails and it has no level).
     expect(tokenCalls(h).filter((u) => u.includes(SATOSHI))).toHaveLength(1);
-    expect(tokenCalls(h)).toHaveLength(11);
+    expect(body.items.find((i: any) => i.mint === SATOSHI)).toMatchObject({ level: null });
+    // 11 for the top 10 and the refill, then LAZY_LEVELS_MAX more past them.
+    expect(tokenCalls(h)).toHaveLength(11 + LAZY_LEVELS_MAX);
+  });
+
+  it("past the top 10, items are graded a few per rebuild and shown only once they have a badge", async () => {
+    const h = at(V12_NOW);
+    // Only the top 10 trending tokens were recorded: the others answer with CLAUDIA's recording under their own mint.
+    const DONOR = "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM";
+    const inner = h.cg.fetch;
+    h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const m = url.match(/\/networks\/solana\/tokens\/(\w+)(\?|\/info$)/);
+      if (!m || m[1] === "multi" || route(url).label !== null) return inner(input, init);
+      h.cg.calls.push(url);
+      const res = await inner(url.replace(m[1]!, DONOR), init);
+      h.cg.calls.pop();
+      return new Response((await res.text()).split(DONOR).join(m[1]!), { status: res.status });
+    }) as typeof fetch;
+    const raw = fixture("lists", "trending_pools");
+    const listed = new Set(raw.data.map((p: any) => p.relationships.base_token.data.id.replace("solana_", ""))).size;
+    const sizes: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      h.cg.calls.length = 0;
+      const { body } = await getJson(h, "/v1/discover?list=trending");
+      sizes.push(body.items.length);
+      // Every item past the top 10 has a badge.
+      for (const it of body.items.slice(10)) expect(it.level, it.symbol).not.toBeNull();
+      // Within the Free plan's budget (≤ 45 outbound calls per request, see withBudget).
+      expect(h.cg.calls.length).toBeLessThanOrEqual(SUBREQUEST_BUDGET);
+      h.clock.now += 121_000;
+    }
+    // Cold: the top 10; then up to LAZY_LEVELS_MAX more per rebuild while their badges are kept (300 s).
+    expect(sizes[0]).toBe(10);
+    expect(sizes[1]).toBe(10 + LAZY_LEVELS_MAX);
+    expect(sizes[2]).toBe(Math.min(20, listed, 10 + 2 * LAZY_LEVELS_MAX));
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(20);
   });
 
   it("liquidity is what the pool can pay out; fake or emptied reserves leave the new list", async () => {
@@ -192,14 +229,22 @@ describe("discover badge reuse", () => {
     const first = await getJson(h, "/v1/discover?list=new");
     expect(recorded(tokenCalls(h))).toHaveLength(10);
 
-    // List cache (120 s) and verdict cache (60 s) expired: only the list is fetched again (pool checks and
-    // badges, Kumar's "left out" included, are reused).
+    // List cache (120 s) and verdict cache (60 s) expired: the top items are not graded again (pool checks and
+    // badges, Kumar's "left out" included, are reused); the spare subrequests grade items past them (lazily).
+    const top = new Set<string>(first.body.items.map((i: any) => i.mint).concat(KUMAR));
     h.clock.now += 121_000;
     h.cg.calls.length = 0;
     const second = await getJson(h, "/v1/discover?list=new");
-    expect(recorded(h.cg.calls)).toHaveLength(1);
-    expect(second.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd])).toEqual(
-      first.body.items.slice(0, 10).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd]),
+    expect(h.cg.calls.filter((u) => u.includes("/pools/megafilter"))).toHaveLength(1);
+    expect(multiCalls(h)).toEqual([]);
+    expect(h.cg.calls.filter((u) => !u.includes("/pools/megafilter") && [...top].some((m) => u.includes(m)))).toEqual([]);
+    // SATOSHI in Kumar's place (the rebuild has room for it now), then LAZY_LEVELS_MAX past the top.
+    expect(tokenCalls(h).filter((u) => u.includes(SATOSHI))).toHaveLength(1);
+    expect(tokenCalls(h).length).toBe(1 + LAZY_LEVELS_MAX);
+    // The cold build's 9 items (its top 10 less Kumar) come back as they were.
+    expect(first.body.items).toHaveLength(9);
+    expect(second.body.items.slice(0, 9).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd])).toEqual(
+      first.body.items.map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd]),
     );
 
     // Badges older than 300 s are recomputed.

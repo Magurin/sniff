@@ -303,6 +303,9 @@ export class ListMemo {
  * badge has aged out. Partial verdicts are shown but not kept.
  * With `dropUnreal`, items whose verdict finds a fake or emptied reserve are left out of the result, and the
  * next items are graded in their place.
+ * Past the first `count` (and those refills), items are graded lazily so the list carries no blank badges: an item
+ * with a kept badge shows it, up to LAZY_LEVELS_MAX more are graded while the request has subrequests to spare
+ * (their badges are kept, so the list fills up over rebuilds), and the rest are left out until they have one.
  */
 export async function addLevelsReusing<T extends TokenListItem>(
   s: Services,
@@ -312,16 +315,19 @@ export async function addLevelsReusing<T extends TokenListItem>(
   opts: { dropUnreal?: boolean } = {},
 ): Promise<T[]> {
   const unreal = new Set<string>();
-  const grade = async (item: T) => {
+  /** Applies a kept badge; false when there is none in date. */
+  const reuse = (item: T): boolean => {
     const b = memo.badge(item.mint);
-    if (b) {
-      item.level = b.level;
-      item.headline = b.headline;
-      if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
-      if (b.market) Object.assign(item, b.market);
-      if (b.unreal) unreal.add(item.mint);
-      return;
-    }
+    if (!b) return false;
+    item.level = b.level;
+    item.headline = b.headline;
+    if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
+    if (b.market) Object.assign(item, b.market);
+    if (b.unreal) unreal.add(item.mint);
+    return true;
+  };
+  const grade = async (item: T) => {
+    if (reuse(item)) return;
     try {
       const v = await getCachedVerdict(s, item.mint, "fast");
       const bad = applyVerdict(item, v);
@@ -333,11 +339,12 @@ export async function addLevelsReusing<T extends TokenListItem>(
     }
   };
   await mapLimit(items.slice(0, count), LEVEL_CONCURRENCY, grade);
+  // Cold verdicts the request still has subrequests for (~10 each).
+  const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
+  let at = Math.min(count, items.length);
   if (opts.dropUnreal) {
     // Items left out make room: the next ones are graded so the list still opens with `count` badges, at most
-    // DROP_REFILL_MAX more and only while the request has subrequests to spare (~10 per cold verdict).
-    const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
-    let at = count;
+    // DROP_REFILL_MAX more and only while the request has subrequests to spare.
     let extra = 0;
     while (at < items.length && extra < DROP_REFILL_MAX) {
       const missing = count - items.slice(0, at).filter((i) => !unreal.has(i.mint)).length;
@@ -349,11 +356,18 @@ export async function addLevelsReusing<T extends TokenListItem>(
       extra += batch.length;
     }
   }
-  return opts.dropUnreal ? items.filter((i) => !unreal.has(i.mint)) : items;
+  const head = new Set(items.slice(0, at));
+  const cold = items.slice(at).filter((i) => !reuse(i));
+  const n = Math.min(LAZY_LEVELS_MAX, cold.length, room());
+  if (n > 0) await mapLimit(cold.slice(0, n), LEVEL_CONCURRENCY, grade);
+  // The graded head stays as it is (a failed verdict shows no badge); past it, only items with a level.
+  return items.filter((i) => (head.has(i) || i.level !== null) && !(opts.dropUnreal && unreal.has(i.mint)));
 }
 
 /** Extra verdicts `addLevelsReusing` may run to replace items it left out. */
 export const DROP_REFILL_MAX = 4;
+/** Verdicts `addLevelsReusing` may run per request for items past the graded head (lazy grading). */
+export const LAZY_LEVELS_MAX = 4;
 /** Upper bound of the subrequests one cold fast verdict makes (token, info, coin; cache reads and writes). */
 const VERDICT_SUBREQUESTS = 10;
 

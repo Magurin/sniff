@@ -162,6 +162,7 @@ Search items' `lookalikeOf` (see Search items (v1.2)) also comes from that verdi
 ### GET /v1/discover?list=trending|new
 
 Solana trending pools (`networks/solana/trending_pools`) or new pools (`networks/solana/new_pools`; since v1.2 `pools/megafilter`), de-duplicated by base token, ≤ 20 items, top 10 with `fast` verdict levels. `liquidityUsd` is read the way the verdict reads it (pool composition, then the item's `fast` verdict when it has one), not the pool list's raw reserve; `list=new` leaves out tokens whose reserve is fake or whose pool was emptied.
+v1.4: items past the top 10 are graded lazily and shown only once they have a level: each list build grades up to 4 more while its subrequest budget allows, and their badges are kept for 5 minutes, so the list grows towards 20 over rebuilds; the top 10 are always shown (a failed verdict leaves its `level` `null`).
 `200 { "list": "trending|new", "items": [TokenListItem], "attribution": {...}, "asOf": "ISO" }`. Cache 120 s.
 
 ### GET /v1/search?q=

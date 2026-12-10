@@ -29,15 +29,14 @@ describe("GET /v1/discover", () => {
     expect(status).toBe(200);
     expect(shapeErrors("discover", body)).toEqual([]);
     expect(body.list).toBe(list);
-    expect(body.items.length).toBeGreaterThan(10);
-    expect(body.items.length).toBeLessThanOrEqual(20);
+    // A cold build has subrequests for the top 10 only; ungraded items past them are left out (no blank badges).
+    expect(body.items.length).toBe(list === "trending" ? 10 : 9);
     const mints = body.items.map((i: any) => i.mint);
     expect(new Set(mints).size).toBe(mints.length);
     // "new": Kumar's recorded PumpSwap pool was emptied, so its verdict takes it off the list. A cold build on
     // the Free plan's 50 subrequests has no room to grade the next item (SATOSHI) in its place.
     expect(mints).not.toContain(KUMAR);
-    for (const i of body.items.slice(0, 10)) if (i.mint !== SATOSHI) expect(i.level, i.symbol).not.toBeNull();
-    for (const i of body.items.slice(10)) expect(i.level).toBeNull();
+    for (const i of body.items) if (i.mint !== SATOSHI) expect(i.level, i.symbol).not.toBeNull();
     // Exactly the top 10 were judged, with the fast depth (token + info only).
     expect(tokenCalls(h)).toHaveLength(10);
     expect(h.cg.calls.some((u) => /top_holders|holders_chart|trades/.test(u))).toBe(false);
@@ -73,7 +72,8 @@ describe("GET /v1/discover", () => {
     h.cg.fail.token = 500;
     const { status, body } = await getJson(h, "/v1/discover?list=new");
     expect(status).toBe(200);
-    expect(body.items.length).toBeGreaterThan(10);
+    // The top 10 stay without badges; nothing past them is shown ungraded.
+    expect(body.items.length).toBe(10);
     expect(body.items.every((i: any) => i.level === null && i.headline === null)).toBe(true);
   });
 
