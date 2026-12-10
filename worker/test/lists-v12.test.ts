@@ -9,7 +9,7 @@ import { SUBREQUEST_BUDGET, withBudget } from "../src/lists/budget";
 import { newPoolRejection } from "../src/lists/discover";
 import type { SearchGroup, TokenListItem } from "../src/lists/items";
 import { gradeTargets, markLookalikes, normName, type SearchItem } from "../src/lists/search";
-import { moveScore, WATCH_RECOMPUTE_MAX } from "../src/lists/watch";
+import { moveScore, WATCH_RECOMPUTE_MAX, WATCH_STALE_SEC } from "../src/lists/watch";
 import { WALLET_LEVELS } from "../src/lists/wallet";
 import { makeServices } from "../src/services";
 import { shapeErrors } from "./contract";
@@ -300,7 +300,7 @@ describe("POST /v1/watch/check", () => {
     let tweak: (x: any) => void = () => {};
     const h = watchHarness((x) => tweak(x));
     await check(h, mints);
-    h.clock.now += 3600_000;
+    h.clock.now += 30 * 60_000;
 
     tweak = (x) => {
       const scale = (k: string, f: number) => (x[k] = String(Number(x[k]) * f));
@@ -321,17 +321,34 @@ describe("POST /v1/watch/check", () => {
     expect(h.cg.calls).toHaveLength(1);
   });
 
-  it("verdicts older than 6 h are recomputed, oldest first, 10 per request", async () => {
+  it("verdicts older than 1 h are recomputed, oldest first, 10 per request", async () => {
+    expect(WATCH_STALE_SEC).toBe(3600);
     const h = watchHarness();
     const mints = WATCH_MINTS.slice(0, 12);
     await check(h, mints); // 10 graded
-    h.clock.now += 3600_000;
+    h.clock.now += 20 * 60_000;
     await check(h, mints); // the last 2
-    h.clock.now += 5 * 3600_000 + 60_000; // first 10 are now 6 h old, last 2 are 5 h old
+    h.clock.now += 41 * 60_000; // first 10 are now 61 min old, last 2 are 41 min old
     h.cg.calls.length = 0;
     await check(h, mints);
     const recomputed = tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
     expect(recomputed.sort()).toEqual(mints.slice(0, 10).sort());
+  });
+
+  it("past the per-request cap, a mint returns its last known level (null only when never computed)", async () => {
+    const h = watchHarness();
+    const mints = WATCH_MINTS.slice(0, 14);
+    const first = await check(h, mints); // 10 graded, 4 never computed
+    expect(first.body.items.filter((i: any) => i.level === null)).toHaveLength(4);
+    h.clock.now += 61 * 60_000; // the 10 are stale now, the 4 still missing: the 4 go first, 6 stale ones after
+    h.cg.calls.length = 0;
+    const second = await check(h, mints);
+    expect(tokenCalls(h)).toHaveLength(10);
+    // Every mint has a level: the 4 stale ones beyond the cap keep the one they had.
+    expect(second.body.items.every((i: any) => i.level !== null)).toBe(true);
+    const byMint = new Map(first.body.items.map((i: any) => [i.mint, i]));
+    const kept = second.body.items.filter((i: any) => byMint.get(i.mint)!.level !== null && i.asOf === (byMint.get(i.mint) as any).asOf);
+    expect(kept).toHaveLength(4);
   });
 
   it("runs at most 5 verdicts at once", async () => {
@@ -368,12 +385,12 @@ describe("POST /v1/watch/check", () => {
     expect(recomputed.sort()).toEqual(mints.slice(6).sort());
   });
 
-  it("a mint CoinGecko does not know: level null, not looked up again within 6 h", async () => {
+  it("a mint CoinGecko does not know: level null, not looked up again within 1 h", async () => {
     const h = watchHarness();
     const r = await check(h, [MINTS.missing]);
     expect(r.status).toBe(200);
     expect(r.body.items[0]).toMatchObject({ mint: MINTS.missing, level: null, headline: null, signalIds: [] });
-    h.clock.now += 3600_000;
+    h.clock.now += 30 * 60_000;
     h.cg.calls.length = 0;
     await check(h, [MINTS.missing]);
     expect(h.cg.calls).toHaveLength(1);
