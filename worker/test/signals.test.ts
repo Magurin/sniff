@@ -289,72 +289,175 @@ describe("full-depth signals", () => {
   });
 
   it("holder labels: pools, exchanges and treasuries, other programs, wallets", () => {
-    expect(["LP", "Pool Authority", "Raydium Authority V4", "Meteora DLMM Pool"].map(S.holderKind)).toEqual(["pool", "pool", "pool", "pool"]);
-    expect(["Binance Hot Wallet", "Treasury"].map(S.holderKind)).toEqual(["custody", "custody"]);
-    expect(["Burn Address", "Token Lock", "Wormhole Custody"].map(S.holderKind)).toEqual(["program", "program", "program"]);
+    expect(["LP", "Pool Authority", "Raydium Authority V4", "Meteora DLMM Pool", "PumpSwap", "Orca Whirlpool"].map(S.holderKind)).toEqual(["pool", "pool", "pool", "pool", "pool", "pool"]);
+    expect(["Binance Hot Wallet", "Treasury", "Squads Vault", "Team Multisig"].map(S.holderKind)).toEqual(["custody", "custody", "custody", "custody"]);
+    expect(["Burn Address", "Token Lock", "Wormhole Custody", "Streamflow Token Lock", "Team Locker"].map(S.holderKind)).toEqual(["program", "program", "program", "program", "program"]);
     expect([null, "Wallet 3", "Reserve 3"].map(S.holderKind)).toEqual(["wallet", "wallet", "wallet"]);
+    // Whole words: "lock" is not in "Blockchain.com", "pool" not in "Liverpool".
+    expect(["Blockchain.com", "BlockTower Capital", "Block One", "Liverpool Fan", "Burnside"].map(S.holderKind)).toEqual(["wallet", "wallet", "wallet", "wallet", "wallet"]);
     expect(S.isInfraLabel("Wallet 3")).toBe(false);
     expect(S.isInfraLabel("LP")).toBe(true);
+    expect(S.isInfraLabel("Blockchain.com")).toBe(false);
+    // Launchpad pools and pool authorities are not DEX pools: live pool composition does not check them.
+    expect(["Pool Authority", "Pump.fun", "Pump.fun Bonding Curve"].map(S.isLaunchpadLabel)).toEqual([true, true, true]);
+    expect(["LP", "Raydium Authority V4", "PumpSwap", "Pump.fun AMM", "Meteora DLMM Pool", null].map(S.isLaunchpadLabel)).toEqual([false, false, false, false, false, false]);
   });
 
   describe("v1.4 holder concentration: top10_share, top40_share and top_holders_labeled tell one story", () => {
     const SUPPLY = 1_000_000_000;
-    /** Facts whose one pool holds `poolPct`% of the supply live (null: composition unknown), with a top-holder list. */
-    const withPool = (poolPct: number | null, list: Array<[string | null, string, string | null]>, top10 = "100") =>
+    type Row = [string | null, string, string | null];
+    /**
+     * Facts whose one pool holds `poolPct`% of the supply live (null: composition unknown), with a top-holder list and
+     * the info distribution's top 10 (null: no distribution, so the list grades top10_share).
+     */
+    const withPool = (poolPct: number | null, list: Row[], top10: string | null = "100") =>
       facts({
         token: { normalized_total_supply: String(SUPPLY) } as Partial<TokenAttributes>,
         pool: poolPct === null ? {} : { base_token_balance: String((SUPPLY * poolPct) / 100) },
-        info: { holders: { count: 100, distribution_percentage: { top_10: top10, "11_20": "0", "21_40": "0", rest: "0" } } },
+        info: { holders: top10 === null ? undefined : { count: 100, distribution_percentage: { top_10: top10, "11_20": "0", "21_40": "0", rest: "0" } } },
         topHolders: holders(list),
       });
     const ids = (f: Facts) => computeSignals(f, "full").filter((x) => x.id === "top10_share" || x.id === "top40_share" || x.id === "top_holders_labeled");
+    const wallets = (xs: string[]): Row[] => xs.map((x) => [null, x, null]);
 
-    it("Kumar: a 'Pool Authority' label at 88% is left out when its DEX pools are empty (12%, not 100%)", () => {
+    it("Kumar: a 'Pool Authority' label at 88% does not lower the fast grade; the detail says what the list shows", () => {
       const f = withPool(0, [["Pool Authority", "88.1181", null], [null, "11.5485", "4400"], [null, "0.166", null], [null, "0.166", null], [null, "0.0007", null]]);
-      expect(S.top10Share(facts({ info: f.info }))).toMatchObject({ severity: "danger", value: "100%" }); // fast: no list
+      const fast = S.top10Share({ ...f, topHolders: null })!;
+      expect(fast).toMatchObject({ severity: "danger", value: "100%" });
       const t10 = S.top10Share(f)!;
-      expect(t10).toMatchObject({ severity: "ok", value: "12%", source: "tokens/{mint}/top_holders" });
-      expect(t10.detail).toBe("The 10 largest holders hold 100% of the supply; leaving out the 88% in its liquidity pools, the 10 largest wallets hold 12%.");
-      expect(S.top40Share(f)).toMatchObject({ severity: "ok", value: "12%", detail: "The 40 largest wallets outside pools and programs hold 12% of the supply." });
-      // It would only repeat top10_share.
+      // Same grade, value and headline as the fast signal: a full verdict holds the fast signals at their severity.
+      expect(t10).toMatchObject({ severity: "danger", value: "100%", source: "tokens/{mint}/info", headline: fast.headline });
+      expect(t10.detail).toBe(
+        'The 10 largest wallets hold 100% of the supply. By CoinGecko\'s labelled holder list, 88% of the supply sits in its liquidity pools (largest: "Pool Authority", 88%); the 10 largest wallets outside them hold 12%.',
+      );
+      expect(S.listShare(f, 10)).toMatchObject({ pct: expect.closeTo(11.88, 1) });
+      // The list only lowers the figure: said in top10_share's detail, not by another signal.
       expect(S.topHoldersLabeled(f)).toBeNull();
+      // Without a distribution the list is all there is, and it grades.
+      const listOnly = withPool(0, [["Pool Authority", "88.1181", null], [null, "11.5485", "4400"], [null, "0.166", null], [null, "0.166", null], [null, "0.0007", null]], null);
+      const l10 = S.top10Share(listOnly)!;
+      expect(l10).toMatchObject({ severity: "ok", value: "12%", source: "tokens/{mint}/top_holders" });
+      expect(l10.detail).toBe("The 10 largest holders hold 100% of the supply; leaving out the 88% in its liquidity pools, the 10 largest wallets hold 12%.");
+      expect(S.top40Share(listOnly)).toMatchObject({ severity: "ok", value: "12%", detail: "The 40 largest wallets outside pools and programs hold 12% of the supply." });
+    });
+
+    it("a lock holding most of the supply: the full verdict stays DANGER with a danger signal and a matching headline", () => {
+      // 70% in the 10 largest wallets by the distribution; the list puts 60% of the supply in a Streamflow lock.
+      const list: Row[] = [["Streamflow Token Lock", "60", null], ...wallets(["2", "1", "1", "1", "1", "1", "0.5", "0.5", "0.5", "0.5"])];
+      const f = withPool(0, list, "70");
+      const fast = buildVerdict({ facts: { ...f, topHolders: null }, depth: "fast", resolvedFrom: "token", asOf: "x" });
+      expect(fast.verdict).toMatchObject({ level: "DANGER", headline: "Top 10 wallets hold 70% of supply" });
+      const raw = buildVerdict({ facts: f, depth: "full", resolvedFrom: "token", asOf: "x" });
+      const full = buildVerdict({ facts: f, depth: "full", resolvedFrom: "token", asOf: "x", fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
+      for (const v of [raw, full]) {
+        expect(v.verdict).toMatchObject({ level: "DANGER", headline: "Top 10 wallets hold 70% of supply" });
+        const t10 = v.signals.find((x) => x.id === "top10_share")!;
+        expect(t10).toMatchObject({ severity: "danger", value: "70%" });
+        expect(t10.detail).toBe(
+          'The 10 largest wallets hold 70% of the supply. By CoinGecko\'s labelled holder list, 60% of the supply sits in burn, lock, vault or bridge addresses (largest: "Streamflow Token Lock", 60%); the 10 largest wallets outside them hold 9%.',
+        );
+        expect(v.signals.filter((x) => x.severity === "danger").map((x) => x.id)).toEqual(["top10_share"]);
+      }
+      expect(full.verdict.fastLevel).toBe("DANGER");
+    });
+
+    it("the list showing more concentration speaks through top_holders_labeled (FUNNY: 29% by the distribution, 32% by the list)", () => {
+      const f = withPool(50, [["LP", "50", null], ...wallets(["5", "4", "4", "3", "3", "3", "3", "3", "2", "2", "1"])], "79");
+      expect(S.top10Share(f)).toMatchObject({ severity: "ok", value: "29%" });
+      expect(S.top10Share(f)!.detail).toBe("The 10 largest wallets hold 79% of the supply; leaving out the 50% in its liquidity pools, 29%. By CoinGecko's labelled holder list, 50% of the supply sits in its liquidity pools (largest: \"LP\", 50%); the 10 largest wallets outside them hold 32%.");
+      const thl = S.topHoldersLabeled(f)!;
+      expect(thl).toMatchObject({ severity: "warn", value: "32%", headline: "Top 10 private wallets hold 32% of supply" });
+      expect(thl.detail).toBe("By CoinGecko's labelled holder list, the 10 largest wallets outside pools and programs hold 32% of the supply. The holder distribution, less live pools, gives 29%; the list names who holds what.");
+      // Without the list (fast depth) there is no top_holders_labeled.
+      expect(computeSignals({ ...f, topHolders: null }, "full").some((x) => x.id === "top_holders_labeled")).toBe(false);
     });
 
     it("STRN: a stale 'LP' label (49%) is left out only up to the pool's live share (23%), as at fast depth", () => {
-      const f = withPool(23.39, [["LP", "49.32", null], [null, "5.80", null], [null, "4.17", null], [null, "3.00", null], [null, "3.00", null], [null, "2.54", null], [null, "2.02", null], [null, "2.01", null], [null, "1.95", null], [null, "1.95", null], [null, "1.72", null]], "75.76");
+      const list: Row[] = [["LP", "49.32", null], ...wallets(["5.80", "4.17", "3.00", "3.00", "2.54", "2.02", "2.01", "1.95", "1.95", "1.72"])];
+      const f = withPool(23.39, list, "75.76");
       expect(S.top10Share(f)).toMatchObject({ severity: "danger", value: "52%" });
       expect(S.top10Share({ ...f, topHolders: null })).toMatchObject({ severity: "danger", value: "52%" });
+      expect(S.top10Share(withPool(23.39, list, null))).toMatchObject({ severity: "danger", value: "52%" });
     });
 
-    it("SAVIOUR: an unlabelled holder matching the live pool share (83.5% vs 84%) is the pool; no 'None of the 10 largest is a pool' note", () => {
-      const rest: Array<[string | null, string, string | null]> = ["1.74", "1.59", "1.33", "1.25", "1.20", "1.01", "0.89", "0.62", "0.62", "0.38"].map((x) => [null, x, null]);
+    it("a pool drained to under 1% caps a stale 'LP' label as a pool at 1.1% does: no jump from danger to ok", () => {
+      const list: Row[] = [["LP", "49", null], ...wallets(["5.8", "4.17", "3", "3", "2.54", "2.02", "2.01", "1.95", "1.95", "1.72"])];
+      const at = (poolPct: number | null) => S.top10Share(withPool(poolPct, list, null))!;
+      expect(at(1.1)).toMatchObject({ severity: "danger", value: "74%" });
+      // 0.9% live: known composition, the label is stale; it was "ok 20%" when labels were trusted below 1%.
+      expect(at(0.9)).toMatchObject({ severity: "danger", value: "75%" });
+      expect(at(0)).toMatchObject({ severity: "danger", value: "75%" });
+      // Composition unknown: the label is all there is.
+      expect(at(null)).toMatchObject({ severity: "ok", value: "28%" });
+      // A launchpad label is not a DEX pool: taken as labelled even with the DEX pools drained (Kumar).
+      expect(S.top10Share(withPool(0.9, [["Pool Authority", "49", null], ...list.slice(1)], null))).toMatchObject({ severity: "ok", value: "28%" });
+      // A pool holding more than CoinGecko's supply figure (CBUCKS, JOB) says nothing about the label: composition unknown.
+      expect(S.poolShares(withPool(120, [], null))).toBeNull();
+      const over = withPool(120, [["LP", "100.0", null]], "100");
+      expect(S.top10Share(over)).toMatchObject({ severity: "danger", value: "100%" }); // the fast grade
+      expect(S.top10Share(over)!.detail).toBe('The 10 largest wallets hold 100% of the supply. By CoinGecko\'s labelled holder list, 100% of the supply sits in its liquidity pools (largest: "LP", 100%); the 10 largest wallets outside them hold 0%.');
+    });
+
+    it("SAVIOUR: an unlabelled holder matching the live pool share (83.5% vs 84%) is the pool; nothing else to say", () => {
+      const rest = wallets(["1.74", "1.59", "1.33", "1.25", "1.20", "1.01", "0.89", "0.62", "0.62", "0.38"]);
       const f = withPool(84, [[null, "83.55", null], ...rest], "93.8");
+      expect(S.listShare(f, 10)).toMatchObject({ pct: expect.closeTo(10.63, 1) });
       const t10 = S.top10Share(f)!;
-      expect(t10).toMatchObject({ severity: "ok", value: "11%" });
-      expect(t10.detail).toMatch(/leaving out the 84% in its liquidity pools, the 10 largest wallets hold 11%/);
+      expect(t10).toMatchObject({ severity: "ok", value: "9.8%" });
+      // The list grades the same: nothing added.
+      expect(t10.detail).toBe("The 10 largest wallets hold 94% of the supply; leaving out the 84% in its liquidity pools, 9.8%.");
       expect(ids(f).map((x) => x.id).sort()).toEqual(["top10_share", "top40_share"]);
+      // List only: the matched holder is left out as the pool.
+      expect(S.top10Share(withPool(84, [[null, "83.55", null], ...rest], null))!.detail).toMatch(/leaving out the 84% in its liquidity pools, the 10 largest wallets hold 11%/);
     });
 
     it("bonkcoin: shares adding up to 102% are 'holder data inconsistent' (info, said once), never '102% of the supply'", () => {
-      const list: Array<[string | null, string, string | null]> = [[null, "89.31", null], [null, "10.05", null], [null, "0.41", null], [null, "0.41", null], [null, "0.41", null], [null, "0.39", null], [null, "0.32", null], [null, "0.31", null], [null, "0.31", null], [null, "0.23", null]];
+      const list = wallets(["89.31", "10.05", "0.41", "0.41", "0.41", "0.39", "0.32", "0.31", "0.31", "0.23"]);
       const full = withPool(0, list, "102.16");
       expect(ids(full)).toEqual([expect.objectContaining({ id: "top10_share", severity: "info", title: "Holder data inconsistent", value: null })]);
       expect(ids(full)[0]!.detail).toBe("CoinGecko's shares for the largest holders add up to 102% of the supply, more than all of it, so concentration is not judged from them.");
+      // The list alone, inconsistent too.
+      expect(ids(withPool(0, list, null))).toEqual([expect.objectContaining({ id: "top10_share", title: "Holder data inconsistent", source: "tokens/{mint}/top_holders" })]);
+      // A consistent distribution with an inconsistent list: graded on the distribution, the list says nothing.
+      const t10 = S.top10Share(withPool(0, list, "45"))!;
+      expect(t10).toMatchObject({ severity: "warn", value: "45%", detail: "The 10 largest wallets hold 45% of the supply." });
+      expect(S.topHoldersLabeled(withPool(0, list, "45"))).toBeNull();
       // Fast depth, from the info distribution alone.
       expect(S.top10Share(facts({ info: { holders: { count: 1, distribution_percentage: { top_10: "102.16", "11_20": "1.21", "21_40": "1.62", rest: "-4.99" } } } }))).toMatchObject({ severity: "info", title: "Holder data inconsistent" });
       // Rounding is not inconsistency; shares are never above 100%.
       expect(S.top10Share(facts({ info: { holders: { count: 1, distribution_percentage: { top_10: "100.3", "11_20": "0", "21_40": "0" } } } }))).toMatchObject({ severity: "danger", value: "100%" });
     });
 
-    it("exchanges and treasuries count in top10_share; top_holders_labeled appears only to leave them out", () => {
-      const f = withPool(null, [["Binance Hot Wallet", "20", null], ["Burn Address", "15", null], [null, "8", null], [null, "5", null], [null, "4", null]], "52");
-      expect(S.top10Share(f)).toMatchObject({ severity: "warn", value: "37%", detail: expect.stringMatching(/leaving out the 15% held by programs \(burn, lock, vault or bridge addresses\), the 10 largest wallets hold 37%/) });
-      expect(S.topHoldersLabeled(f)).toMatchObject({ severity: "ok", value: "17%", detail: "1 of the 10 largest wallets outside pools is an exchange or treasury; leaving it out too, the 10 largest other wallets hold 17%." });
+    it("exchanges and treasuries count in top10_share; top_holders_labeled leaves them out", () => {
+      const list: Row[] = [["Binance Hot Wallet", "20", null], ["Burn Address", "15", null], ...wallets(["8", "5", "4"])];
+      // List only: graded on it.
+      expect(S.top10Share(withPool(null, list, null))).toMatchObject({ severity: "warn", value: "37%", detail: expect.stringMatching(/leaving out the 15% held by programs \(burn, lock, vault or bridge addresses\), the 10 largest wallets hold 37%/) });
+      // With the distribution (52%): graded on it, the list's lower figure in the detail.
+      const f = withPool(null, list, "52");
+      expect(S.top10Share(f)).toMatchObject({ severity: "danger", value: "52%" });
+      expect(S.top10Share(f)!.detail).toBe('The 10 largest wallets hold 52% of the supply. By CoinGecko\'s labelled holder list, 15% of the supply sits in burn, lock, vault or bridge addresses (largest: "Burn Address", 15%); the 10 largest wallets outside them hold 37%.');
+      expect(S.topHoldersLabeled(f)).toMatchObject({ severity: "ok", value: "17%", detail: "1 of the 10 largest wallets outside pools and programs is an exchange or treasury; leaving it out too, the 10 largest other wallets hold 17%." });
+    });
+
+    it("'Blockchain.com' and 'Squads Vault' are holders, not burn or lock programs; a team multisig is custody", () => {
+      const f = withPool(null, [["Blockchain.com", "40", null], ["Squads Vault", "20", null], ...wallets(["3", "2", "1"])], null);
+      const t10 = S.top10Share(f)!;
+      // Was "ok 10%, leaving out the 60% held by programs".
+      expect(t10).toMatchObject({ severity: "danger", value: "66%", detail: "The 10 largest wallets hold 66% of the supply." });
+      expect(S.topHoldersLabeled(f)).toMatchObject({ value: "46%", detail: "1 of the 10 largest wallets outside pools and programs is an exchange or treasury; leaving it out too, the 10 largest other wallets hold 46%." });
+    });
+
+    it("a program outside the 10 largest holders changes nothing in their detail", () => {
+      const list: Row[] = [...wallets(Array(14).fill("4")), ["Burn Address", "3", null]];
+      const t10 = S.top10Share(withPool(null, list, null))!;
+      // Was "leaving out the 3% held by programs (...), the 10 largest wallets hold 40%".
+      expect(t10).toMatchObject({ value: "40%", detail: "The 10 largest wallets hold 40% of the supply." });
+      expect(S.listShare(withPool(null, list, null), 10)).toMatchObject({ left: 0, leftKinds: { pools: false, programs: false }, largestLeft: null });
     });
 
     it("a pool-labelled holder of a token with a fake pool stays counted: its creator controls that pool", () => {
       const fake = { reserve_in_usd: "212000000", base_token_liquidity_usd: "212000000", quote_token_liquidity_usd: "0.5", base_token_balance: String(SUPPLY * 0.999) };
-      const f = withPool(null, [["LP", "99.9", null], [null, "0.07", null]]);
+      const f = withPool(null, [["LP", "99.9", null], [null, "0.07", null]], null);
       const withFake = facts({ token: { normalized_total_supply: String(SUPPLY) } as Partial<TokenAttributes>, pool: fake, info: f.info, topHolders: f.topHolders });
       expect(withFake.pools[0]!.fake).toBe(true);
       expect(S.top10Share(withFake)).toMatchObject({ severity: "danger", value: "100%" });
@@ -424,6 +527,20 @@ describe("full-depth signals", () => {
     expect(headlineOf(computeSignals(thin, "fast"), "DANGER")).toBe("2,144 buyers but only 143 sellers in 24h");
     // A bonding curve keeps its own headline.
     expect(S.liquidity(facts({ dex: "pump-fun", pool: { reserve_in_usd: "500", base_token_liquidity_usd: "490", quote_token_liquidity_usd: "10" } }))).toMatchObject({ title: "Thin liquidity", headline: "Still on a bonding curve" });
+  });
+
+  it("almost no liquidity at the edges: $0 is 'no liquidity left', and an amount just under $1k never reads as $1000", () => {
+    const left = (usd: string) => S.liquidity(facts({ pool: { reserve_in_usd: usd, base_token_liquidity_usd: usd, quote_token_liquidity_usd: usd } }))!;
+    // An emptied pool (JOSE, QRL): nothing left, not "$0 left".
+    expect(left("0")).toMatchObject({ severity: "danger", title: "No liquidity left to sell into", value: "$0", headline: "No liquidity left to sell into", headlineBefore: "few_sellers" });
+    expect(left("0.004")).toMatchObject({ value: "$0", headline: "No liquidity left to sell into" });
+    // $999.60 rounds to "$1000" with usdShort: rounded down instead, value and headline alike.
+    expect(left("999.6")).toMatchObject({ value: "$999", headline: "Almost no liquidity: $999 left to sell into" });
+    expect(left("9.996")).toMatchObject({ value: "$9.99", headline: "Almost no liquidity: $9.99 left to sell into" });
+    expect(left("0.068")).toMatchObject({ value: "$0.06", headline: "Almost no liquidity: $0.06 left to sell into" });
+    expect(left("0.29")).toMatchObject({ value: "$0.29" }); // 0.29 * 100 is 28.999… in floating point
+    // $1,000 and up is graded as thin liquidity, as before.
+    expect(left("1000")).toMatchObject({ title: "Thin liquidity", value: "$1k" });
   });
 
   it("drawdown at the 7-day peak says so instead of '0% below its peak, reached 0 minutes earlier'", () => {
@@ -618,7 +735,9 @@ describe("combination rules", () => {
 
   it("copy: price_spike has one sign, insider_pnl agrees in number, fake_liquidity names the DEX, exit_cost never says 0%", () => {
     const spike = S.priceSpike(facts({ pool: { pool_created_at: new Date(NOW - 5 * H).toISOString(), price_change_percentage: { h24: "2826.4" } } }))!;
-    expect(spike).toMatchObject({ value: "+2,826%", detail: "The price rose 2,826% in 24 hours.", headline: "Price up 2,826% in 24 hours" });
+    expect(spike).toMatchObject({ value: "+2,826%", detail: "The price rose 2,826% in 24 hours.", headline: "Price +2,826% in 24 hours" });
+    // The headline quotes the value exactly: the app finds the headline's signal by it.
+    expect(spike.headline).toContain(spike.value!);
     const pnl = (xs: Array<string | null>) =>
       S.insiderPnl(facts({ topHolders: { data: { id: "x", type: "t", attributes: { holders: xs.map((p, i) => ({ rank: i + 1, address: `A${i}`, label: null, percentage: "5", unrealized_pnl_percentage: p })) } } } }))!;
     expect(pnl(["4400", "10", "10", "10", "10"])).toMatchObject({ detail: "1 of the 5 largest wallets is up 45x or more and could sell into buyers.", headline: "1 of the top 5 wallets is up 45x+ on paper" });

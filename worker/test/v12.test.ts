@@ -100,7 +100,7 @@ describe("v1.2 new fast signals on recorded tokens", () => {
   it.each([
     ["STRN", V12.strn, "1,957 buyers but only 38 sellers in 24h"],
     // JOSE's PumpSwap pool was emptied ($0 on both sides): nothing to sell into says more than who sold (v1.4).
-    ["JOSE", V12.jose, "Almost no liquidity: $0 left to sell into"],
+    ["JOSE", V12.jose, "No liquidity left to sell into"],
     ["MONERO (AXyG)", V12.monero_few, null],
     ["ETCHY", V12.etchy, null],
   ])("few_sellers flags %s", async (_n, mint, headline) => {
@@ -481,19 +481,22 @@ describe("property: level(full) >= level(fast) on the same facts", () => {
       };
       const fast = buildVerdict({ facts: f, depth: "fast", resolvedFrom: "token", asOf: "2026-12-10T00:00:00Z" });
       const raw = buildVerdict({ facts: full, depth: "full", resolvedFrom: "token", asOf: "2026-12-10T00:00:00Z" });
-      // Every fast signal is in the full verdict with the same severity, except top10_share: v1.4 re-grades it on the
-      // labelled top-holder list at full depth (it can go down: Kumar's "Pool Authority"). The floor below holds.
-      const fullSev = new Map(computeSignals(full, "full").map((s) => [s.id, s.severity]));
-      const fastSigs = computeSignals(f, "fast");
-      for (const s of fastSigs) if (s.id !== "top10_share") expect(fullSev.get(s.id), `case ${i}: ${s.id}`).toBe(s.severity);
-      expect(fullSev.has("top10_share"), `case ${i}: top10_share`).toBe(fastSigs.some((s) => s.id === "top10_share"));
-      // Without that re-grade, the full level is never below the fast one even before the floor.
-      if (fullSev.get("top10_share") === fastSigs.find((s) => s.id === "top10_share")?.severity)
-        expect(LEVEL_RANK[raw.verdict.level], `case ${i}: fast ${fast.verdict.level}, full ${raw.verdict.level}`).toBeGreaterThanOrEqual(LEVEL_RANK[fast.verdict.level]);
+      expect(LEVEL_RANK[raw.verdict.level], `case ${i}: fast ${fast.verdict.level}, full ${raw.verdict.level}`).toBeGreaterThanOrEqual(LEVEL_RANK[fast.verdict.level]);
+      // Every fast signal is in the full verdict with the same severity (top10_share too: the labelled top-holder
+      // list adds to its detail and to top_holders_labeled, never lowers it).
+      const fullRich = computeSignals(full, "full");
+      const fullSev = new Map(fullRich.map((s) => [s.id, s.severity]));
+      for (const s of computeSignals(f, "fast")) expect(fullSev.get(s.id), `case ${i}: ${s.id}`).toBe(s.severity);
       // And the floor holds whatever happens.
       const floored = buildVerdict({ facts: full, depth: "full", resolvedFrom: "token", asOf: "x", fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
       expect(floored.verdict.level).toBe(maxLevel(raw.verdict.level, fast.verdict.level));
       expect(floored.verdict.fastLevel).toBe(fast.verdict.level);
+      // A DANGER verdict always shows a danger signal, and its headline is one of theirs.
+      if (floored.verdict.level === "DANGER") {
+        const dangers = fullRich.filter((s) => s.severity === "danger");
+        expect(dangers.length, `case ${i}`).toBeGreaterThan(0);
+        expect(dangers.map((s) => s.headline), `case ${i}`).toContain(floored.verdict.headline);
+      }
     }
   }, 30_000); // 600 full engine runs: ~2 s alone, slower on a loaded machine
 
