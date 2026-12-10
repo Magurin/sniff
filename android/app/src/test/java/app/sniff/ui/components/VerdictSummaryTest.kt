@@ -22,6 +22,29 @@ class VerdictSummaryTest {
         assertEquals("4 red flags", VerdictSummary.count(Fixtures.verdict("danger"))?.text)
     }
 
+    @Test fun heroCountIsLeftOutWhenTheHeadlineSaysIt() {
+        val nrf = Fixtures.verdict("no-red-flags")
+        // Fixture headline does not quote the count: the badge stays.
+        assertEquals(VerdictCount(4, "checks run"), VerdictSummary.heroCount(nrf))
+        val said = nrf.copy(verdict = nrf.verdict.copy(headline = "No red flags in 4 checks"))
+        assertNull(VerdictSummary.heroCount(said))
+        // A different number, or the number inside a bigger one, is not the same fact.
+        val other = nrf.copy(verdict = nrf.verdict.copy(headline = "No red flags in 14 checks"))
+        assertEquals(VerdictCount(4, "checks run"), VerdictSummary.heroCount(other))
+        val danger = Fixtures.verdict("danger")
+        assertEquals(VerdictCount(4, "red flags"), VerdictSummary.heroCount(danger))
+        assertNull(VerdictSummary.heroCount(danger.copy(verdict = danger.verdict.copy(headline = "4 red flags in the pool"))))
+        assertNull(VerdictSummary.heroCount(Fixtures.verdict("unknown")))
+    }
+
+    @Test fun buzzOnlyForANewKnownLevel() {
+        assertTrue(VerdictSummary.buzzOnArrival(null, VerdictLevel.DANGER))
+        assertTrue(VerdictSummary.buzzOnArrival(VerdictLevel.CAUTION, VerdictLevel.DANGER))
+        assertFalse(VerdictSummary.buzzOnArrival(VerdictLevel.DANGER, VerdictLevel.DANGER))
+        assertFalse(VerdictSummary.buzzOnArrival(null, VerdictLevel.UNKNOWN))
+        assertFalse(VerdictSummary.buzzOnArrival(VerdictLevel.CAUTION, null))
+    }
+
     @Test fun singularLabels() {
         val v = Fixtures.verdict("caution")
         val one = v.copy(signals = v.signals.filterIndexed { i, s -> i == 0 || s.severity == Severity.OK })

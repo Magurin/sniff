@@ -21,7 +21,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -180,7 +187,7 @@ fun VerdictHero(
     VerdictHero(
         level = v.verdict.level,
         headline = v.verdict.headline,
-        count = VerdictSummary.count(v),
+        count = VerdictSummary.heroCount(v),
         modifier = modifier,
         footnote = footnote,
         levelChange = VerdictSummary.levelChange(v.verdict.fastLevel, v.verdict.level),
@@ -188,6 +195,29 @@ fun VerdictHero(
         onRefresh = onRefresh,
         stale = v.stale,
     )
+}
+
+/**
+ * One haptic tick when a verdict lands on screen, so it is felt before it is read: a reject
+ * buzz for Danger, a short tick for Caution, a confirm for No red flags. Felt again only when the
+ * level changes (the full check escalating the quick one), not on recomposition or rotation.
+ * Follows the system's touch-feedback setting.
+ */
+@Composable
+fun VerdictArrivalHaptic(level: VerdictLevel?, key: String?) {
+    val haptics = LocalHapticFeedback.current
+    var felt by rememberSaveable(key) { mutableStateOf<VerdictLevel?>(null) }
+    LaunchedEffect(level, key) {
+        if (!VerdictSummary.buzzOnArrival(felt, level)) return@LaunchedEffect
+        felt = level
+        haptics.performHapticFeedback(
+            when (level) {
+                VerdictLevel.DANGER -> HapticFeedbackType.Reject
+                VerdictLevel.CAUTION -> HapticFeedbackType.ContextClick
+                else -> HapticFeedbackType.Confirm
+            },
+        )
+    }
 }
 
 /** "3" over "red flags": the number reads first, the label explains it. */
@@ -297,7 +327,8 @@ fun SignalRow(signal: Signal, modifier: Modifier = Modifier, expanded: Boolean =
                 Text(
                     "CoinGecko · " + signal.source,
                     style = SniffType.mono.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
-                    color = SniffTheme.colors.muted.copy(alpha = 0.6f),
+                    // Full muted: at 60 % alpha it fell under AA contrast (about 3.3:1 on the card).
+                    color = SniffTheme.colors.muted,
                 )
             }
         }
@@ -320,7 +351,7 @@ private fun SignalWhy(why: String, maxLines: Int) {
         Text(
             why,
             style = MaterialTheme.typography.bodySmall.copy(fontStyle = FontStyle.Italic),
-            color = SniffTheme.colors.muted.copy(alpha = 0.85f),
+            color = SniffTheme.colors.muted,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.testTag("signalWhy"),

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.sniff.core.model.Candle
@@ -37,6 +40,7 @@ import app.sniff.ui.theme.SniffType
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Close-price line with a gradient area: green when the range closes up, red when down.
@@ -74,6 +78,25 @@ fun PriceChart(candles: List<Candle>, daily: Boolean, modifier: Modifier = Modif
                 style = MaterialTheme.typography.bodySmall.merge(SniffType.numeric),
                 color = SniffTheme.colors.muted,
             )
+        }
+        // The change the line draws, with its start: a red 1h chart next to a green "24h +1.4%"
+        // otherwise reads as a contradiction (the chart spans days, not 24 hours).
+        rangeChange(closes.first(), closes[shown])?.let { change ->
+            val changeColor = when {
+                closes[shown] > closes.first() -> SniffTheme.colors.up
+                closes[shown] < closes.first() -> SniffTheme.colors.down
+                else -> SniffTheme.colors.muted
+            }
+            Row(Modifier.fillMaxWidth().testTag("chartRangeChange"), verticalAlignment = Alignment.CenterVertically) {
+                Text(change, style = MaterialTheme.typography.labelLarge.merge(SniffType.numeric), color = changeColor)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "since " + candleTime(points.first().first, daily),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SniffTheme.colors.muted,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Box(
@@ -135,6 +158,12 @@ fun PriceChart(candles: List<Candle>, daily: Boolean, modifier: Modifier = Modif
             Text("High " + Format.price(max.toBigDecimal().toPlainString()), style = style, color = SniffTheme.colors.muted)
         }
     }
+}
+
+/** Change from [first] to [current] as "+4.21%" / "−25%"; null when it cannot be computed. */
+internal fun rangeChange(first: Double, current: Double): String? {
+    if (!first.isFinite() || !current.isFinite() || first <= 0.0) return null
+    return Format.signedPercent(String.format(Locale.US, "%.4f", (current - first) / first * 100))
 }
 
 /** Mini line for lists and the holders trend. */

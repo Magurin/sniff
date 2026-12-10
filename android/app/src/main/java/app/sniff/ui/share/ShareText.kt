@@ -34,9 +34,12 @@ object ShareText {
     fun subject(v: VerdictResponse): String =
         "${tokenLabel(v)}: ${VerdictNotificationContent.levelLabel(v.verdict.level)} on Sniff"
 
-    /** "4 red flags" or "4 checks passed"; none for UNKNOWN or when there is nothing to count. */
+    /**
+     * "4 red flags" or "4 checks run"; none for UNKNOWN, when there is nothing to count, or when
+     * the headline already says it.
+     */
     fun countLine(v: VerdictResponse): String? =
-        if (v.verdict.level == VerdictLevel.UNKNOWN) null else VerdictSummary.count(v)?.text
+        if (v.verdict.level == VerdictLevel.UNKNOWN) null else VerdictSummary.heroCount(v)?.text
 
     /**
      * The card's stats row: liquidity, cost of selling $1k and pool age (aged against `asOf`, so
