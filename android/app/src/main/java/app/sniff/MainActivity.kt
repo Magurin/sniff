@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) pendingMint.value = SniffIntents.mintOf(intent)
         val container = appContainer
+        // The wallet, stores, OkHttp and the image loader build on a background thread while the
+        // main thread inflates the first frame.
+        container.prewarm()
         setContent {
             val mode by container.settingsStore.themeMode.collectAsStateWithLifecycle(ThemeMode.DARK)
             val dark = mode.isDark()

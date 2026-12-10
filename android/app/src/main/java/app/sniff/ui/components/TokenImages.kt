@@ -12,6 +12,11 @@ import coil3.intercept.Interceptor
 import coil3.request.ImageResult
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
@@ -29,8 +34,12 @@ object TokenImages {
         loader ?: synchronized(this) { loader ?: build(context.applicationContext).also { loader = it } }
 
     private fun build(app: Context): ImageLoader {
-        val base = (app as? SniffApp)?.let { runCatching { it.container.okHttp }.getOrNull() } ?: OkHttpClient()
-        val client = base.newBuilder().build()
+        // The OkHttp client is built on the first image fetch (on Coil's background threads),
+        // not here: the first logo on screen asks for this loader on the main thread.
+        val client by lazy {
+            val base = (app as? SniffApp)?.let { runCatching { it.container.okHttp }.getOrNull() } ?: OkHttpClient()
+            base.newBuilder().build()
+        }
         val built = ImageLoader.Builder(app)
             .components {
                 add(LogoProxyInterceptor(BuildConfig.API_BASE_URL))
@@ -70,6 +79,9 @@ internal fun proxiedLogoUrl(apiBaseUrl: String, url: String): String? {
  * Logo URLs by mint, remembered across launches. History entries carry no image URL, so the
  * home screen fills this from discover and search results and from verdicts it sees.
  * Reads are snapshot state: rows recompose when a logo becomes known.
+ *
+ * The stored URLs are read and written on a background thread (one disk operation at a time, in
+ * call order); stored ones join [known] on the main thread once read.
  */
 object TokenLogos {
     private const val PREFS = "token_logos"
@@ -78,16 +90,24 @@ object TokenLogos {
     private val known = mutableStateMapOf<String, String>()
 
     @Volatile
-    private var prefs: SharedPreferences? = null
+    private var app: Context? = null
 
-    /** Loads the stored URLs once; safe to call from every composition. */
+    private val disk = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    private fun prefs(app: Context): SharedPreferences = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Starts loading the stored URLs, once; never blocks, safe to call from every composition. */
     fun init(context: Context) {
-        if (prefs != null) return
-        synchronized(this) {
-            if (prefs != null) return
-            val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            p.all.forEach { (mint, url) -> if (url is String && mint !in known) known[mint] = url }
-            prefs = p
+        if (app != null) return
+        val appContext = synchronized(this) {
+            if (app != null) return
+            context.applicationContext.also { app = it }
+        }
+        disk.launch {
+            val stored = runCatching { prefs(appContext).all }.getOrNull() ?: return@launch
+            withContext(Dispatchers.Main.immediate) {
+                stored.forEach { (mint, url) -> if (url is String && mint !in known) known[mint] = url }
+            }
         }
     }
 
@@ -96,12 +116,15 @@ object TokenLogos {
     fun put(mint: String?, url: String?) {
         if (mint.isNullOrBlank() || url.isNullOrBlank() || known[mint] == url) return
         known[mint] = url
-        val p = prefs ?: return
-        if (known.size > MAX_ENTRIES) {
-            // No order in prefs: start over rather than grow without bound.
-            p.edit().clear().putString(mint, url).apply()
-        } else {
-            p.edit().putString(mint, url).apply()
+        val appContext = app ?: return
+        // No order in prefs: past the cap, start over rather than grow without bound.
+        val startOver = known.size > MAX_ENTRIES
+        disk.launch {
+            runCatching {
+                val edit = prefs(appContext).edit()
+                if (startOver) edit.clear()
+                edit.putString(mint, url).apply()
+            }
         }
     }
 }

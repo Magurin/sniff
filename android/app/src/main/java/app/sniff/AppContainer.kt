@@ -17,6 +17,8 @@ import app.sniff.data.InstallId
 import app.sniff.data.InstallIdInterceptor
 import app.sniff.notify.VerdictNotifier
 import app.sniff.trade.SolanaRpc
+import app.sniff.ui.components.TokenImages
+import app.sniff.ui.components.TokenLogos
 import app.sniff.trade.TradeService
 import app.sniff.wallet.PrefsSeekerPerkStore
 import app.sniff.wallet.SeekerConnectWalletGateway
@@ -73,7 +75,9 @@ class AppContainer(context: Context) {
      * can be exercised without a backend; all other addresses go to [apiBaseUrl].
      */
     val api: SniffApi by lazy {
-        val http = HttpSniffApi(apiBaseUrl, okHttp)
+        // The client (TLS setup) is built on the first request, off the main thread: screens
+        // create their ViewModels (and so the api) during their first composition.
+        val http = HttpSniffApi(apiBaseUrl, lazy { okHttp })
         if (BuildConfig.DEBUG) FixtureSniffApi(http) else http
     }
     val verdicts: VerdictRepository by lazy { CachingVerdictRepository(api) }
@@ -120,18 +124,24 @@ class AppContainer(context: Context) {
     private var prewarmed = false
 
     /**
-     * Builds what the verdict sheet needs (OkHttp with its TLS setup, the verdict cache, both
-     * DataStores, the wallet) on a background thread, so an overlay started on a cold process
-     * draws its first frame while this runs. Idempotent and cheap to call from `onCreate`.
+     * Builds what the first screen needs (the wallet, both DataStores, the verdict cache, OkHttp
+     * with its TLS setup, the logo cache and image loader) on a background thread, so the main
+     * thread draws the first frame while this runs. Each piece is lazy: if the UI asks for one
+     * first, it builds it, and the other waits for it. Idempotent and cheap to call from `onCreate`
+     * (MainActivity and the share sheet).
      */
     fun prewarm() {
         if (prewarmed) return
         prewarmed = true
         appScope.launch(Dispatchers.IO) {
-            runCatching { verdicts }
+            // In the order the first composition asks for them.
+            runCatching { seekerWallet }
             runCatching { settingsStore }
             runCatching { history }
-            runCatching { seekerWallet }
+            runCatching { verdicts }
+            runCatching { okHttp }
+            runCatching { TokenLogos.init(appContext) }
+            runCatching { TokenImages.loader(appContext) }
         }
     }
 
