@@ -171,7 +171,7 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
 
 Everything below was built and tested without a Seeker or a funded wallet, so it is split three ways: what was run end to end, what is covered by tests only, and what still needs real hardware or real money.
 
-**Verified on the Android emulator** against the production backend (v0.3.0–v0.5.0):
+**Verified on the Android emulator** against the production backend (v0.3.0–v0.5.1):
 - onboarding ending in a live check; the live demo's heads-up **Danger · $SYM** alert and its Full report / Vote actions;
 - the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway; the verdict-first token screen; the shared verdict card;
 - search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist;
