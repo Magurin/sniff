@@ -99,6 +99,14 @@ private fun NavHostController.backToHome() {
     if (!popBackStack(Routes.HOME, inclusive = false)) navigate(Routes.HOME) { launchSingleTop = true }
 }
 
+/**
+ * The back arrow of a screen above Home. A second tap during the pop animation finds nothing
+ * below Home: popping then would empty the stack and leave a blank screen.
+ */
+private fun NavHostController.back() {
+    if (previousBackStackEntry != null) popBackStack()
+}
+
 @Composable
 private fun SniffNavHost(nav: NavHostController, startDestination: String) {
     NavHost(
@@ -111,7 +119,10 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
     ) {
         composable(Routes.ONBOARDING) {
             OnboardingScreen(onFinished = { showDemo ->
-                nav.navigate(if (showDemo) Routes.homeWithDemo() else Routes.HOME) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+                nav.navigate(if (showDemo) Routes.homeWithDemo() else Routes.HOME) {
+                    popUpTo(Routes.ONBOARDING) { inclusive = true }
+                    launchSingleTop = true
+                }
             })
         }
         composable(
@@ -133,14 +144,14 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
             arguments = listOf(navArgument(Routes.ARG_QUERY) { type = NavType.StringType; defaultValue = "" }),
         ) { entry ->
             SearchScreen(
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenToken = { nav.navigate(Routes.token(it)) },
                 initialQuery = entry.arguments?.getString(Routes.ARG_QUERY).orEmpty(),
             )
         }
         composable(Routes.WATCHLIST) {
             WatchlistScreen(
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenToken = { nav.navigate(Routes.token(it)) },
                 onOpenWallet = { nav.navigate(Routes.WALLET) { launchSingleTop = true } },
                 onBrowseTrending = { nav.backToHome() },
@@ -148,13 +159,13 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
         }
         composable(Routes.WALLET) {
             WalletScreen(
-                onBack = { nav.popBackStack() },
+                onBack = { nav.back() },
                 onOpenToken = { nav.navigate(Routes.token(it)) },
                 onBrowseTrending = { nav.backToHome() },
             )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { nav.popBackStack() })
+            SettingsScreen(onBack = { nav.back() })
         }
         composable(Routes.TOKEN, arguments = listOf(navArgument("address") { type = NavType.StringType })) { entry ->
             val address = entry.arguments?.getString("address").orEmpty()

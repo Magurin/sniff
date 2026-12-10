@@ -67,8 +67,38 @@ object TokenExtractor {
     fun extract(text: String, ownWallet: String? = null): List<String> =
         extract(text, if (ownWallet.isNullOrBlank()) emptySet() else setOf(ownWallet))
 
-    /** Like [extract], dropping every address in [exclude] as well as [BLOCKLIST]. */
-    fun extract(text: String, exclude: Set<String>): List<String> {
+    /**
+     * Like [extract], dropping every address in [exclude] as well as [BLOCKLIST]. A link carried
+     * inside another link (a wallet's in-app browser link, a "share to" link) is read as the link
+     * it carries ([decodePercent]).
+     */
+    fun extract(text: String, exclude: Set<String>): List<String> = scan(decodePercent(text), exclude)
+
+    /** The percent codes of the characters that structure a link, and of the breaks between words. */
+    private val PERCENT_CODE = Regex("%(2F|3A|3F|3D|26|23|20|0A|0D)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Undoes URL encoding where it hides an address: `https%3A%2F%2Fpump.fun%2Fcoin%2F<mint>`
+     * becomes `https://pump.fun/coin/<mint>`, and `CA%3A%20<mint>` becomes `CA: <mint>` (the `20`
+     * would otherwise read as part of the word). One pass over a fixed list of codes; any other
+     * `%` is left alone, so "100%<mint>" still yields the mint.
+     */
+    internal fun decodePercent(text: String): String {
+        if ('%' !in text) return text
+        return PERCENT_CODE.replace(text) { m ->
+            when (m.groupValues[1].uppercase()) {
+                "2F" -> "/"
+                "3A" -> ":"
+                "3F" -> "?"
+                "3D" -> "="
+                "26" -> "&"
+                "23" -> "#"
+                else -> " "
+            }
+        }
+    }
+
+    private fun scan(text: String, exclude: Set<String>): List<String> {
         if (text.length < 32) return emptyList()
         val found = ArrayList<Pair<Int, String>>()
         // Addresses that a known link marks as a wallet or a transaction: skip them everywhere.
