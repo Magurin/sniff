@@ -157,6 +157,9 @@ object SignalIds {
     const val LP_UNLOCKED = "lp_unlocked"
     const val TOP40_SHARE = "top40_share"
     const val BONDING_CURVE = "bonding_curve"
+
+    // v1.4
+    const val BORROWED_NAME = "borrowed_name"
 }
 
 @Serializable

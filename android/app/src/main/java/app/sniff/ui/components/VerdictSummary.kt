@@ -34,7 +34,7 @@ object VerdictSummary {
      * (worker `HEADLINE_PRIORITY`, verdict/engine.ts). Ids not listed sort first, as there.
      */
     val HEADLINE_PRIORITY: List<String> = listOf(
-        "fake_liquidity", "honeypot", "liquidity_removed", "few_sellers", "impersonation", "mint_authority",
+        "fake_liquidity", "honeypot", "liquidity_removed", "few_sellers", "impersonation", "borrowed_name", "mint_authority",
         "price_crash", "liquidity", "exit_cost", "drawdown", "top10_share", "top_holders_labeled", "dev_share",
         "pool_age", "price_spike", "sell_pressure", "holders_trend", "large_sells", "lp_unlocked", "top40_share",
         "fdv_liquidity", "insider_pnl", "freeze_authority", "gt_score", "unique_buyers", "early_traders_exited",
