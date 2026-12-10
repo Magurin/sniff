@@ -234,7 +234,7 @@ All paths are under `/onchain/networks/solana`.
 | main API `/search?query={symbol}` (cached 1 day) | any key | `impersonation` (full; fast only from cache) | `src/verdict/coins.ts` |
 | `/pools/{pool}/ohlcv/{timeframe}?token={mint}` | any | `/chart`, in the token's own price; the deepest listed pool when none is sane (USDC), an empty chart for a token without pools | `src/routes/token.ts` |
 | `/pools/{pool}/trades` | any | `/activity` large trades without Analyst | `src/routes/token.ts` |
-| `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | `top_holders_labeled` (context only), `insider_pnl`, `/holders` top list | `src/verdict/signals.ts`, `src/verdict/engine.ts` |
+| `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | `top10_share` and `top40_share` at full depth (labelled list checked against live pool composition), `top_holders_labeled` (context only), `insider_pnl`, `/holders` top list | `src/verdict/signals.ts`, `src/verdict/engine.ts` |
 | `/tokens/{mint}/holders_chart?days=7` | Analyst | `holders_trend`, `/holders` trend | same |
 | `/tokens/{mint}/top_traders` | Analyst | `early_traders_exited` (not fetched for established tokens) | same |
 | `/tokens/{mint}/trades?trading_period=1d` | Analyst | `large_sells`, `/activity` | same |
@@ -253,28 +253,28 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `mint_authority` active | — | yes |
 | `freeze_authority` active | yes | — |
 | `honeypot` | — | `is_honeypot = yes` |
-| `liquidity` (main pool's `liquidityUsd`: reserve, at most 2× its SOL/USDC side; spread total for established tokens) | < $50k | < $10k |
+| `liquidity` (main pool's `liquidityUsd`: reserve, at most 2× its SOL/USDC side; spread total for established tokens; under $1k, not a bonding curve: "Almost no liquidity: $X left to sell into", headline ahead of `few_sellers`) | < $50k | < $10k |
 | `pool_age` (main pool) | < 24 h | < 1 h |
-| `top10_share` (minus the token's pools' live share of supply) | > 30% | > 50% |
-| `top40_share` (top 40 minus pools; full) | > 80% | — |
+| `top10_share` (fast: distribution minus the token's pools' live share of supply; full: the labelled top-holder list without pools and programs, pool labels capped at the live pool share, unlabelled holders matching a live pool's share taken for it; shares adding up to > 100.5%: `info` "Holder data inconsistent") | > 30% | > 50% |
+| `top40_share` (top 40 outside pools and programs, same rule; full) | > 80% | — |
 | `dev_share` | > 10% | > 20% |
 | `sell_pressure`, last hour, at least 20 trades (counts at both depths) | sells > 2× buys | > 4× and price −30% |
 | `few_sellers` (24 h sellers ÷ buyers, ≥ 100 buyers, pool with most buyers, no bonding curve) | < 0.35 | < 0.2 |
 | `price_crash` (main pool, 24 h or 6 h, not established) | ≤ −50% | ≤ −80% |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
 | `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established; left out when `borrowed_name` already warns about that coin) | yes | same X account |
-| `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; look-alike letters, zero-width or combining characters and 0/1/3/4/5/7 digit swaps are folded first; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, issuer-backed tokens, or an issuer's own product named with its prefix, e.g. "Jupiter Lend …", when gt-verified, listed and established) | main pool < 30 days or liquidity < $50k, or either unknown (`info` otherwise) | — |
-| `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims) | > 100 | > 500 |
-| `gt_score` (a fair score is shown only for established tokens) | < 40 | < 15 |
+| `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; look-alike letters, zero-width or combining characters and 0/1/3/4/5/7 digit swaps are folded first; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, issuer-backed tokens, issuers' tokenized assets (gt-verified, listed, CoinGecko category tokenized or real-world assets), or an issuer's own product named with its prefix, e.g. "Jupiter Lend …", when gt-verified, listed and established) | main pool < 30 days or liquidity < $50k, or either unknown (`info` otherwise) | — |
+| `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims; ≤ 20 "in line", 20–100 `info` "well above liquidity") | > 100 | > 500 |
+| `gt_score` (other scores are shown only for established tokens: 40–49 `info` "Low", 50–74 "Fair", ≥ 75 "High") | < 40 | < 15 |
 | `bonding_curve` (still on a launchpad curve; replaces `launchpad`) | info | — |
 | `exit_cost` (price impact of a $1,000 sell; v1.4: across pools for spread established tokens, see below) | > 5% | > 20% |
 | `unique_buyers` (24 h buyers ÷ buys, at least 50 buys) | < 0.2 | — |
 | `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, or the pool barely traded (< 20 trades and < $1k in 24 h), else a warn) | ≤ −2% | ≤ −10% and price falling |
-| `top_holders_labeled` | info (context; never re-grades) | — |
+| `top_holders_labeled` (only when exchanges or treasuries are among the top-10 wallets: their share left out too) | info (context; never re-grades) | — |
 | `insider_pnl` (top-5 wallet up 20×) | yes | — |
 | `early_traders_exited` (3 of top 5 sold out) | info | — |
 | `large_sells` (one sell > 5% of the token's liquidity, 24 h) | yes | — |
-| `liquidity_removed` (24 h, share of pool) | > 10% | > 30% |
+| `liquidity_removed` (24 h, share of pool; under $1k withdrawn: `info`/`ok`, never the headline) | > 10% | > 30% |
 | `lp_unlocked` (constant-product main pool < 7 days, not launchpad-made; full) | < 50% locked | — |
 | `drawdown` (last hourly close vs 7-day peak; full; not established) | ≥ 75% | ≥ 90% |
 
@@ -286,10 +286,10 @@ Combining the signals into a level:
   `top10_share`, `top40_share`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
   When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and `exit_cost` (and `exit`) is priced across the listed pools (v1.4, see Exit cost below) and capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
-- **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority` and `freeze_authority` at `info`. Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.
+- **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority`, `freeze_authority` and `unique_buyers` at `info` (`unique_buyers` then says aggregators and bots route many trades, as for established tokens). Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.
 - Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
 - `partial` (an info or coin call failed): never `NO_RED_FLAGS` (at least `CAUTION`, "Some checks could not run right now"), cached 10 s.
-- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, few sellers, impersonation, borrowed name, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). On a bonding curve the thin-liquidity headline reads "Still on a bonding curve". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
+- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, almost no liquidity (under $1k), few sellers, impersonation, borrowed name, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). On a bonding curve the thin-liquidity headline reads "Still on a bonding curve". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
 - `score` is informational and always stays inside its level's band: DANGER 1–30, CAUTION 31–69, NO_RED_FLAGS 70–100.
 
 Pool liquidity (`PoolView.liquidityUsd`, `realReserveUsd`): with composition known and outside a bonding curve, the reserve but at most twice the SOL/USDC side, since that side is what pays a seller; a lopsided pool counts twice its smaller side. A pool whose SOL was pulled but still lists $24k of reserve (mostly token) therefore counts ~$0, not $24k.
@@ -318,6 +318,10 @@ apart (≤ 375/min); with `BACKTEST_CACHE=<dir>` raw answers are kept on disk an
 re-grading after an engine change costs no credits. `BACKTEST_NOW` fixes the engine clock at the time
 the answers were recorded, per batch: `BACKTEST_NOW="2026-12-10T01:43:06Z;v2=2026-12-10T04:45:56Z"`.
 `BACKTEST_ONLY=v2` grades one batch without writing the report (to record a new batch's answers).
+`BACKTEST_NO_PRICE=1` grades with the price-derived signals (`drawdown`, `price_crash`, `price_spike`)
+switched off and prints the confusion tables and `DANGER` rates instead of writing the report: the
+*dead* label is drawn from the same price history, so this shows what the rest of the engine sees
+(see "Reading these numbers honestly" in the report).
 `scripts/record.ts` records new fixtures.
 
 ## Fixtures

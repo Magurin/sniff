@@ -5,6 +5,7 @@ import type {
   PoolAttributes,
   TokenAttributes,
   TokenInfoResponse,
+  TopHolder,
   TopHoldersResponse,
   TopTradersResponse,
   TradesResponse,
@@ -52,16 +53,19 @@ export interface Lookalike {
 
 /** Starting thresholds from PLAN.md section 6, calibrated on recorded fixtures (see README). */
 export const T = {
-  liquidityUsd: { warn: 50_000, danger: 10_000 },
+  // Under `nearlyEmpty` there is nothing to sell into: that headline speaks before `few_sellers`.
+  liquidityUsd: { warn: 50_000, danger: 10_000, nearlyEmpty: 1_000 },
   poolAgeHours: { warn: 24, danger: 1 },
   // 24h price change of a not-established token; pumps this steep on young pools usually reverse.
   priceSpikeH24Pct: { warn: 300 },
   top10Pct: { warn: 30, danger: 50 },
   devPct: { warn: 10, danger: 20 },
   sellPressure: { warnRatio: 2, dangerRatio: 4, dangerPriceChangeH1: -30, minTxH1: 20, minVolumeUsdH1: 1_000 },
-  fdvToLiquidity: { warn: 100, danger: 500 },
+  // Up to `inLine` the valuation reads "in line with liquidity"; above it (up to `warn`) it is a note, not a pass.
+  fdvToLiquidity: { inLine: 20, warn: 100, danger: 500 },
   // GeckoTerminal gives brand-new tokens a default score of ~19.7, so "< 20" would flag missing data, not evidence.
-  gtScore: { warn: 40, danger: 15 },
+  // Titles of scores that are not red flags: < `fair` low (a note), `fair`–`high` fair, from `high` up high.
+  gtScore: { warn: 40, danger: 15, fair: 50, high: 75 },
   exitImpact1000Pct: { warn: 5, danger: 20 },
   uniqueBuyers: { warnRatio: 0.2, minBuys24h: 50 },
   // Holder counts jitter by a few tenths of a percent; only a real decline is a warning.
@@ -72,7 +76,14 @@ export const T = {
   largeSellShareOfLiquidityPct: { warn: 5 },
   largeSellMinLiquidityUsd: 1_000,
   liquidityRemovedPct: { warn: 10, danger: 30 },
+  // Withdrawals worth less than this are a note: the pool was already nearly empty (`liquidity` grades what is left).
+  liquidityRemovedMinUsd: 1_000,
   topHolderSample: 10,
+  // Holder shares that add up to more than this (100% plus rounding) are inconsistent data, not a concentration.
+  holderShareMaxPct: 100.5,
+  // An unlabelled top holder is taken for a pool when its share is within this of the pool's live share
+  // (percentage points, or this fraction of the pool's share when larger): holder lists can be hours old.
+  poolHolderMatch: { pts: 1, ratio: 0.1 },
   // v1.2. Almost nobody sells: a honeypot or a wallet-limited token (sellers per buyer, main pool, 24 h).
   fewSellers: { minBuyers: 100, warnRatio: 0.35, dangerRatio: 0.2 },
   // v1.2. Fall of the main pool's price within 24 h (or 6 h), not-established tokens.
@@ -139,6 +150,19 @@ export function isIssuerBacked(f: Facts): boolean {
   return f.info?.gt_verified === true && !!coinIdOf(f) && (f.coin?.categories ?? []).some((c) => ISSUER_CATEGORY.test(c));
 }
 
+/** CoinGecko categories of tokenized stocks and other real-world assets, whose names are the asset's own. */
+const TOKENIZED_CATEGORY = /tokeni[sz]ed|real[- ]world asset/i;
+
+/**
+ * v1.4: an issuer's tokenized asset ("Trump Media & Technology Group Corp. Common Stock - Backpack Securities"):
+ * CoinGecko files it as tokenized or a real-world asset and GeckoTerminal verifies it. Its name is the underlying
+ * asset's, so `borrowed_name` does not apply. Categories are known when the verdict already read the coin record
+ * (a pool younger than 30 days, or an active mint or freeze authority, as tokenized assets keep).
+ */
+export function isTokenizedAsset(f: Facts): boolean {
+  return f.info?.gt_verified === true && !!coinIdOf(f) && (f.coin?.categories ?? []).some((c) => TOKENIZED_CATEGORY.test(c));
+}
+
 /**
  * Contract v1.1/v1.2: CoinGecko-listed or `gtVerified`, with a main pool at least 30 days old or a CoinGecko
  * rank within the top 1000; or a main pool older than 180 days holding at least $1M.
@@ -165,18 +189,26 @@ export function onBondingCurve(f: Facts): boolean {
  * (`base_token_balance` / `normalized_total_supply`). Fake pools are left in: their creator controls them.
  */
 export function poolSharePct(f: Facts): number | null {
+  const shares = poolShares(f);
+  return shares === null ? null : Math.min(100, shares.reduce((s, x) => s + x, 0));
+}
+
+/**
+ * Live share of the supply (%) of each of the token's pools holding at least `T.poolShareMinPct` (small pools are
+ * unlikely to be among the largest holders), largest first; null when no pool's composition is known.
+ */
+export function poolShares(f: Facts): number[] | null {
   const supply = num((f.token as TokenAttributes & { normalized_total_supply?: Dec }).normalized_total_supply);
   if (supply === null || supply <= 0) return null;
-  let pct = 0;
+  const out: number[] = [];
   let known = false;
   for (const p of f.pools) {
     if (p.fake || p.tokenBalance === null) continue;
     known = true;
     const share = (100 * p.tokenBalance) / supply;
-    // Small pools are unlikely to be among the 10 largest holders, so they are not subtracted.
-    if (share >= T.poolShareMinPct && share <= 100) pct += share;
+    if (share >= T.poolShareMinPct && share <= 100) out.push(share);
   }
-  return known ? Math.min(100, pct) : null;
+  return known ? out.sort((a, b) => b - a) : null;
 }
 
 /**
@@ -370,6 +402,9 @@ export function liquidity(f: Facts): RichSignal | null {
     const v = usdShort(usd);
     // v1.2: thin liquidity is what a bonding curve is; the headline names the cause.
     const thin = curve ? "Still on a bonding curve" : `Thin liquidity: only ${v} in ${where}`;
+    // v1.4: next to nothing left to sell into says more than who bought and sold, so it speaks before few_sellers.
+    if (!curve && usd < T.liquidityUsd.nearlyEmpty)
+      return { ...sig("liquidity", "danger", "Almost no liquidity", detail, v, SRC.topPools, `Almost no liquidity: ${v} left to sell into`), headlineBefore: "few_sellers" };
     if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, thin);
     if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, curve ? "Still on a bonding curve" : `Modest liquidity: ${v} in ${where}`);
     return sig("liquidity", "ok", "Deep liquidity", detail, v, SRC.topPools);
@@ -393,8 +428,8 @@ export function priceSpike(f: Facts): RichSignal | null {
   if (isEstablished(f)) return null;
   const ch = basePriceChange(f, "h24");
   if (ch == null || ch < T.priceSpikeH24Pct.warn) return null;
-  const v = `+${Math.round(ch).toLocaleString("en-US")}%`;
-  return sig("price_spike", "warn", "Price spike", `The price rose ${v} in 24 hours.`, v, SRC.topPools, `Price up ${v} in 24 hours`);
+  const rise = `${Math.round(ch).toLocaleString("en-US")}%`;
+  return sig("price_spike", "warn", "Price spike", `The price rose ${rise} in 24 hours.`, `+${rise}`, SRC.topPools, `Price up ${rise} in 24 hours`);
 }
 
 /** Main pool's price change (%) of the judged token; null when the token is the pool's quote (the number is the other token's). */
@@ -456,7 +491,7 @@ export function fakeLiquidity(f: Facts): RichSignal | null {
   const top = fake.reduce((a, b) => (b.reserveUsd > a.reserveUsd ? b : a));
   const v = usdShort(top.reserveUsd);
   const backing = usdShort(Math.max(0, top.otherLiqUsd ?? 0));
-  const detail = `A ${top.dex} pool claims ${v} of reserve, nearly all of it this token, against ${backing} on the other side${fake.length > 1 ? `; ${fake.length} pools look like this` : ""}. That reserve is left out of liquidity.`;
+  const detail = `A pool on ${dexName(top.dex)} claims ${v} of reserve, nearly all of it this token, against ${backing} on the other side${fake.length > 1 ? `; ${fake.length} pools look like this` : ""}. That reserve is left out of liquidity.`;
   return sig("fake_liquidity", "danger", "Fake liquidity", detail, v, SRC.topPools, `Pool claims ${v} of liquidity that is not real`);
 }
 
@@ -491,23 +526,31 @@ export function establishedByStanding(f: Facts): boolean {
  * (main pool under 30 days, or age unknown) or thin (liquidity under $50k, or unknown), when copycats do their
  * damage; otherwise a note. Silent
  * for tokens established by their own standing (rank or a deep long-lived pool) and issuer-backed ones (e.g. Jupiter
- * Staked SOL, Jupiter USD), whose names name their issuer; also for the issuer's own products named with its prefix
- * ("jupiter lend JUPUSD") once GeckoTerminal verified them, CoinGecko lists them and their pool is a month old.
+ * Staked SOL, Jupiter USD), whose names name their issuer; for issuers' tokenized assets (`isTokenizedAsset`: a
+ * tokenized Trump Media stock is named after the company, not the TRUMP coin); also for the issuer's own products
+ * named with its prefix ("jupiter lend JUPUSD") once GeckoTerminal verified them, CoinGecko lists them and their pool
+ * is a month old. The warning's last sentence names a known fact: new, a thin pool, or what could not be checked.
  */
 export function borrowedName(f: Facts): RichSignal | null {
   const name = f.token.name ?? f.info?.name;
   const b = famousBorrowed(f.mint, name, f.token.symbol ?? f.info?.symbol);
-  if (!b || establishedByStanding(f) || isIssuerBacked(f) || issuerProduct(f, name)) return null;
+  if (!b || establishedByStanding(f) || isIssuerBacked(f) || isTokenizedAsset(f) || issuerProduct(f, name)) return null;
   const { famous, term } = b;
   const age = mainPoolAgeDays(f);
   const liq = realLiquidityUsd(f);
-  const young = age === null || age < ESTABLISHED_LISTED.minPoolAgeDays;
-  const thin = liq === null || liq < T.liquidityUsd.warn;
+  const isNew = age !== null && age < ESTABLISHED_LISTED.minPoolAgeDays;
+  const isThin = liq !== null && liq < T.liquidityUsd.warn;
   const other = `${famous.mint.slice(0, 4)}…${famous.mint.slice(-4)}`;
   const detail = `Its name or ticker uses "${term}" from ${famous.name} (${famous.symbol}), but it is a different token: ${famous.symbol}'s contract is ${other}.`;
-  if (young || thin) {
-    const why = young ? "it is new" : "its pool is thin";
-    return sig("borrowed_name", "warn", "Borrows a famous name", `${detail} Copycats like this, while ${why}, count on buyers mixing them up.`, famous.symbol, SRC.token, `Uses ${famous.name}'s name, but it is not ${famous.symbol}`);
+  if (isNew || isThin || age === null || liq === null) {
+    // The clause names a fact that is known: new, a thin pool, or what could not be checked.
+    const unknown = [age === null ? "its pool's age" : null, liq === null ? "its liquidity" : null].filter(Boolean).join(" and ");
+    const tail = isNew
+      ? "Copycats like this, while it is new, count on buyers mixing them up."
+      : isThin
+        ? "Copycats like this, while its pool is thin, count on buyers mixing them up."
+        : `Copycats like this count on buyers mixing them up, and ${unknown} cannot be checked.`;
+    return sig("borrowed_name", "warn", "Borrows a famous name", `${detail} ${tail}`, famous.symbol, SRC.token, `Uses ${famous.name}'s name, but it is not ${famous.symbol}`);
   }
   return sig("borrowed_name", "info", "Borrows a famous name", `${detail} It has its own trading history; make sure it is the token you mean.`, famous.symbol, SRC.token);
 }
@@ -530,35 +573,200 @@ function humanAge(ms: number): string {
   return `${Math.round(d / 30)} months`;
 }
 
-export function top10Share(f: Facts): RichSignal | null {
-  const raw = num(f.info?.holders?.distribution_percentage?.top_10);
-  if (raw === null) return null;
-  // v1.2: the token's own pools are among the largest holders; their live share comes from pool composition
-  // (top_holders labels can be hours old and once halved a real 76% to "ok").
-  const inPools = poolSharePct(f);
-  const pct = inPools !== null && inPools > 0 ? Math.max(0, raw - inPools) : raw;
-  const v = pctShort(pct);
-  const detail =
-    pct === raw
-      ? `The 10 largest wallets hold ${v} of the supply.`
-      : `The 10 largest wallets hold ${pctShort(raw)} of the supply; leaving out the ${pctShort(inPools!)} in its liquidity pools, ${v}.`;
-  const headline = pct === raw ? `Top 10 wallets hold ${v} of supply` : `Top 10 wallets outside pools hold ${v} of supply`;
-  if (pct > T.top10Pct.danger) return sig("top10_share", "danger", "Concentrated supply", detail, v, SRC.info, headline);
-  if (pct > T.top10Pct.warn) return sig("top10_share", "warn", "Top-heavy supply", detail, v, SRC.info, headline);
-  return sig("top10_share", "ok", "Spread-out supply", detail, v, SRC.info);
+/** What a top holder is, by its CoinGecko label. */
+export type HolderKind = "pool" | "custody" | "program" | "wallet";
+
+/** Liquidity pools and their authorities ("LP", "Pool Authority", "Raydium Authority V4"). */
+const POOL_LABEL = /(\bLP\b|pool|\bamm\b|raydium|orca|meteora|pump|bonding|curve)/i;
+/** Exchanges and treasuries: they hold for many people (or a team), so only `top_holders_labeled` leaves them out. */
+const CUSTODY_LABEL = /(exchange|\bcex\b|binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|mexc|bitget|htx|treasury)/i;
+/** Other programs: burn and lock addresses, vaults, bridges. */
+const PROGRAM_LABEL = /(vault|authority|program|burn|lock|bridge|wormhole|jupiter)/i;
+
+export function holderKind(label: string | null | undefined): HolderKind {
+  if (!label) return "wallet";
+  if (POOL_LABEL.test(label)) return "pool";
+  if (CUSTODY_LABEL.test(label)) return "custody";
+  if (PROGRAM_LABEL.test(label)) return "program";
+  return "wallet";
 }
 
-/** v1.2 (full depth): the 40 largest wallets, pools left out, hold nearly everything. */
-export function top40Share(f: Facts): RichSignal | null {
+/** A pool, exchange, treasury or other program by its label (not a single trader's wallet). */
+export function isInfraLabel(label: string | null | undefined): boolean {
+  return holderKind(label) !== "wallet";
+}
+
+/** How concentrated the supply is outside pools and programs (`top10_share`, `top40_share`, `top_holders_labeled`). */
+export interface HolderShare {
+  /** Share (%) of the n largest holdings outside pools and programs, 0–100. */
+  pct: number;
+  /** Share (%) of the n largest holders as reported, pools included. */
+  raw: number;
+  /** Share (%) left out as pools and programs. */
+  left: number;
+  /** What was left out: pools, other programs or both. */
+  leftKinds: { pools: boolean; programs: boolean };
+  /** "holders": CoinGecko's labelled top-holder list (full depth); "distribution": the info distribution less live pool shares. */
+  basis: "holders" | "distribution";
+  /** Sum of all reported shares (top 40, or the whole list), to tell inconsistent data. */
+  total: number;
+  /** The reported shares add up to more than the whole supply (`T.holderShareMaxPct`). */
+  inconsistent: boolean;
+  /** Holders basis: what is left after pools and programs, largest first; exchanges and treasuries are kept. */
+  holdings: Array<{ pct: number; kind: HolderKind }>;
+  /** Holders basis: live pool share not found in the list, taken off the sum as the distribution basis does. */
+  unfound: number;
+}
+
+const clampPct = (x: number) => Math.min(100, Math.max(0, x));
+const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+
+/**
+ * Share of the `n` largest holders outside pools and programs (v1.4). With CoinGecko's labelled top-holder list (full
+ * depth): holders labelled as pools or programs (burn, lock, bridge, vault) are left out, and the list is checked
+ * against the live pool composition, which is fresher (the list can be hours old):
+ * - when live pools hold at least 1% of the supply, pool-labelled holders are left out only up to that live share;
+ *   whatever a stale label claims beyond it has left the pool since, and counts as held outside it (STRN: an "LP"
+ *   label at 49%, 23% live). An unlabelled holder whose share matches a live pool's is that pool (SAVIOUR: 83.5%
+ *   unlabelled, its pool 84% live); live pool share found nowhere in the list is taken off the sum;
+ * - when they hold less (or composition is unknown), the labels are all there is (Kumar: "Pool Authority" 88%, its
+ *   DEX pools emptied), unless the token has a fake pool, whose holdings stay counted as at fast depth.
+ * Without the list: the info distribution less the live pool share. Reported shares adding up to more than 100%
+ * are inconsistent and not graded.
+ */
+export function holderShare(f: Facts, n: number): HolderShare | null {
+  const listed = f.topHolders?.data?.attributes?.holders;
+  if (listed?.length) return holderShareFromList(f, listed, n);
   const d = f.info?.holders?.distribution_percentage;
   const top10 = num(d?.top_10);
   if (!d || top10 === null) return null;
-  const raw = top10 + (num(d["11_20"]) ?? 0) + (num(d["21_40"]) ?? 0);
-  const pct = Math.max(0, raw - (poolSharePct(f) ?? 0));
-  const v = pctShort(pct);
-  const detail = `The 40 largest wallets outside its liquidity pools hold ${v} of the supply.`;
-  if (pct > T.top40Pct.warn) return sig("top40_share", "warn", "Supply held by a few dozen wallets", detail, v, SRC.info, `Top 40 wallets hold ${v} of supply`);
-  return sig("top40_share", "ok", "Supply spread beyond the top 40", detail, v, SRC.info);
+  const top40 = top10 + (num(d["11_20"]) ?? 0) + (num(d["21_40"]) ?? 0);
+  const raw = n <= 10 ? top10 : top40;
+  const inPools = poolSharePct(f) ?? 0;
+  const left = Math.min(inPools, Math.max(0, raw));
+  return {
+    pct: clampPct(raw - left),
+    raw,
+    left,
+    leftKinds: { pools: left > 0, programs: false },
+    basis: "distribution",
+    total: top40,
+    inconsistent: top40 > T.holderShareMaxPct,
+    holdings: [],
+    unfound: 0,
+  };
+}
+
+function holderShareFromList(f: Facts, listed: TopHolder[], n: number): HolderShare {
+  const list = [...listed].sort((a, b) => a.rank - b.rank).map((h) => ({ pct: Math.max(0, num(h.percentage) ?? 0), kind: holderKind(h.label) }));
+  const total = sum(list.map((h) => h.pct));
+  const raw = sum(list.slice(0, n).map((h) => h.pct));
+  const live = poolShares(f);
+  const liveTotal = live === null ? 0 : Math.min(100, sum(live));
+  // Live composition can check pool labels when it finds pools holding a share worth listing. A token with a fake
+  // pool is checked too: what its creator's fake pool holds stays counted, as at fast depth (USDC-SOL's "LP" 99.9%).
+  const checked = (live !== null && liveTotal >= T.poolShareMinPct) || f.pools.some((p) => p.fake);
+  let budget = checked ? liveTotal : Infinity;
+  let left = 0;
+  const leftKinds = { pools: false, programs: false };
+  const kept: Array<{ pct: number; kind: HolderKind; pool?: boolean }> = [];
+  for (const h of list) {
+    if (h.kind === "program") {
+      left += h.pct;
+      leftKinds.programs ||= h.pct > 0;
+    } else if (h.kind === "pool") {
+      const take = Math.min(h.pct, budget);
+      budget -= take;
+      left += take;
+      leftKinds.pools ||= take > 0;
+      // Beyond the live pool share: tokens that left the pool since the list was made, held by someone.
+      if (h.pct - take > 0) kept.push({ pct: h.pct - take, kind: "wallet" });
+    } else kept.push({ ...h });
+  }
+  if (checked) {
+    // Unlabelled pools: the holder whose share is closest to a live pool's, within the match tolerance.
+    for (const s of live ?? []) {
+      if (budget <= T.poolHolderMatch.pts) break;
+      const tol = Math.max(T.poolHolderMatch.pts, T.poolHolderMatch.ratio * s);
+      let best: (typeof kept)[number] | null = null;
+      for (const h of kept) if (h.kind === "wallet" && !h.pool && Math.abs(h.pct - s) <= tol && (!best || Math.abs(h.pct - s) < Math.abs(best.pct - s))) best = h;
+      if (!best) continue;
+      const take = Math.min(best.pct, budget);
+      budget -= take;
+      left += take;
+      leftKinds.pools ||= take > 0;
+      best.pct -= take;
+      best.pool = true;
+    }
+  }
+  const unfound = checked && budget > T.poolHolderMatch.pts ? budget : 0;
+  leftKinds.pools ||= unfound > 0;
+  const holdings = kept
+    .filter((h) => h.pct > 0)
+    .map(({ pct, kind }) => ({ pct, kind }))
+    .sort((a, b) => b.pct - a.pct);
+  return {
+    pct: clampPct(sum(holdings.slice(0, n).map((h) => h.pct)) - unfound),
+    raw,
+    left: Math.min(left + unfound, raw),
+    leftKinds,
+    basis: "holders",
+    total,
+    inconsistent: total > T.holderShareMaxPct,
+    holdings,
+    unfound,
+  };
+}
+
+/** What a holder share left out, as a phrase: "in its liquidity pools", "in its liquidity pools and programs"... */
+function leftOut(h: HolderShare): string {
+  if (h.basis === "distribution") return "in its liquidity pools";
+  const { pools, programs } = h.leftKinds;
+  return pools && programs ? "in its liquidity pools and programs" : programs ? "held by programs (burn, lock, vault or bridge addresses)" : "in its liquidity pools";
+}
+
+/** v1.4: CoinGecko's holder shares add up to more than the whole supply; nothing is graded on them. */
+function inconsistentHolders(h: HolderShare): RichSignal {
+  return sig(
+    "top10_share",
+    "info",
+    "Holder data inconsistent",
+    `CoinGecko's shares for the largest holders add up to ${pctShort(h.total)} of the supply, more than all of it, so concentration is not judged from them.`,
+    null,
+    h.basis === "holders" ? SRC.topHolders : SRC.info,
+  );
+}
+
+export function top10Share(f: Facts): RichSignal | null {
+  const h = holderShare(f, T.topHolderSample);
+  if (!h) return null;
+  if (h.inconsistent) return inconsistentHolders(h);
+  const v = pctShort(h.pct);
+  const src = h.basis === "holders" ? SRC.topHolders : SRC.info;
+  // Nothing worth naming was left out (a share that would print as 0%).
+  const plain = h.left < 0.005;
+  const detail = plain
+    ? `The 10 largest wallets hold ${v} of the supply.`
+    : h.basis === "distribution"
+      ? `The 10 largest wallets hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, ${v}.`
+      : `The 10 largest holders hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, the 10 largest wallets hold ${v}.`;
+  const headline = plain ? `Top 10 wallets hold ${v} of supply` : `Top 10 wallets outside pools hold ${v} of supply`;
+  if (h.pct > T.top10Pct.danger) return sig("top10_share", "danger", "Concentrated supply", detail, v, src, headline);
+  if (h.pct > T.top10Pct.warn) return sig("top10_share", "warn", "Top-heavy supply", detail, v, src, headline);
+  return sig("top10_share", "ok", "Spread-out supply", detail, v, src);
+}
+
+/** v1.2 (full depth): the 40 largest wallets, pools and programs left out, hold nearly everything. */
+export function top40Share(f: Facts): RichSignal | null {
+  const h = holderShare(f, 40);
+  // Inconsistent holder data is said once, by top10_share.
+  if (!h || h.inconsistent) return null;
+  const v = pctShort(h.pct);
+  const outside = h.basis === "holders" ? "outside pools and programs" : "outside its liquidity pools";
+  const detail = `The 40 largest wallets ${outside} hold ${v} of the supply.`;
+  const src = h.basis === "holders" ? SRC.topHolders : SRC.info;
+  if (h.pct > T.top40Pct.warn) return sig("top40_share", "warn", "Supply held by a few dozen wallets", detail, v, src, `Top 40 wallets hold ${v} of supply`);
+  return sig("top40_share", "ok", "Supply spread beyond the top 40", detail, v, src);
 }
 
 export function devShare(f: Facts): RichSignal | null {
@@ -581,7 +789,8 @@ export function sellPressure(f: Facts): RichSignal | null {
   const sells = tx?.sells ?? 0;
   if (buys + sells < T.sellPressure.minTxH1) return null;
   const ratio = sells / Math.max(buys, 1);
-  const v = ratioShort(ratio);
+  // v1.4: the value says what the text says ("Buys outnumbered sells 34 to 1" -> "34x", not "0x").
+  const v = tradeBalanceValue(buys, sells);
   const what = tradeBalance(buys, sells);
   const buyVol = num(f.poolDetail?.buy_volume_usd?.h1);
   const sellVol = num(f.poolDetail?.sell_volume_usd?.h1);
@@ -591,7 +800,8 @@ export function sellPressure(f: Facts): RichSignal | null {
       : "";
   if (ratio > T.sellPressure.dangerRatio && priceH1 !== null && priceH1 <= T.sellPressure.dangerPriceChangeH1)
     return sig("sell_pressure", "danger", "Heavy selling", `${what} and the price fell ${pctShort(-priceH1)}.${volume}`, v, SRC.topPools, `Heavy selling: price down ${pctShort(-priceH1)} in an hour`);
-  if (ratio > T.sellPressure.warnRatio) return sig("sell_pressure", "warn", "Heavy selling", `${what}.${volume}`, v, SRC.topPools, `Sells outpace buys ${ratioShort(ratio)} in the last hour`);
+  if (ratio > T.sellPressure.warnRatio)
+    return sig("sell_pressure", "warn", "Heavy selling", `${what}.${volume}`, v, SRC.topPools, buys === 0 ? `${count(sells)} sells and no buys in the last hour` : `Sells outpace buys ${v} in the last hour`);
   const title = buys >= BALANCED * Math.max(sells, 1) ? "More buys than sells" : sells >= BALANCED * Math.max(buys, 1) ? "More sells than buys" : "Balanced trading";
   return sig("sell_pressure", "ok", title, `${what}.${volume}`, v, SRC.topPools);
 }
@@ -604,9 +814,23 @@ export function tradeBalance(buys: number, sells: number): string {
   const counts = `(${count(buys)} buy${buys === 1 ? "" : "s"}, ${count(sells)} sell${sells === 1 ? "" : "s"})`;
   if (buys === 0) return `${count(sells)} sells and no buys in the last hour`;
   if (sells === 0) return `${count(buys)} buys and no sells in the last hour`;
-  if (sells >= BALANCED * buys) return `Sells outnumbered buys ${(sells / buys).toFixed(1)} to 1 in the last hour ${counts}`;
-  if (buys >= BALANCED * sells) return `Buys outnumbered sells ${(buys / sells).toFixed(1)} to 1 in the last hour ${counts}`;
+  if (sells >= BALANCED * buys) return `Sells outnumbered buys ${ratioNum(sells / buys)} to 1 in the last hour ${counts}`;
+  if (buys >= BALANCED * sells) return `Buys outnumbered sells ${ratioNum(buys / sells)} to 1 in the last hour ${counts}`;
   return `Buys and sells were about even in the last hour ${counts}`;
+}
+
+/** `sell_pressure` value, the ratio `tradeBalance` names: "2.5x" (sells per buy, or buys per sell), "no buys", "even". */
+export function tradeBalanceValue(buys: number, sells: number): string {
+  if (buys === 0) return "no buys";
+  if (sells === 0) return "no sells";
+  if (sells >= BALANCED * buys) return `${ratioNum(sells / buys)}x`;
+  if (buys >= BALANCED * sells) return `${ratioNum(buys / sells)}x`;
+  return "even";
+}
+
+/** 34, 2.5, 3: a ratio as `ratioShort` prints it, without the "x". */
+function ratioNum(r: number): string {
+  return ratioShort(r).slice(0, -1);
 }
 
 /** Whole count with thousands separators: 2,144. */
@@ -647,6 +871,8 @@ export function fdvToLiquidity(f: Facts): RichSignal | null {
     : `Fully diluted value is ${trim(ratio)} times the liquidity in its pools.`;
   if (ratio > T.fdvToLiquidity.danger) return sig("fdv_liquidity", "danger", "Valuation far above liquidity", detail, v, SRC.token, `FDV is ${v} the pool liquidity`);
   if (ratio > T.fdvToLiquidity.warn) return sig("fdv_liquidity", "warn", "Valuation far above liquidity", detail, v, SRC.token, `FDV is ${v} the pool liquidity`);
+  // v1.4: 80x is not "in line"; between `inLine` and `warn` it is a note, neither a red flag nor a pass.
+  if (ratio > T.fdvToLiquidity.inLine) return sig("fdv_liquidity", "info", "Valuation well above liquidity", detail, v, SRC.token);
   return sig("fdv_liquidity", "ok", "Valuation in line with liquidity", detail, v, SRC.token);
 }
 
@@ -664,7 +890,11 @@ export function gtScore(f: Facts): RichSignal | null {
   // v1.2: a fair score is mostly pool age and filled-in metadata, which any new token can have; it is shown
   // (and counted as a check) only for established tokens.
   if (!isEstablished(f)) return null;
-  return sig("gt_score", "ok", "Fair trust score", detail, v, SRC.info);
+  // v1.4: titles follow the score (JUP's 90 is high, not fair); below `fair` it is a note, not a pass.
+  // Banded on the score as shown, so a "75" never reads "Fair".
+  const shown = Math.round(s);
+  if (shown < T.gtScore.fair) return sig("gt_score", "info", "Low trust score", detail, v, SRC.info);
+  return sig("gt_score", "ok", shown >= T.gtScore.high ? "High trust score" : "Fair trust score", detail, v, SRC.info);
 }
 
 /** v1.2 `bonding_curve` (replaces v1.0 `launchpad`, same fact): the token still trades on its launchpad curve. */
@@ -685,18 +915,19 @@ export function exitCost(f: Facts): RichSignal | null {
   const i1000 = exitImpact(f, 1000);
   const i100 = exitImpact(f, 100);
   if (i1000 === null || i100 === null) return null;
-  const v = pctShort(i1000);
+  // v1.4: an impact that rounds to 0% is "under 0.01%", never "0% in price impact".
+  const v = i1000 < MIN_IMPACT_PCT ? `<${MIN_IMPACT_PCT}%` : pctShort(i1000);
   const q = spreadExitLiqUsd(f);
   if (q !== null) {
     // v1.4: an established token whose liquidity is spread over pools; swaps route across them.
     const main1000 = exitImpactPct(p, 1000);
-    const detail = `Split across its pools (about ${usdShort(q)} on the side sellers are paid from), selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}${main1000 !== null && main1000 > i1000 ? `; the largest pool alone, about ${pctShort(main1000)}` : ""}.`;
+    const detail = `Split across its pools (about ${usdShort(q)} on the side sellers are paid from), selling $100 would cost ${aboutPct(i100)} in price impact, $1,000 ${aboutPct(i1000)}${main1000 !== null && main1000 > i1000 ? `; the largest pool alone, ${aboutPct(main1000)}` : ""}.`;
     const why = "Price impact is what you give up when you sell; swaps split a sale across a listed token's pools, so this is an estimate over all of them.";
     // An estimate over many pools of an established token: at most a warning, never a scam sign.
     if (i1000 > T.exitImpact1000Pct.warn) return { ...sig("exit_cost", "warn", "Noticeable exit cost", detail, v, SRC.topPools, `Selling $1,000 could move the price ~${v}`), why };
     return { ...sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools), why };
   }
-  const detail = `Selling $100 would cost about ${pctShort(i100)} in price impact, $1,000 about ${v}.`;
+  const detail = `Selling $100 would cost ${aboutPct(i100)} in price impact, $1,000 ${aboutPct(i1000)}.`;
   if (spreadLiquidityUsd(f) !== null && i1000 > T.exitImpact1000Pct.warn) {
     // Measured on one pool of a token whose liquidity is spread over many: an upper bound, never a scam sign.
     return {
@@ -709,6 +940,14 @@ export function exitCost(f: Facts): RichSignal | null {
   return sig("exit_cost", "ok", "Cheap to exit", detail, v, SRC.topPools);
 }
 
+/** Smallest price impact (%) worth a number; below it the text says "under 0.01%". */
+const MIN_IMPACT_PCT = 0.01;
+
+/** "about 1.2%", or "under 0.01%" for an impact that would round to 0%. */
+function aboutPct(p: number): string {
+  return p < MIN_IMPACT_PCT ? `under ${MIN_IMPACT_PCT}%` : `about ${pctShort(p)}`;
+}
+
 export function uniqueBuyers(f: Facts): RichSignal | null {
   // Same snapshot at both depths (the token's top_pools), so fast and full agree.
   const tx = f.mainPool?.attrs.transactions?.h24;
@@ -718,6 +957,10 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
   const ratio = buyers / buys;
   if (ratio >= T.uniqueBuyers.warnRatio) return null;
   const v = ratio.toFixed(2);
+  // v1.4: for established and issuer-backed tokens (capped to info) the text is neutral: aggregators and bots route
+  // most of their trades, which is not wash trading.
+  if (isEstablished(f) || isIssuerBacked(f))
+    return sig("unique_buyers", "warn", "Many buys per wallet", `The ${count(buys)} buys in 24 hours came from ${count(buyers)} wallets; aggregators and bots route many trades.`, v, SRC.topPools, `${count(buys)} buys came from ${count(buyers)} wallets`);
   return sig(
     "unique_buyers",
     "warn",
@@ -731,34 +974,21 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
 
 // ---------------------------------------------------------------- full-depth signals (Analyst)
 
-const INFRA_LABEL = /(\bLP\b|pool|amm|vault|authority|exchange|cex|binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|mexc|bitget|htx|raydium|orca|meteora|pump|jupiter|bridge|wormhole|burn|lock|treasury|program|bonding)/i;
-
-export function isInfraLabel(label: string | null | undefined): boolean {
-  return !!label && INFRA_LABEL.test(label);
-}
-
-/** Share held by the 10 largest wallets that are not pools, exchanges or other labeled infrastructure. */
-export function adjustedTop10(f: Facts): { pct: number; infraInTop10: number } | null {
-  const holders = f.topHolders?.data?.attributes?.holders;
-  if (!holders?.length) return null;
-  const sorted = [...holders].sort((a, b) => a.rank - b.rank);
-  const infraInTop10 = sorted.slice(0, 10).filter((h) => isInfraLabel(h.label)).length;
-  const pct = sorted
-    .filter((h) => !isInfraLabel(h.label))
-    .slice(0, T.topHolderSample)
-    .reduce((s, h) => s + (num(h.percentage) ?? 0), 0);
-  return { pct, infraInTop10 };
-}
-
+/**
+ * v1.4 (full depth): the 10 largest wallets once exchanges and treasuries are left out too. Only when one of them is
+ * among the 10 largest holdings `top10_share` counts; otherwise the figure would repeat it. Context, never a warning.
+ */
 export function topHoldersLabeled(f: Facts): RichSignal | null {
-  const adj = adjustedTop10(f);
-  if (!adj) return null;
-  const v = pctShort(adj.pct);
-  const detail = adj.infraInTop10 > 0
-    ? `${adj.infraInTop10} of the 10 largest holders ${adj.infraInTop10 === 1 ? "is a pool, exchange or program" : "are pools, exchanges or programs"}; the 10 largest other wallets hold ${v}.`
-    : `None of the 10 largest holders is a known pool or exchange; together they hold ${v}.`;
-  // Context for top10_share, which is graded on live pool composition at both depths: labels can be hours old. Never a warning.
-  return sig("top_holders_labeled", adj.pct > T.top10Pct.warn ? "info" : "ok", "Largest private wallets", detail, v, SRC.topHolders);
+  const h = holderShare(f, T.topHolderSample);
+  if (!h || h.basis !== "holders" || h.inconsistent) return null;
+  const custody = h.holdings.slice(0, T.topHolderSample).filter((x) => x.kind === "custody").length;
+  if (custody === 0) return null;
+  const others = h.holdings.filter((x) => x.kind !== "custody").slice(0, T.topHolderSample);
+  const pct = clampPct(sum(others.map((x) => x.pct)) - h.unfound);
+  const v = pctShort(pct);
+  const one = custody === 1;
+  const detail = `${custody} of the 10 largest wallets outside pools ${one ? "is an exchange or treasury" : "are exchanges or treasuries"}; leaving ${one ? "it" : "them"} out too, the 10 largest other wallets hold ${v}.`;
+  return sig("top_holders_labeled", pct > T.top10Pct.warn ? "info" : "ok", "Largest private wallets", detail, v, SRC.topHolders);
 }
 
 export function insiderPnl(f: Facts): RichSignal | null {
@@ -772,9 +1002,11 @@ export function insiderPnl(f: Facts): RichSignal | null {
   if (big.length > 0) {
     const best = Math.max(...big.map((h) => num(h.unrealized_pnl_percentage) ?? 0));
     const mult = ratioShort(1 + best / 100);
-    return sig("insider_pnl", "warn", "Early wallets sitting on big gains", `${big.length} of the 5 largest wallets are up ${mult} or more and could sell into buyers.`, v, SRC.topHolders, `${big.length} of the top 5 wallets are up ${mult}+ on paper`);
+    const n = top5.length;
+    const who = big.length === 1 ? `1 of the ${n} largest wallets is` : `${big.length} of the ${n} largest wallets are`;
+    return sig("insider_pnl", "warn", "Early wallets sitting on big gains", `${who} up ${mult} or more and could sell into buyers.`, v, SRC.topHolders, `${big.length} of the top ${n} wallets ${big.length === 1 ? "is" : "are"} up ${mult}+ on paper`);
   }
-  return sig("insider_pnl", "ok", "No outsized paper gains", "None of the 5 largest wallets is up 20x or more.", v, SRC.topHolders);
+  return sig("insider_pnl", "ok", "No outsized paper gains", `None of the ${top5.length} largest wallets is up 20x or more.`, v, SRC.topHolders);
 }
 
 export function earlyTradersExited(f: Facts): RichSignal | null {
@@ -831,6 +1063,10 @@ export function liquidityRemoved(f: Facts): RichSignal | null {
   const pct = (100 * removed) / (reserve + removed);
   const v = pctShort(pct);
   const detail = `${usdShort(removed)} of liquidity was withdrawn from the main pool in the last 24 hours, about ${v} of it.`;
+  // v1.4: a few dollars taken from a pool that was already nearly empty is a note, never the headline ("77% of
+  // pool liquidity withdrawn" was $2.41); `liquidity` grades what is left.
+  if (removed < T.liquidityRemovedMinUsd)
+    return sig("liquidity_removed", pct > T.liquidityRemovedPct.warn ? "info" : "ok", pct > T.liquidityRemovedPct.warn ? "Small liquidity withdrawal" : "Little liquidity withdrawn", detail, v, SRC.liquidityEvents);
   if (pct > T.liquidityRemovedPct.danger) return sig("liquidity_removed", "danger", "Liquidity pulled", detail, v, SRC.liquidityEvents, `${v} of pool liquidity withdrawn in 24h`);
   if (pct > T.liquidityRemovedPct.warn) return sig("liquidity_removed", "warn", "Liquidity withdrawn", detail, v, SRC.liquidityEvents, `${v} of pool liquidity withdrawn in 24h`);
   return sig("liquidity_removed", "ok", "Little liquidity withdrawn", detail, v, SRC.liquidityEvents);
@@ -874,6 +1110,9 @@ export function drawdown(f: Facts): RichSignal | null {
   const peak = body.reduce((a, b) => (b[1] > a[1] ? b : a));
   const last = body[body.length - 1]!;
   const fall = 100 * (1 - last[1] / peak[1]);
+  // v1.4: at the peak (or a fall that rounds to 0%) there is nothing "below" to report, nor "0 minutes earlier".
+  if (last === peak || fall < 0.005)
+    return sig("drawdown", "ok", "At its 7-day peak", "The price is at its highest close of the last 7 days.", "0%", SRC.tokenOhlcv);
   const v = `-${pctShort(fall)}`;
   const when = humanAge(Math.max(0, last[0] - peak[0]) * 1000);
   const detail = `The price is ${pctShort(fall)} below its peak of the last 7 days, reached ${when} earlier.`;

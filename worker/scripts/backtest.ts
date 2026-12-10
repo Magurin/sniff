@@ -7,6 +7,9 @@
 //
 // Needs COINGECKO_API_KEY (Pro/Analyst) in .dev.vars. Requests are spaced to stay well under 500 calls/min.
 // With BACKTEST_CACHE=<dir>, raw responses are kept on disk and replayed: re-grading after an engine change is free.
+// With BACKTEST_NO_PRICE=1, the price-derived signals (drawdown, price_crash, price_spike) are switched off and the
+// confusion tables and DANGER rates are printed instead of written to docs/backtest.md: the "dead" label (last close
+// >= 90% below the peak) measures nearly what those signals measure, so this shows what the rest of the engine sees.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +20,7 @@ import { num, pctShort, usdShort } from "../src/lib/num";
 import { makeServices, type Services } from "../src/services";
 import { famousBorrowed } from "../src/verdict/famous";
 import { computeVerdicts } from "../src/verdict/service";
+import { drawdown, FAST_SIGNALS, FULL_SIGNALS, priceCrash, priceSpike } from "../src/verdict/signals";
 import type { Level, VerdictResponse } from "../src/verdict/types";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -442,8 +446,19 @@ function dangerCount(results: Result[], id: string): number {
   return results.filter((r) => (r.entry.label === "dead" || r.entry.label === "rugged") && !("error" in r.full) && r.full.signals.some((x) => x.id === id && x.severity === "danger")).length;
 }
 
+/** BACKTEST_NO_PRICE=1: grade without the signals computed from the price history the "dead" label is drawn from. */
+const NO_PRICE = process.env.BACKTEST_NO_PRICE === "1";
+
+/** Takes drawdown, price_crash and price_spike out of the engine's signal lists (this process only). */
+function disablePriceSignals(): void {
+  const price: unknown[] = [drawdown, priceCrash, priceSpike];
+  for (const list of [FAST_SIGNALS, FULL_SIGNALS] as unknown[][])
+    for (let i = list.length - 1; i >= 0; i--) if (price.includes(list[i])) list.splice(i, 1);
+}
+
 async function run(env: Env): Promise<void> {
   if (!existsSync(SET_FILE)) throw new Error("No scripts/backtest-set.json: run `pnpm backtest -- --label` first");
+  if (NO_PRICE) disablePriceSignals();
   const set = JSON.parse(readFileSync(SET_FILE, "utf8")) as BacktestSet;
   // One engine per batch: each batch is replayed at the clock it was first graded at (BACKTEST_NOW).
   const perBatch = new Map<string, Services>();
@@ -469,12 +484,31 @@ async function run(env: Env): Promise<void> {
     console.log(`${entry.label.padEnd(13)} ${mask(entry.symbol).padEnd(12)} fast ${levelOf(fast).padEnd(12)} full ${levelOf(full).padEnd(12)} ${headlineOf(full)}`);
   }
   const ranAt = process.env.BACKTEST_RAN_AT ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  if (!only) writeFileSync(DOC_FILE, render(set, results, ranAt));
+  if (NO_PRICE) console.log(noPriceSummary(results));
+  else if (!only) writeFileSync(DOC_FILE, render(set, results, ranAt));
   if (process.env.BACKTEST_OUT) writeFileSync(process.env.BACKTEST_OUT, JSON.stringify(results, null, 1));
-  console.log(`${only ? "graded" : "wrote docs/backtest.md"}; ${calls} API calls, ${replayed} replayed from BACKTEST_CACHE`);
+  console.log(`${only || NO_PRICE ? "graded" : "wrote docs/backtest.md"}; ${calls} API calls, ${replayed} replayed from BACKTEST_CACHE`);
 }
 
 const batchName = (r: Result) => (r.entry.batch ? `·${r.entry.batch}` : "");
+
+/** BACKTEST_NO_PRICE report: confusion tables and DANGER rates without drawdown, price_crash and price_spike. */
+function noPriceSummary(results: Result[]): string {
+  const rate = (labels: Label[], depth: "fast" | "full") => dangerRate(results, labels, depth);
+  return [
+    "Without drawdown, price_crash and price_spike (BACKTEST_NO_PRICE=1):",
+    "",
+    "Fast:",
+    confusion(results, "fast"),
+    "",
+    "Full:",
+    confusion(results, "full"),
+    "",
+    `DANGER rate: dead fast ${rate(["dead"], "fast")}, full ${rate(["dead"], "full")}; rugged fast ${rate(["rugged"], "fast")}, full ${rate(["rugged"], "full")}; ` +
+      `dead + rugged fast ${rate(["dead", "rugged"], "fast")}, full ${rate(["dead", "rugged"], "full")}; ` +
+      `established + young-healthy fast ${rate(["established", "young-healthy"], "fast")}, full ${rate(["established", "young-healthy"], "full")}.`,
+  ].join("\n");
+}
 
 function exitOf(v: Result["fast"]): string {
   return "error" in v || v.exit.impactPct1000 === null ? "" : `${v.exit.impactPct1000}%`;

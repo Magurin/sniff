@@ -93,6 +93,10 @@ export const ISSUER_CAP: Partial<Record<SignalId, { max: Severity; why: string }
     max: "info",
     why: "Issuer-backed tokens (stablecoins, wrapped and liquid-staking assets) keep freeze authority for compliance; you rely on the issuer.",
   },
+  unique_buyers: {
+    max: "info",
+    why: "Aggregators and arbitrage bots route most trades of issuer-backed tokens, so few buyers per buy is normal here.",
+  },
 };
 
 /**
@@ -188,11 +192,19 @@ export function headlineOf(signals: RichSignal[], level: Level): string {
   const worst = (sev: Severity) =>
     signals
       .filter((s) => s.severity === sev)
-      .sort((a, b) => HEADLINE_PRIORITY.indexOf(a.id) - HEADLINE_PRIORITY.indexOf(b.id))[0];
+      .sort((a, b) => headlineRank(a) - headlineRank(b))[0];
   // The level may sit above the signals (a partial verdict, or a full verdict held at its fast level): fall back.
   if (level === "DANGER") return (worst("danger") ?? worst("warn"))?.headline ?? PARTIAL_HEADLINE;
   if (level === "CAUTION") return worst("warn")?.headline ?? PARTIAL_HEADLINE;
   return noRedFlagsHeadline(signals);
+}
+
+/**
+ * Place of a signal in the headline choice: its id's place in `HEADLINE_PRIORITY`, or just before `headlineBefore`
+ * when the signal asks for it (a pool with almost nothing left to sell into speaks before `few_sellers`).
+ */
+export function headlineRank(s: RichSignal): number {
+  return s.headlineBefore ? HEADLINE_PRIORITY.indexOf(s.headlineBefore) - 0.5 : HEADLINE_PRIORITY.indexOf(s.id);
 }
 
 /** Headline of a partial verdict that would otherwise have been NO_RED_FLAGS (contract v1.2). */
@@ -291,7 +303,7 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf, partial = fa
       partial,
       ...(depth === "full" && fast ? { fastLevel: fast.level } : {}),
     },
-    signals: sorted.map(({ headline: _h, ...s }) => s),
+    signals: sorted.map(({ headline: _h, headlineBefore: _b, ...s }) => s),
     exit: {
       // Across its SOL/USD pools for an established token whose liquidity is spread (see `exitImpact`).
       impactPct100: fixed(exitImpact(f, 100)),

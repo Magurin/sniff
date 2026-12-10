@@ -111,9 +111,15 @@ describe("fast signals", () => {
     expect(full.source).toBe("tokens/{mint}?include=top_pools");
   });
 
-  it.each([["10000000", "ok"], ["10000001", "warn"], ["50000001", "danger"]] as const)("FDV %s / $100k liquidity -> %s", (fdv, want) => {
+  it.each([["2000000", "ok"], ["2000001", "info"], ["10000000", "info"], ["10000001", "warn"], ["50000001", "danger"]] as const)("FDV %s / $100k liquidity -> %s", (fdv, want) => {
     const pool = { reserve_in_usd: "100000", base_token_liquidity_usd: "50000", quote_token_liquidity_usd: "50000" };
     expect(sevOf(S.fdvToLiquidity(facts({ token: { fdv_usd: fdv }, pool })))).toBe(want);
+  });
+
+  it("fdv_liquidity: 80x is a note 'well above liquidity', never 'in line'", () => {
+    const pool = { reserve_in_usd: "100000", base_token_liquidity_usd: "50000", quote_token_liquidity_usd: "50000" };
+    expect(S.fdvToLiquidity(facts({ token: { fdv_usd: "8000000" }, pool }))).toMatchObject({ severity: "info", title: "Valuation well above liquidity", value: "80x", detail: "Fully diluted value is 80 times the liquidity in its pools." });
+    expect(S.fdvToLiquidity(facts({ token: { fdv_usd: "1500000" }, pool }))).toMatchObject({ severity: "ok", title: "Valuation in line with liquidity", value: "15x" });
   });
 
   it("fdv_liquidity divides by liquidity that can be real: a drained or lopsided reserve in the total is left out", () => {
@@ -134,6 +140,17 @@ describe("fast signals", () => {
     expect(sevOf(S.gtScore(facts({ info: { gt_score: 60, ...listed } })))).toBe("ok");
     expect(computeSignals(facts({ info: { gt_score: 35, ...listed } }), "fast").find((x) => x.id === "gt_score")).toMatchObject({ severity: "info", why: expect.stringMatching(/long-listed/) });
     expect(computeSignals(facts({ info: { gt_score: 60 } }), "fast").find((x) => x.id === "gt_score")).toBeUndefined();
+  });
+
+  it("gt_score titles follow bands: >= 75 high, 50-74 fair, under 50 low (a note)", () => {
+    const listed = { coingecko_coin_id: "x", gt_verified: true };
+    const at = (gt_score: number) => S.gtScore(facts({ info: { gt_score, ...listed } }));
+    expect(at(90)).toMatchObject({ severity: "ok", title: "High trust score", value: "90" }); // JUP said "Fair"
+    expect(at(74.6)).toMatchObject({ severity: "ok", title: "High trust score", value: "75" });
+    expect(at(74)).toMatchObject({ severity: "ok", title: "Fair trust score" });
+    expect(at(50)).toMatchObject({ severity: "ok", title: "Fair trust score" });
+    expect(at(45)).toMatchObject({ severity: "info", title: "Low trust score" });
+    expect(at(30)).toMatchObject({ severity: "warn", title: "Low trust score" }); // capped to info by the engine
   });
 
   it("bonding_curve: info only while on the bonding curve (replaces launchpad)", () => {
@@ -271,11 +288,84 @@ describe("full-depth signals", () => {
     expect(sevOf(S.holdersTrend(facts({ pool: { ...quiet, transactions: { h24: { buys: 12, sells: 8 } } }, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("warn");
   });
 
-  it("labeled pools/exchanges are excluded from top-10 refinement", () => {
-    const f = facts({ topHolders: holders([["LP", "50", null], ["Raydium Authority V4", "10", null], [null, "5", null], ["Wallet 3", "4", null]]) });
-    expect(S.adjustedTop10(f)).toEqual({ pct: 9, infraInTop10: 2 });
-    expect(sevOf(S.topHoldersLabeled(f))).toBe("ok");
+  it("holder labels: pools, exchanges and treasuries, other programs, wallets", () => {
+    expect(["LP", "Pool Authority", "Raydium Authority V4", "Meteora DLMM Pool"].map(S.holderKind)).toEqual(["pool", "pool", "pool", "pool"]);
+    expect(["Binance Hot Wallet", "Treasury"].map(S.holderKind)).toEqual(["custody", "custody"]);
+    expect(["Burn Address", "Token Lock", "Wormhole Custody"].map(S.holderKind)).toEqual(["program", "program", "program"]);
+    expect([null, "Wallet 3", "Reserve 3"].map(S.holderKind)).toEqual(["wallet", "wallet", "wallet"]);
     expect(S.isInfraLabel("Wallet 3")).toBe(false);
+    expect(S.isInfraLabel("LP")).toBe(true);
+  });
+
+  describe("v1.4 holder concentration: top10_share, top40_share and top_holders_labeled tell one story", () => {
+    const SUPPLY = 1_000_000_000;
+    /** Facts whose one pool holds `poolPct`% of the supply live (null: composition unknown), with a top-holder list. */
+    const withPool = (poolPct: number | null, list: Array<[string | null, string, string | null]>, top10 = "100") =>
+      facts({
+        token: { normalized_total_supply: String(SUPPLY) } as Partial<TokenAttributes>,
+        pool: poolPct === null ? {} : { base_token_balance: String((SUPPLY * poolPct) / 100) },
+        info: { holders: { count: 100, distribution_percentage: { top_10: top10, "11_20": "0", "21_40": "0", rest: "0" } } },
+        topHolders: holders(list),
+      });
+    const ids = (f: Facts) => computeSignals(f, "full").filter((x) => x.id === "top10_share" || x.id === "top40_share" || x.id === "top_holders_labeled");
+
+    it("Kumar: a 'Pool Authority' label at 88% is left out when its DEX pools are empty (12%, not 100%)", () => {
+      const f = withPool(0, [["Pool Authority", "88.1181", null], [null, "11.5485", "4400"], [null, "0.166", null], [null, "0.166", null], [null, "0.0007", null]]);
+      expect(S.top10Share(facts({ info: f.info }))).toMatchObject({ severity: "danger", value: "100%" }); // fast: no list
+      const t10 = S.top10Share(f)!;
+      expect(t10).toMatchObject({ severity: "ok", value: "12%", source: "tokens/{mint}/top_holders" });
+      expect(t10.detail).toBe("The 10 largest holders hold 100% of the supply; leaving out the 88% in its liquidity pools, the 10 largest wallets hold 12%.");
+      expect(S.top40Share(f)).toMatchObject({ severity: "ok", value: "12%", detail: "The 40 largest wallets outside pools and programs hold 12% of the supply." });
+      // It would only repeat top10_share.
+      expect(S.topHoldersLabeled(f)).toBeNull();
+    });
+
+    it("STRN: a stale 'LP' label (49%) is left out only up to the pool's live share (23%), as at fast depth", () => {
+      const f = withPool(23.39, [["LP", "49.32", null], [null, "5.80", null], [null, "4.17", null], [null, "3.00", null], [null, "3.00", null], [null, "2.54", null], [null, "2.02", null], [null, "2.01", null], [null, "1.95", null], [null, "1.95", null], [null, "1.72", null]], "75.76");
+      expect(S.top10Share(f)).toMatchObject({ severity: "danger", value: "52%" });
+      expect(S.top10Share({ ...f, topHolders: null })).toMatchObject({ severity: "danger", value: "52%" });
+    });
+
+    it("SAVIOUR: an unlabelled holder matching the live pool share (83.5% vs 84%) is the pool; no 'None of the 10 largest is a pool' note", () => {
+      const rest: Array<[string | null, string, string | null]> = ["1.74", "1.59", "1.33", "1.25", "1.20", "1.01", "0.89", "0.62", "0.62", "0.38"].map((x) => [null, x, null]);
+      const f = withPool(84, [[null, "83.55", null], ...rest], "93.8");
+      const t10 = S.top10Share(f)!;
+      expect(t10).toMatchObject({ severity: "ok", value: "11%" });
+      expect(t10.detail).toMatch(/leaving out the 84% in its liquidity pools, the 10 largest wallets hold 11%/);
+      expect(ids(f).map((x) => x.id).sort()).toEqual(["top10_share", "top40_share"]);
+    });
+
+    it("bonkcoin: shares adding up to 102% are 'holder data inconsistent' (info, said once), never '102% of the supply'", () => {
+      const list: Array<[string | null, string, string | null]> = [[null, "89.31", null], [null, "10.05", null], [null, "0.41", null], [null, "0.41", null], [null, "0.41", null], [null, "0.39", null], [null, "0.32", null], [null, "0.31", null], [null, "0.31", null], [null, "0.23", null]];
+      const full = withPool(0, list, "102.16");
+      expect(ids(full)).toEqual([expect.objectContaining({ id: "top10_share", severity: "info", title: "Holder data inconsistent", value: null })]);
+      expect(ids(full)[0]!.detail).toBe("CoinGecko's shares for the largest holders add up to 102% of the supply, more than all of it, so concentration is not judged from them.");
+      // Fast depth, from the info distribution alone.
+      expect(S.top10Share(facts({ info: { holders: { count: 1, distribution_percentage: { top_10: "102.16", "11_20": "1.21", "21_40": "1.62", rest: "-4.99" } } } }))).toMatchObject({ severity: "info", title: "Holder data inconsistent" });
+      // Rounding is not inconsistency; shares are never above 100%.
+      expect(S.top10Share(facts({ info: { holders: { count: 1, distribution_percentage: { top_10: "100.3", "11_20": "0", "21_40": "0" } } } }))).toMatchObject({ severity: "danger", value: "100%" });
+    });
+
+    it("exchanges and treasuries count in top10_share; top_holders_labeled appears only to leave them out", () => {
+      const f = withPool(null, [["Binance Hot Wallet", "20", null], ["Burn Address", "15", null], [null, "8", null], [null, "5", null], [null, "4", null]], "52");
+      expect(S.top10Share(f)).toMatchObject({ severity: "warn", value: "37%", detail: expect.stringMatching(/leaving out the 15% held by programs \(burn, lock, vault or bridge addresses\), the 10 largest wallets hold 37%/) });
+      expect(S.topHoldersLabeled(f)).toMatchObject({ severity: "ok", value: "17%", detail: "1 of the 10 largest wallets outside pools is an exchange or treasury; leaving it out too, the 10 largest other wallets hold 17%." });
+    });
+
+    it("a pool-labelled holder of a token with a fake pool stays counted: its creator controls that pool", () => {
+      const fake = { reserve_in_usd: "212000000", base_token_liquidity_usd: "212000000", quote_token_liquidity_usd: "0.5", base_token_balance: String(SUPPLY * 0.999) };
+      const f = withPool(null, [["LP", "99.9", null], [null, "0.07", null]]);
+      const withFake = facts({ token: { normalized_total_supply: String(SUPPLY) } as Partial<TokenAttributes>, pool: fake, info: f.info, topHolders: f.topHolders });
+      expect(withFake.pools[0]!.fake).toBe(true);
+      expect(S.top10Share(withFake)).toMatchObject({ severity: "danger", value: "100%" });
+      // Same list, real pools with unknown composition: the label is all there is.
+      expect(S.top10Share(f)).toMatchObject({ severity: "ok", value: "0.07%" });
+    });
+
+    it("without a list (fast depth, or Analyst off) the info distribution less live pools is used, as before", () => {
+      const f = withPool(54.14, [], "88.67");
+      expect(S.top10Share({ ...f, topHolders: null })).toMatchObject({ value: "35%", detail: "The 10 largest wallets hold 89% of the supply; leaving out the 54% in its liquidity pools, 35%." });
+    });
   });
 
   it("insider PnL: warn when a top-5 wallet is up 20x", () => {
@@ -306,6 +396,43 @@ describe("full-depth signals", () => {
     expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["remove", 100_000]]) })))).toBe("danger");
     expect(sevOf(S.liquidityRemoved(facts({ liquidityEvents: ev([["add", 100_000]]) })))).toBe("ok");
     expect(sevOf(S.liquidityRemoved(facts({ pool: { reserve_in_usd: "0" }, liquidityEvents: ev([["remove", 5_000]]) })))).toBe("danger");
+  });
+
+  it("liquidity removed: under $1k withdrawn is a note, never the headline (Kumar: '77% withdrawn' was $2.41)", () => {
+    const ev = (usd: number) => ({ data: [{ id: "0", type: "liquidity_event" as const, attributes: { kind: "remove" as const, volume_in_usd: String(usd), tx_hash: "h", block_timestamp: new Date(NOW - H).toISOString() } }] });
+    const nearlyEmpty = { reserve_in_usd: "0.73", base_token_liquidity_usd: "0.7", quote_token_liquidity_usd: "0.03" };
+    const small = S.liquidityRemoved(facts({ pool: nearlyEmpty, liquidityEvents: ev(2.41) }))!;
+    expect(small).toMatchObject({ severity: "info", title: "Small liquidity withdrawal", value: "77%", detail: "$2.41 of liquidity was withdrawn from the main pool in the last 24 hours, about 77% of it." });
+    expect(sevOf(S.liquidityRemoved(facts({ pool: { reserve_in_usd: "100000" }, liquidityEvents: ev(999) })))).toBe("ok");
+    expect(sevOf(S.liquidityRemoved(facts({ pool: { reserve_in_usd: "0" }, liquidityEvents: ev(1_000) })))).toBe("danger");
+  });
+
+  it("almost no liquidity (under $1k) heads the verdict before few_sellers; a few thousand still lets few_sellers speak", () => {
+    const h24 = { h1: { buys: 5, sells: 5 }, h24: { buys: 7000, sells: 4000, buyers: 2144, sellers: 143 } };
+    const kumar = facts({ pool: { reserve_in_usd: "0.12", base_token_liquidity_usd: "0.06", quote_token_liquidity_usd: "0.03", transactions: h24 } });
+    const liq = S.liquidity(kumar)!;
+    expect(liq).toMatchObject({ severity: "danger", title: "Almost no liquidity", value: "$0.06", headline: "Almost no liquidity: $0.06 left to sell into", headlineBefore: "few_sellers" });
+    const signals = computeSignals(kumar, "fast");
+    expect(signals.find((x) => x.id === "few_sellers")?.severity).toBe("danger");
+    expect(headlineOf(signals, "DANGER")).toBe("Almost no liquidity: $0.06 left to sell into");
+    // Not serialized.
+    const v = buildVerdict({ facts: kumar, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.verdict.headline).toBe("Almost no liquidity: $0.06 left to sell into");
+    expect(v.signals.find((x) => x.id === "liquidity")).not.toHaveProperty("headlineBefore");
+    // $5k: thin, but few_sellers keeps the headline as before.
+    const thin = facts({ pool: { reserve_in_usd: "10000", base_token_liquidity_usd: "5000", quote_token_liquidity_usd: "5000", transactions: h24 } });
+    expect(headlineOf(computeSignals(thin, "fast"), "DANGER")).toBe("2,144 buyers but only 143 sellers in 24h");
+    // A bonding curve keeps its own headline.
+    expect(S.liquidity(facts({ dex: "pump-fun", pool: { reserve_in_usd: "500", base_token_liquidity_usd: "490", quote_token_liquidity_usd: "10" } }))).toMatchObject({ title: "Thin liquidity", headline: "Still on a bonding curve" });
+  });
+
+  it("drawdown at the 7-day peak says so instead of '0% below its peak, reached 0 minutes earlier'", () => {
+    const closes = (xs: number[]) => xs.map((c, i) => [1_800_000_000 + i * 3600, c] as [number, number]);
+    const at = S.drawdown(facts({ closes: closes([1, 5, 6, 7, 8, 9, 10]) }))!;
+    expect(at).toMatchObject({ severity: "ok", title: "At its 7-day peak", value: "0%", detail: "The price is at its highest close of the last 7 days." });
+    // Equal to an earlier peak: still at it.
+    expect(S.drawdown(facts({ closes: closes([1, 10, 6, 7, 8, 9, 10]) }))!.detail).toBe("The price is at its highest close of the last 7 days.");
+    expect(S.drawdown(facts({ closes: closes([1, 10, 9, 8, 7, 6, 5]) }))!.detail).toBe("The price is 50% below its peak of the last 7 days, reached 5 hours earlier.");
   });
 });
 
@@ -466,11 +593,42 @@ describe("combination rules", () => {
     expect(S.dexName("some-new-dex")).toBe("Some New Dex");
 
     const h1 = (buys: number, sells: number) => facts({ pool: { transactions: { h1: { buys, sells }, h24: { buys: 10, sells: 10 } } } });
-    expect(S.sellPressure(h1(50, 10))).toMatchObject({ severity: "ok", title: "More buys than sells", detail: "Buys outnumbered sells 5.0 to 1 in the last hour (50 buys, 10 sells)." });
-    expect(S.sellPressure(h1(20, 21))).toMatchObject({ severity: "ok", title: "Balanced trading", detail: "Buys and sells were about even in the last hour (20 buys, 21 sells)." });
-    expect(S.sellPressure(h1(10, 30))).toMatchObject({ severity: "warn", detail: "Sells outnumbered buys 3.0 to 1 in the last hour (10 buys, 30 sells)." });
-    expect(S.sellPressure(h1(1200, 0))!.detail).toBe("1,200 buys and no sells in the last hour.");
+    // v1.4: the value is the ratio the text names ("34 to 1" -> "34x"), never the inverse ("0x").
+    expect(S.sellPressure(h1(50, 10))).toMatchObject({ severity: "ok", title: "More buys than sells", value: "5x", detail: "Buys outnumbered sells 5 to 1 in the last hour (50 buys, 10 sells)." });
+    expect(S.sellPressure(h1(340, 10))).toMatchObject({ severity: "ok", value: "34x", detail: "Buys outnumbered sells 34 to 1 in the last hour (340 buys, 10 sells)." });
+    expect(S.sellPressure(h1(20, 21))).toMatchObject({ severity: "ok", title: "Balanced trading", value: "even", detail: "Buys and sells were about even in the last hour (20 buys, 21 sells)." });
+    expect(S.sellPressure(h1(10, 30))).toMatchObject({ severity: "warn", value: "3x", detail: "Sells outnumbered buys 3 to 1 in the last hour (10 buys, 30 sells).", headline: "Sells outpace buys 3x in the last hour" });
+    expect(S.sellPressure(h1(40, 100))).toMatchObject({ value: "2.5x", detail: "Sells outnumbered buys 2.5 to 1 in the last hour (40 buys, 100 sells)." });
+    expect(S.sellPressure(h1(1200, 0))).toMatchObject({ value: "no sells", detail: "1,200 buys and no sells in the last hour." });
+    expect(S.sellPressure(h1(0, 45))).toMatchObject({ severity: "warn", value: "no buys", headline: "45 sells and no buys in the last hour" });
     expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 12500, buyers: 1100 } } } }))!.detail).toBe("12,500 buys in 24 hours came from only 1,100 wallets, a sign of bot or wash trading.");
+  });
+
+  it("unique_buyers: neutral words for established and issuer-backed tokens (SKR, WIF), still a note", () => {
+    const pool = { transactions: { h24: { buys: 12500, buyers: 1100 } } } as Partial<PoolAttributes>;
+    const listed = { coingecko_coin_id: "x", gt_verified: true };
+    const s = computeSignals(facts({ pool, info: listed }), "fast").find((x) => x.id === "unique_buyers")!;
+    expect(s).toMatchObject({ severity: "info", title: "Many buys per wallet", detail: "The 12,500 buys in 24 hours came from 1,100 wallets; aggregators and bots route many trades." });
+    expect(s.detail).not.toMatch(/wash/);
+    // Issuer-backed but young (no established pool): neutral too, and only a note.
+    const young = { pool_created_at: new Date(NOW - 5 * 24 * H).toISOString(), ...pool };
+    const coin = { id: "x", symbol: "x", name: "X", rank: null, categories: ["Stablecoins"], twitter: null, solanaMint: null };
+    expect(computeSignals(facts({ pool: young, info: listed, coin }), "fast").find((x) => x.id === "unique_buyers")).toMatchObject({ severity: "info", title: "Many buys per wallet" });
+  });
+
+  it("copy: price_spike has one sign, insider_pnl agrees in number, fake_liquidity names the DEX, exit_cost never says 0%", () => {
+    const spike = S.priceSpike(facts({ pool: { pool_created_at: new Date(NOW - 5 * H).toISOString(), price_change_percentage: { h24: "2826.4" } } }))!;
+    expect(spike).toMatchObject({ value: "+2,826%", detail: "The price rose 2,826% in 24 hours.", headline: "Price up 2,826% in 24 hours" });
+    const pnl = (xs: Array<string | null>) =>
+      S.insiderPnl(facts({ topHolders: { data: { id: "x", type: "t", attributes: { holders: xs.map((p, i) => ({ rank: i + 1, address: `A${i}`, label: null, percentage: "5", unrealized_pnl_percentage: p })) } } } }))!;
+    expect(pnl(["4400", "10", "10", "10", "10"])).toMatchObject({ detail: "1 of the 5 largest wallets is up 45x or more and could sell into buyers.", headline: "1 of the top 5 wallets is up 45x+ on paper" });
+    expect(pnl(["4400", "2500", "10", "10", "10"]).detail).toBe("2 of the 5 largest wallets are up 45x or more and could sell into buyers.");
+    expect(pnl(["10", "10", "10"]).detail).toBe("None of the 3 largest wallets is up 20x or more.");
+    const fake = facts({ dex: "orca", pool: { reserve_in_usd: "212000000", base_token_liquidity_usd: "212000000", quote_token_liquidity_usd: "0.5" } });
+    expect(S.fakeLiquidity(fake)?.detail).toMatch(/^A pool on Orca claims \$212M of reserve/);
+    const deep = S.exitCost(facts({ pool: { reserve_in_usd: "2000000000", base_token_liquidity_usd: "1000000000", quote_token_liquidity_usd: "1000000000" } }))!;
+    expect(deep).toMatchObject({ severity: "ok", value: "<0.01%", detail: "Selling $100 would cost under 0.01% in price impact, $1,000 under 0.01%." });
+    expect(S.exitCost(facts({ pool: { quote_token_liquidity_usd: "15000" } }))!.detail).toMatch(/^Selling \$100 would cost about 0\.\d+% in price impact, \$1,000 about 6\.\d%\.$/);
   });
 
   it("every signal carries a why without forbidden words", () => {
@@ -652,6 +810,36 @@ describe("v1.4 borrowed_name", () => {
     expect(issuerPrefixed("Jito Staked SOL")?.symbol).toBe("JTO");
     expect(issuerPrefixed("Jupiter Perps LP")?.symbol).toBe("JUP");
     expect(issuerPrefixed("Lend Jupiter")).toBeNull();
+  });
+
+  it("leaves issuers' tokenized assets alone (DJT by Backpack Securities is named after the company, not TRUMP)", () => {
+    const token = { name: "Trump Media & Technology Group Corp. Common Stock - Backpack Securities", symbol: "DJT" };
+    const pool = { reserve_in_usd: "93100", base_token_liquidity_usd: "46550", quote_token_liquidity_usd: "46550", pool_created_at: days(91) };
+    const info = { coingecko_coin_id: "trump-media-technology-group-corp-common-stock-backpack-securities", gt_verified: true, mint_authority: "yes", freeze_authority: "yes" };
+    const categories = ["Tokenized Assets", "Solana Ecosystem", "Real World Assets (RWA)", "Backpack Securities Ecosystem"];
+    expect(S.isTokenizedAsset(facts({ token, pool, info, coin: coin(null, categories) }))).toBe(true);
+    expect(S.borrowedName(facts({ token, pool, info, coin: coin(null, categories) }))).toBeNull();
+    expect(S.borrowedName(facts({ token, pool, info, coin: coin(null, ["Real World Assets (RWA)"]) }))).toBeNull();
+    // The category alone is not enough: without GeckoTerminal's check mark it is still a borrowed name.
+    expect(S.borrowedName(facts({ token, pool, info: { ...info, gt_verified: false }, coin: coin(null, categories) }))).not.toBeNull();
+    expect(S.borrowedName(facts({ token, pool, info, coin: coin(null, ["Meme"]) }))).not.toBeNull();
+  });
+
+  it("the warning names a known fact: new, a thin pool, or what could not be checked (never 'new' with no pool age)", () => {
+    const named = { name: "Bonk Level Saviour", symbol: "SAVIOUR" };
+    const deep = { reserve_in_usd: "166000", base_token_liquidity_usd: "83000", quote_token_liquidity_usd: "83000" };
+    const tail = (f: Facts) => S.borrowedName(f)!.detail.replace(/^.*\. (Copycats)/, "$1");
+    expect(tail(facts({ token: named, pool: { ...deep, pool_created_at: days(3) } }))).toBe("Copycats like this, while it is new, count on buyers mixing them up.");
+    const thin = { reserve_in_usd: "20000", base_token_liquidity_usd: "10000", quote_token_liquidity_usd: "10000", pool_created_at: days(300) };
+    expect(tail(facts({ token: named, pool: thin }))).toBe("Copycats like this, while its pool is thin, count on buyers mixing them up.");
+    // Pool age unknown, liquidity fine.
+    const noAge = facts({ token: named, pool: { ...deep, pool_created_at: null } });
+    expect(S.borrowedName(noAge)!.severity).toBe("warn");
+    expect(tail(noAge)).toBe("Copycats like this count on buyers mixing them up, and its pool's age cannot be checked.");
+    // No usable pool at all: neither age nor liquidity.
+    const none = facts({ token: named, noPools: true });
+    expect(tail(none)).toBe("Copycats like this count on buyers mixing them up, and its pool's age and its liquidity cannot be checked.");
+    for (const f of [noAge, none]) expect(S.borrowedName(f)!.detail).not.toMatch(/new/);
   });
 
   it("is a fast signal and leads the headline only after impersonation", () => {
