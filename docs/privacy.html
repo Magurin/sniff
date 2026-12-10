@@ -37,7 +37,7 @@
     <h2>Data processed on your device only</h2>
     <ul>
       <li><strong>Notifications.</strong> If you grant notification access, Sniff reads incoming notifications from the apps you choose (for example a messenger) to look for token addresses. The notification text is processed in memory and discarded. You can turn this off in Sniff's settings or in Android's notification access settings at any time; the rest of the app works without it.</li>
-      <li><strong>Shared text and pasted text.</strong> Text you share to Sniff or paste into it is scanned on the device; only the extracted token address is sent.</li>
+      <li><strong>Shared, pasted and copied text.</strong> Text you share to Sniff or paste into it is scanned on the device; only the extracted token address is sent. On its home screen Sniff only looks at whether the clipboard holds recently copied text, not at the text, to offer a check; the text is read on the device when you tap that offer or the "Sniff clipboard" Quick Settings tile, and only the token address found in it is sent.</li>
       <li><strong>Screenshots and QR codes.</strong> If you share a screenshot or scan a QR code, text recognition runs on the device. The image is not uploaded.</li>
       <li><strong>History, watchlist and settings.</strong> Your list of checked tokens, your watchlist and your settings are stored in the app's private storage on the phone. Uninstalling the app or clearing its data removes them.</li>
       <li><strong>Wallet session.</strong> Sniff stores the wallet authorization it needs to reconnect to your wallet app. It does not store private keys or seed phrases.</li>
