@@ -74,8 +74,9 @@ release:
 
 
         Catch addresses where they arrive: a chat notification from Telegram, X, Discord or
-        another app you pick; a shared link, text or screenshot; selected text; the clipboard;
-        a QR code; or type a ticker.
+        another app on Sniff's list (WhatsApp, Signal, common browsers; switch any off in
+        Settings); a shared link, text or screenshot; selected text; the clipboard; a QR code;
+        or type a ticker.
 
 
         Explainable verdicts: Danger, Caution, No red flags or Unknown, with the facts behind
@@ -151,6 +152,11 @@ solana_mobile_dapp_publisher_portal:
     2. On "Turn on chat alerts", tap "Open settings" and enable "Sniff token alerts" in
     Android's Notification access list, then return and tap "Allow notifications". Both are
     optional: "Skip" works, and share, text selection, clipboard and paste work without them.
+    On Android 13 or later an APK installed from a browser or file manager cannot get
+    notification access straight away: the "Sniff token alerts" switch is greyed out. Tap it
+    once (Android says "Restricted setting"), then open Settings > Apps > Sniff > three-dot
+    menu (top right) > Allow restricted settings, confirm, go back and turn the switch on.
+    Not needed after "adb install". The live check, share, paste and search work without it.
 
 
     3. On the last step tap "Show me a live check". Sniff makes up a chat message with a real
