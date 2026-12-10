@@ -162,6 +162,43 @@ class HttpSniffApiTest {
     }
 
     @Test
+    fun seekerStatusAndSkrOrder() = runTest {
+        respond(
+            200,
+            """{"wallet":"Wallet1","genesis":{"holder":true,"mint":"Sgt1"},"skr":{"amountUi":"1500.5","amountRaw":"1500500000","valueUsd":"42.1"},"skrName":"sniffer.skr","attribution":{"text":"Data provided by CoinGecko","url":"https://www.coingecko.com"},"extra":1}""",
+        )
+        val status = api.seekerStatus("Wallet1")
+        assertTrue(status.genesis.holder)
+        assertEquals("1500500000", status.skr!!.amountRaw)
+        assertEquals("sniffer.skr", status.skrName)
+        assertEquals("/v1/seeker/Wallet1", server.takeRequest().url.encodedPath)
+
+        respond(200, """{"wallet":"Wallet2","genesis":{"holder":false,"mint":null},"skr":null,"skrName":null,"attribution":{"text":"t","url":"u"}}""")
+        val none = api.seekerStatus("Wallet2")
+        assertEquals(false, none.genesis.holder)
+        assertNull(none.skr)
+        server.takeRequest()
+
+        respond(404, """{"error":{"code":"NOT_FOUND","message":"no route"}}""")
+        assertEquals(ApiErrorCode.NOT_FOUND, expectApiError { api.seekerStatus("Wallet1") }.code)
+        server.takeRequest()
+
+        respond(
+            200,
+            """{"requestId":"r2","transaction":"AQID","lastValidBlockHeight":"123","inLamports":"0","outAmount":"5","outAmountUi":"0.000005","feeBps":10,"router":"metis","inputMint":"${app.sniff.core.model.Skr.MINT}","inAmount":"100000000"}""",
+        )
+        val order = api.swapOrder("M", app.sniff.core.model.Skr.MINT, "100000000", "Wallet1")
+        assertEquals("0", order.inLamports)
+        val req = server.takeRequest()
+        assertEquals("/v1/swap/order", req.url.encodedPath)
+        assertEquals(app.sniff.core.model.Skr.MINT, req.url.queryParameter("inputMint"))
+        assertEquals("100000000", req.url.queryParameter("amount"))
+        assertNull(req.url.queryParameter("lamports"))
+        assertEquals("M", req.url.queryParameter("mint"))
+        assertEquals("Wallet1", req.url.queryParameter("taker"))
+    }
+
+    @Test
     fun mapsEveryContractError() = runTest {
         val cases = listOf(
             400 to ApiErrorCode.BAD_REQUEST,

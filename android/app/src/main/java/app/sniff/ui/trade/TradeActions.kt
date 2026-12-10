@@ -39,6 +39,17 @@ interface TradeActions {
      */
     suspend fun buy(host: ComponentActivity, mint: String, lamports: Long, onSigned: () -> Unit = {}): BuyResult
 
+    /**
+     * Preview of a buy paid with [skrRaw] raw SKR units: SKR pre-check, Jupiter order with
+     * `inputMint` = SKR, pre-sign check with SKR as the input asset.
+     */
+    suspend fun quoteSkr(mint: String, skrRaw: BigInteger): BuyQuote =
+        throw TradeException(TradeErrorKind.FAILED, "Paying with SKR isn't available.")
+
+    /** [buy], paid with SKR: signs the last SKR quote shown for this mint and amount (re-quotes if it expired). */
+    suspend fun buySkr(host: ComponentActivity, mint: String, skrRaw: BigInteger, onSigned: () -> Unit = {}): BuyResult =
+        throw TradeException(TradeErrorKind.FAILED, "Paying with SKR isn't available.")
+
     /** What the connected wallet holds of [mint]. */
     suspend fun holding(mint: String): TokenBalance
 
@@ -69,9 +80,19 @@ class DefaultTradeActions(
         trade.quoteBuy(mint, lamports).also { lastQuote = it }
 
     override suspend fun buy(host: ComponentActivity, mint: String, lamports: Long, onSigned: () -> Unit): BuyResult {
-        val cached = lastQuote?.takeIf { it.mint == mint && it.lamports == lamports && !it.isStale(clock()) }
+        val cached = lastQuote?.takeIf { !it.paysWithSkr && it.mint == mint && it.lamports == lamports && !it.isStale(clock()) }
         val q = cached ?: trade.quoteBuy(mint, lamports)
         lastQuote = null // A Jupiter order is single-use.
+        return trade.executeBuy(host, q, onSigned)
+    }
+
+    override suspend fun quoteSkr(mint: String, skrRaw: BigInteger): BuyQuote =
+        trade.quoteBuyWithSkr(mint, skrRaw).also { lastQuote = it }
+
+    override suspend fun buySkr(host: ComponentActivity, mint: String, skrRaw: BigInteger, onSigned: () -> Unit): BuyResult {
+        val cached = lastQuote?.takeIf { it.mint == mint && it.skrRaw == skrRaw && !it.isStale(clock()) }
+        val q = cached ?: trade.quoteBuyWithSkr(mint, skrRaw)
+        lastQuote = null
         return trade.executeBuy(host, q, onSigned)
     }
 

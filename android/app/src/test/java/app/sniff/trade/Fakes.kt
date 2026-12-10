@@ -51,6 +51,15 @@ class FakeApi : SniffApi {
         return orderResult()
     }
 
+    /** `/swap/order?inputMint=` (v1.3): (mint, inputMint, amountRaw). */
+    var payOrderResult: () -> SwapOrderResponse = { error("no inputMint order configured") }
+    val payOrderCalls = mutableListOf<Triple<String, String, String>>()
+
+    override suspend fun swapOrder(mint: String, inputMint: String, amountRaw: String, taker: String): SwapOrderResponse {
+        payOrderCalls += Triple(mint, inputMint, amountRaw)
+        return payOrderResult()
+    }
+
     var sellResult: () -> SwapOrderResponse = { error("no sell configured") }
     val sellCalls = mutableListOf<Triple<String, String, String>>()
 

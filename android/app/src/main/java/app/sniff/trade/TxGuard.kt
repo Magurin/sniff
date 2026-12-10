@@ -16,6 +16,10 @@ import java.util.concurrent.ConcurrentHashMap
  *    state what it swaps (inputMint, outputMint, inAmount), or it is refused.
  *
  * [chain] null means no RPC: lookup-table transactions are refused, simulation is [SimulationStatus.NOT_RUN].
+ *
+ * A buy may pay with SKR ([payMint] = [app.sniff.core.model.Skr.MINT]): every step then treats SKR as
+ * the input asset (the order must spend SKR, the dry run may take at most `inAmount` SKR and SOL
+ * only for fees and rent).
  */
 class TxGuard(
     private val chain: ChainReader?,
@@ -32,15 +36,16 @@ class TxGuard(
         mint: String,
         order: SwapOrderResponse,
         expectedInAmount: String,
+        payMint: String = PreSignCheck.WSOL_MINT,
     ): TxCheck {
         val message = PreSignCheck.decode(transaction)
         val resolved = loadTables(message)
-        val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved)
+        val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved, payMint)
         if (side == SwapSide.SELL) {
             SimulationCheck.checkUiAmounts(listOf(order.minOutAmount to order.minOutAmountUi), SOL_DECIMALS)
         }
 
-        val simulation = simulate(transaction, message, resolved, wallet.toBase58(), side, mint, order, expectedInAmount)
+        val simulation = simulate(transaction, message, resolved, wallet.toBase58(), side, mint, order, expectedInAmount, static.payMint)
         val status = when {
             chain == null -> SimulationStatus.NOT_RUN
             simulation -> SimulationStatus.VERIFIED
@@ -66,12 +71,14 @@ class TxGuard(
         order: SwapOrderResponse,
         expectedInAmount: String,
         previous: TxCheck?,
+        payMint: String = PreSignCheck.WSOL_MINT,
     ): TxCheck {
-        if (previous == null || previous.digest != PreSignCheck.digest(transaction)) {
-            return inspect(transaction, wallet, side, mint, order, expectedInAmount)
+        // A previous check of the same bytes for another input asset proves nothing about this one.
+        if (previous == null || previous.digest != PreSignCheck.digest(transaction) || previous.payMint != payMint) {
+            return inspect(transaction, wallet, side, mint, order, expectedInAmount, payMint)
         }
         val resolved = loadTables(PreSignCheck.decode(transaction))
-        val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved)
+        val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved, payMint)
         return static.copy(simulation = previous.simulation, minOutVerified = previous.minOutVerified, broadcast = previous.broadcast)
     }
 
@@ -112,6 +119,7 @@ class TxGuard(
         mint: String,
         order: SwapOrderResponse,
         expectedInAmount: String,
+        payMint: String,
     ): Boolean {
         val reader = chain ?: return false
         val keys = message.resolveKeys(resolved).map { it.toBase58() }
@@ -150,6 +158,7 @@ class TxGuard(
             pre = pre,
             post = post,
             err = err,
+            payMint = payMint,
         )
         return true
     }

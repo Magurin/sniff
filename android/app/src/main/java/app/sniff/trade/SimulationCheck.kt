@@ -17,6 +17,8 @@ import java.math.BigInteger
  * - a token account of the wallet gets another owner, a new delegate or a new close authority;
  * - buy: SOL drops by more than `inAmount` + [ALLOWANCE_LAMPORTS], or the token rises by less than
  *   `minOutAmount` (or not at all when the order has no minimum);
+ * - buy paid with SKR: SKR drops by more than `inAmount`, SOL drops by more than
+ *   [ALLOWANCE_LAMPORTS] (fees and rent only), or the token rises by less than `minOutAmount`;
  * - sell: the token drops by more than `inAmount`, or SOL rises by less than `minOutAmount` − [ALLOWANCE_LAMPORTS];
  * - any other token balance of the wallet drops.
  */
@@ -32,6 +34,8 @@ object SimulationCheck {
      * @param post The simulated accounts afterwards, by address; must contain [wallet].
      * @param inAmount Raw input the user chose (lamports on a buy, token units on a sell).
      * @param minOut The order's `minOutAmount` (raw output units), when it has one.
+     * @param payMint What a buy pays with: wSOL (default; [inAmount] is lamports) or SKR ([inAmount]
+     *   is raw SKR units). Ignored for a sell.
      */
     fun evaluate(
         side: SwapSide,
@@ -42,7 +46,10 @@ object SimulationCheck {
         pre: Map<String, AccountState?>,
         post: Map<String, AccountState?>,
         err: String?,
+        payMint: String = PreSignCheck.WSOL_MINT,
     ): Balances {
+        val payToken = payMint.takeIf { side == SwapSide.BUY && it != PreSignCheck.WSOL_MINT }
+        if (payToken != null && payToken == mint) throw PreSignCheck.refuse("Paying with a token can't buy that same token.")
         if (err != null) {
             throw PreSignCheck.refuse("A dry run on Solana says this swap would fail right now ($err).")
         }
@@ -90,8 +97,23 @@ object SimulationCheck {
         val tokenDelta = deltas[mint] ?: BigInteger.ZERO
         val allowance = BigInteger.valueOf(ALLOWANCE_LAMPORTS)
 
-        when (side) {
-            SwapSide.BUY -> {
+        when {
+            payToken != null -> {
+                val paid = deltas[payToken] ?: BigInteger.ZERO
+                if (paid < -inAmount) {
+                    throw PreSignCheck.refuse("A dry run shows more SKR leaving than the amount you chose.")
+                }
+                if (solDelta < -allowance) {
+                    throw PreSignCheck.refuse(
+                        "A dry run shows the swap taking ${formatLamports(-solDelta)} SOL, more than network fees, though you chose to pay with SKR.",
+                    )
+                }
+                val need = minOut ?: BigInteger.ONE
+                if (tokenDelta < need) {
+                    throw PreSignCheck.refuse("A dry run shows less of the token arriving than the order promises.")
+                }
+            }
+            side == SwapSide.BUY -> {
                 if (solDelta < -(inAmount + allowance)) {
                     throw PreSignCheck.refuse(
                         "A dry run shows the swap taking ${formatLamports(-solDelta)} SOL, more than the ${formatLamports(inAmount)} SOL you chose plus fees.",
@@ -102,7 +124,7 @@ object SimulationCheck {
                     throw PreSignCheck.refuse("A dry run shows less of the token arriving than the order promises.")
                 }
             }
-            SwapSide.SELL -> {
+            else -> {
                 if (tokenDelta < -inAmount) {
                     throw PreSignCheck.refuse("A dry run shows more of the token leaving than you chose to sell.")
                 }
@@ -113,7 +135,7 @@ object SimulationCheck {
             }
         }
         deltas.forEach { (other, delta) ->
-            if (other != mint && delta.signum() < 0) {
+            if (other != mint && other != payToken && delta.signum() < 0) {
                 throw PreSignCheck.refuse("A dry run shows another token leaving your wallet (${other.take(4)}…${other.takeLast(4)}).")
             }
         }
