@@ -1,3 +1,67 @@
+## Reading these numbers honestly
+
+- **"Dead" and the price signals measure nearly the same thing.** A token is labelled *dead* when its
+  last hourly close is at least 90% below its peak; `drawdown` (fall from the 7-day peak, full depth)
+  and `price_crash` (24 h / 6 h fall) grade almost exactly that, and `price_spike` reads the same
+  price history. So the dead row partly scores the label against itself. Re-graded once more on the
+  same recorded answers with those three signals switched off (`BACKTEST_NO_PRICE=1 pnpm backtest`,
+  which prints the tables instead of writing this page): `DANGER` on dead tokens falls from 33/34
+  (fast) and 34/34 (full) to **32/34 (94%) at both depths**, on rugged tokens it stays **8/8**, so
+  dead + rugged is **40/42 (95%)** at both depths instead of 41/42 and 42/42. The two that drop are
+  the ones named below as owing their `DANGER` to v1.2 price signals alone, **UBF `RZJskm…`** (FDV
+  176× its pool, five sells each over 5% of its liquidity) and **P\*\*S** (modest liquidity, exit cost,
+  large sells); both stay `CAUTION`, so no dead or rugged token reaches `NO_RED_FLAGS` without the
+  price signals either. Established and young-healthy tokens do not move (`DANGER` 5/52 at both
+  depths, same tables): `price_spike` decided no level in this set. What carries the dead row without
+  prices is what a buyer would also see: a pool holding a few hundred dollars, a $1,000 sell costing
+  most of it, holders leaving, concentrated supply.
+- **Sniff is deliberately conservative on young tokens.** Only **10 of the 25** young-healthy tokens
+  get `NO_RED_FLAGS` at fast depth and **8 of 25** at full depth; 10 and 12 are `CAUTION`, 5 `DANGER`.
+  A `CAUTION` here is not counted as a miss, but it is not a clean pass either: most are pools of
+  $20k–50k with the exit cost that goes with them, or a few dozen wallets holding most of the supply,
+  which is true of those tokens and is what a buyer should hear before buying a days-old token. We
+  chose not to tune thresholds until this group comes out clean.
+- **The copycat "hit" is generous.** A copycat counts as a hit when its verdict is not `NO_RED_FLAGS`
+  *or* when it carries `borrowed_name` (or `impersonation`) at any severity but ok, including an
+  `info` note. Three of the 16 copycats are hits only that way: SAVIOUR, Let's BONK and "cat wif sword"
+  stay `NO_RED_FLAGS` with an `info` line saying they are not BONK or WIF. A stricter reading (a hit
+  needs `CAUTION` or worse) gives 12/16; the copycat label is the signal's own name rule, so neither
+  number says whether the rule is right.
+
+## Review fixes on the v1.4 engine (same recorded answers, 2026-12-10)
+
+Re-graded on the same recorded answers and clocks as the v1.4 run below; **no level changed** for any of
+the 110 tokens at either depth (hits still 104/110 fast and full).
+
+- **Holder signals tell one story.** At full depth `top10_share` and `top40_share` now come from
+  CoinGecko's labelled top-holder list, leaving out holders labelled as pools or programs (burn, lock,
+  vault, bridge), checked against the live pool composition: a pool label counts only up to what the
+  pools hold now (STRN's stale 49% "LP" label still yields 52% outside pools, as at fast depth), and an
+  unlabelled holder whose share matches a live pool's is that pool. `top_holders_labeled` appears only
+  when exchanges or treasuries are among those wallets, so it no longer repeats or contradicts
+  `top10_share` (it was in all 110 full verdicts, now in none of this set; "N checks" counts are one
+  lower). Shares adding up to more than 100% become an `info` "Holder data inconsistent" (none in this
+  set).
+  Signal changes: **CBUCKS** and **JOB** (dead) `top10_share` danger 100% → ok 4.1% and 0%: their
+  only large holder is labelled "LP", and CoinGecko's supply figure for them is smaller than what the
+  pool alone holds, so the old figure could not subtract the pool (still `DANGER` on `drawdown` and
+  `holders_trend`); **FUNNY** 29% → 32% and **BABOON** 28% → 30% (young-healthy, full) become `warn`
+  because the 11th wallet enters the top 10 once the pool is taken out of the list (both were already
+  `CAUTION` at full); nSAI 82% → 84%, Fartcoin 28% → 30% (info).
+- **Headlines.** A pool with under $1k left now leads with "Almost no liquidity: $X left to sell into"
+  ahead of `few_sellers` and `price_crash`: 30 of the 42 dead and rugged tokens (and the drained
+  "BONK" copycat) now lead with it (e.g. PCB "Price down 100% in 24 hours" → "Almost no liquidity: $68
+  left to sell into"). A withdrawal under $1k is a note: HAX's "74% of pool liquidity withdrawn" was
+  $145 and no longer leads.
+- **`borrowed_name` leaves issuers' tokenized assets alone** (CoinGecko category "Tokenized Assets" or
+  "Real World Assets", plus GeckoTerminal verification): DJT, Backpack Securities' tokenized Trump
+  Media stock, loses its `info` note and stays `CAUTION` on its live mint and freeze authority. Copycats
+  named as not the real token: 14/16 (was 15/16); DJT and Jupiter USD are left alone on purpose.
+- **Copy only, no level effect:** `fdv_liquidity` between 20× and 100× is an `info` "well above
+  liquidity" (WIF 34×, USDC 29×, USDT 43×, RAY 69×, ORCA 59×, DRIFT 70×; established, so it was capped
+  there anyway), never "in line"; `gt_score` titles follow 75/50 bands and a score under 50 on an
+  established token is `info` (DRIFT 48, KMNO 47, W 40).
+
 ## v1.4 run: 110 tokens, first set + v2 batch
 
 - **What the v2 batch adds** (59 tokens, labelled 2026-12-10T04:43Z, graded live once at 04:45Z,
@@ -20,8 +84,9 @@
 
   Hits went from 100 (fast) and 98 (full) of 110 to 104 and 104. `DANGER` on established +
   young-healthy: 5/52 and 7/52 before, 5/52 and 5/52 now; on dead + rugged 41/42 and 42/42, unchanged.
-  Copycats named as not the real token: 2 of 16 before (both through `impersonation`), 15 of 16 now.
-  The first set's levels are unchanged at both depths (51 tokens).
+  Copycats named as not the real token: 2 of 16 before (both through `impersonation`), 15 of 16 then
+  (14 since the review fixes above exempt DJT). The first set's levels are unchanged at both depths
+  (51 tokens).
 - **Rule change 1: `borrowed_name` (new signal, fast, no network call).** Five copycats were silent
   `NO_RED_FLAGS`: SAVIOUR ("Bonk Level Saviour", Bonk's logo, CoinGecko-listed, 17-month-old $167k
   pool), Let's BONK, Jupiter USD, "cat wif sword" and "Kitten Wif Hat". The existing `impersonation`
@@ -32,7 +97,8 @@
   days old or liquidity under $50k, `info` otherwise; nothing for tokens established by their own
   standing (CoinGecko rank ≤ 1000, or a main pool older than 180 days with ≥ $1M) or issuer-backed
   ones. Result: every copycat except Jupiter USD is named. SAVIOUR, Let's BONK, "cat wif sword" and
-  the tokenized Trump Media stock (DJT) get an `info` note and keep their level; Kitten Wif Hat
+  the tokenized Trump Media stock (DJT; exempt since the review fixes above) get an `info` note and
+  keep their level; Kitten Wif Hat
   ($45k pool) gets a `warn` and becomes `CAUTION` with its thin-liquidity warning; on the 10 others a
   `warn` joins a verdict that was already `CAUTION` or `DANGER`. It fired on none of the 27 established or
   25 young-healthy tokens (JupSOL, "Jupiter Staked SOL", is issuer-backed and established by its pool).
@@ -65,7 +131,8 @@
   15.8%), still an overestimate, and stay capped at `warn`. No level changed.
 - **Remaining misses (6).** Five young-healthy tokens are `DANGER` on facts the label does not
   contradict, and one copycat is silent by design:
-  ANSEM (first set; 10 wallets outside pools hold 90%), **nSAI** (82% outside pools; 703 buys from 47
+  ANSEM (first set; 10 wallets outside pools hold 90%), **nSAI** (82% outside pools at fast depth, 84%
+  from the labelled holder list at full; 703 buys from 47
   wallets), **NNBT** (10 wallets hold 99%; FDV 239× its liquidity), **LENDR** (creator wallet holds
   20.2%, over the 20% line), **CYCT** (FDV $123M on $17.5k of real liquidity, 7,033×; 2,361 buys from
   150 wallets) and **Jupiter USD** (labelled copycat by the name rule, but it is Jupiter's own
@@ -126,7 +193,9 @@
   score is `info` for established tokens and its mint authority is issuer-backed (CoinGecko category
   "Liquid Staking Tokens").
 - **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 110
-  tokens (P\*\*S, FUNNY, FOLD: full-only signals) and is never lower by construction.
+  tokens (P\*\*S, FUNNY, FOLD: full-only signals) and is never lower: the full level is floored at
+  the fast one (since the review fixes, full depth can read `top10_share` lower from the labelled
+  holder list; no level in this set needed the floor for it).
 - **Samples are not independent, and it is one day.** Many failed tokens reuse names (UBF, USOV, AU79)
   and probably come from a few deployers; one token per symbol and label is kept. Everything was
   labelled and graded within two days, on one market regime. 25 young tokens is a small control.
