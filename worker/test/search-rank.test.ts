@@ -438,8 +438,8 @@ function answers(toks: Tok[], now: number) {
  * A harness whose CoinGecko answers `search/pools` and `tokens/multi` with `a` (`multi` as a number: that HTTP status),
  * and everything else from the recordings. Room for every verdict: the budget is not what these cases are about.
  */
-function synthetic(now: number, a: { search: unknown; multi: { data: any[]; included: any[] } | number }): H {
-  const h = harness({ env: { SUBREQUEST_LIMIT: "1000" } });
+function synthetic(now: number, a: { search: unknown; multi: { data: any[]; included: any[] } | number }, env: Record<string, string> = { SUBREQUEST_LIMIT: "1000" }): H {
+  const h = harness({ env });
   h.clock.now = now;
   const inner = h.cg.fetch;
   h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -481,6 +481,26 @@ describe("search pre-screen: fake-reserve copies that get no verdict (synthetic 
     "F3BjDQaZxuVkzBK8dZQgGoZGtHq5tgPmqQxp19pRpump",
     "FwTdHtiXfPDcg5BeNFEUByXqfQq2otsm62Y8nodUpump",
   ];
+
+  it("usdc-shaped on the Free plan's 50 subrequests: the real USDC, graded first, keeps its badge on a cold search", async () => {
+    // Seen live before the head start: on some cold searches the real USDC's coin record did not come back while
+    // nine exact-ticker copies were being graded alongside it, its verdict was partial (the issuer check could not
+    // run) and the tile showed no badge above the graded fakes. The recordings answer at once, so this case cannot
+    // reproduce that; it pins what the head start guarantees: the real token's verdict is asked for first, and on the
+    // Free plan's budget it keeps its badge.
+    const toks: Tok[] = [
+      { mint: MINTS.usdc, symbol: "USDC", tokenName: "USD Coin", coinId: "usd-coin", name: "USDC / SOL", reserveUsd: 20_000_000, ageDays: 900 },
+      ...USDC_COPIES.map((mint, i): Tok => ({ mint, symbol: "USDC", tokenName: "USD Coin", name: "USDC / SOL", reserveUsd: 9_000 - 500 * i })),
+    ];
+    const h = synthetic(LISTS_NOW, answers(toks, LISTS_NOW), {});
+    const r = await h.get("/v1/search?q=usdc");
+    expect(r.status).toBe(200);
+    const body = (await r.json()) as any;
+    expect(body.items[0]).toMatchObject({ mint: MINTS.usdc, level: "NO_RED_FLAGS", lookalikeOf: null });
+    // Its verdict's calls come before any copy's.
+    const first = verdictCalls(h)[0];
+    expect(first).toBe(MINTS.usdc);
+  });
 
   it("usdc-shaped: copies claiming $209-211M past the ten graded go last with the $30 their verdict counts", async () => {
     // As /v1/search?q=usdc answered live: under the real USDC, "USDC-SOL", "USDC-BSC" and "USDC-ERC20" copies showing

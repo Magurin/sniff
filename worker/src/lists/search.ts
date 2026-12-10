@@ -266,6 +266,10 @@ export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded:
 
 /** With a deadline, the pre-screen is one call of at most this long (the client's timeout), a retry included. */
 export const SCREEN_TIMEOUT_MS = 4000;
+/** How long the token asked for is graded alone before the other results start (see `searchItems`). */
+export const HEAD_START_MS = 700;
+/** No head start with less than this left of the deadline. */
+export const HEAD_START_MIN_LEFT_MS = 3000;
 /** With a deadline, the pre-screen is skipped when less than this is left of it, */
 export const SCREEN_MIN_MS = 500;
 /** and no verdict is started with less than this left: none would be back in time. */
@@ -329,7 +333,28 @@ export async function searchItems(
   if (targets.length > 0 && left() < GRADE_MIN_MS) complete = false;
   else {
     let open = true;
-    const grading = addLevels(s, targets, targets.length, undefined, (item, v) => graded.set(item, { v }), { live: () => open });
+    const grade = (list: SearchItem[]) =>
+      addLevels(s, list, list.length, undefined, (item, v) => graded.set(item, { v }), { live: () => open });
+    // The token asked for goes first: a CoinGecko-listed exact match that is no look-alike gets a head start
+    // (HEAD_START_MS, normally enough for its token, info and coin-record calls) before the copies start spending the
+    // request's subrequests. Racing them, a cold search on the Free plan could refuse the real token's coin record and
+    // leave it, of all results, without a badge.
+    const listedMints = new Set(groups.filter((g) => g.listed).map((g) => g.mint));
+    const nq = normName(q);
+    const head = targets.filter(
+      (it) => listedMints.has(it.mint) && !it.lookalikeOf && nq !== "" && (normName(it.symbol) === nq || normName(it.name) === nq),
+    );
+    const rest = targets.filter((it) => !head.includes(it));
+    const grading = (async () => {
+      // With little time left (a slow pool search) everything starts at once: a head start would cost the copies
+      // their only round.
+      const first = head.length > 0 && left() >= HEAD_START_MIN_LEFT_MS ? grade(head) : null;
+      // A head start, not a queue: when CoinGecko is slow the copies must not wait out the whole deadline behind it.
+      if (first) await Promise.race([first, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
+      else if (head.length > 0) rest.unshift(...head);
+      if (open && rest.length > 0) await grade(rest);
+      if (first) await first;
+    })();
     if ((await within(grading, deadline)) === null) complete = false;
     // From here on the items are as they go out: a verdict still on its way no longer touches them.
     open = false;

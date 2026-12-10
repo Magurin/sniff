@@ -296,9 +296,10 @@ describe("GET /v1/search answers within 9 s of the request, whatever is slow aft
     expect(r.status).toBe(200);
     onTime(ms);
     const body = (await r.json()) as any;
-    // Ten verdicts asked for, five at a time: the first five are back after 6.5 s, the others would be after 10 s.
+    // Ten verdicts asked for: the listed $WIF alone first (back after 6.5 s), the others five at a time from 0.7 s
+    // later (the first five back after 7.2 s, the last four would be after 10.7 s).
     expect(tokenCalls(h)).toHaveLength(SEARCH_LEVELS);
-    expect(graded(body)).toHaveLength(5);
+    expect(graded(body)).toHaveLength(6);
     expect(body.items[0].level).not.toBeNull();
     expect(stored(edge, clock.now)).toEqual({ body, ttl: TTL.partial });
     await vi.advanceTimersByTimeAsync(5000);
