@@ -379,10 +379,13 @@ private fun ColumnScope.SheetVerdict(
     } else {
         SniffTheme.colors.muted
     }
-    val showMore = more != null && moreDescription != null
-    if (more != null && moreDescription != null) {
+    // One condition decides both whether MoreRow is drawn and whether PassedRow needs a divider.
+    val showMore = if (more != null && moreDescription != null) {
         if (shown.isNotEmpty()) HorizontalDivider(color = SniffTheme.colors.line)
         MoreRow(more, moreDescription, moreColor, onDetails)
+        true
+    } else {
+        false
     }
     val passed = VerdictSummary.passed(v.signals).size
     if (passed > 0) {
