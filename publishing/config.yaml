@@ -117,6 +117,10 @@ release:
         Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
         Jupiter.
       new_in_version: >-
+        0.5.3: search shows what a copy's pool can really pay out, not the liquidity it claims,
+        and answers for short words such as "sol"; a crash within the last hour is a red flag;
+        the live check shows the risky new token first, and the full report says when the full
+        check did not load and retries on tap.
         0.5.2: a token that jumps hundreds of percent in its first days is at least Caution;
         red flags show counts ("25/1,970 sold") instead of ratios; the Danger sheet puts the
         hidden red flags right under the shown ones.
@@ -161,9 +165,11 @@ solana_mobile_dapp_publisher_portal:
 
     3. On the last step tap "Show me a live check". Sniff makes up a chat message with a real
     token address (a risky one from new Solana pools when it finds one) and runs it through the
-    same pipeline as a real notification. Within a few seconds a heads-up "Danger" or
-    "Caution" alert appears; tap it to see the verdict sheet, or use "Full report" / "Vote".
-    The same demo is on the home screen ("Try a live demo") at any time.
+    same pipeline as a real notification. Within a few seconds (up to about ten on a slow
+    connection) a heads-up "Danger" or "Caution" alert appears; tap it to see the verdict
+    sheet, or use "Full report" / "Vote". If the demo shows a quiet "No red flags" result for
+    WIF instead (no risky new token was known), tap "Next token". The same demo is on the home
+    screen ("Try a live demo") at any time.
 
 
     4. Other paths to try: type BONK in the home field (opens search, which labels look-alike
