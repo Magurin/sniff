@@ -170,7 +170,7 @@ private fun SellForm(
             Text(it.title + ". " + it.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.padding(top = 8.dp))
         }
     } else {
-        val awaiting = state.stage == TxStage.AwaitingWallet
+        val awaiting = state.stage == TxStage.AwaitingWallet || state.stage == TxStage.Sending
         val amountText = state.amountRaw?.let { Format.amountCompact(rawToUi(it, state.decimals)) }
         PrimaryButton(
             text = when {

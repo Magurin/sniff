@@ -20,6 +20,8 @@ import app.sniff.core.model.WalletGateway
 import app.sniff.core.model.WalletSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.funkatronics.encoders.Base58
+import java.io.IOException
 
 const val WALLET = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
 const val BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
@@ -79,4 +81,65 @@ class FakeWallet(session: WalletSession?) : WalletGateway {
 }
 
 fun session(supportsSignTransactions: Boolean = true) =
-    WalletSession(WALLET, ByteArray(32) { 7 }, "mock", supportsSignTransactions)
+    WalletSession(WALLET, Base58.decode(WALLET), "mock", supportsSignTransactions)
+
+/**
+ * Lookup tables from [tables]; account heads and simulation from the lambdas (default: the RPC
+ * "can't", so simulation is unavailable).
+ */
+class FakeChain(
+    var tables: Map<String, List<ByteArray>> = TestTx.tables(),
+    var heads: (List<String>) -> List<AccountState?> = { throw IOException("no heads") },
+    var simulation: (String, List<String>) -> SimulationResult = { _, _ -> throw IOException("no simulation") },
+) : ChainReader {
+    val tableCalls = mutableListOf<List<String>>()
+    val simulateCalls = mutableListOf<List<String>>()
+    var tablesFail = false
+
+    override suspend fun accounts(addresses: List<String>): List<AccountState?> {
+        tableCalls += addresses
+        if (tablesFail) throw IOException("rpc down")
+        return addresses.map { a -> tables[a]?.let(TestTx::lookupTableAccount) }
+    }
+
+    override suspend fun accountHeads(addresses: List<String>): List<AccountState?> = heads(addresses)
+
+    override suspend fun simulate(transactionBase64: String, addresses: List<String>): SimulationResult {
+        simulateCalls += addresses
+        return simulation(transactionBase64, addresses)
+    }
+}
+
+/** A chain whose simulation shows [walletDelta] lamports on the wallet and [mintDelta] of [mint] arriving in a new account. */
+fun simulatedChain(walletDelta: Long, mint: ByteArray, mintDelta: Long, tables: Map<String, List<ByteArray>> = TestTx.tables()): FakeChain {
+    val wallet = TestTx.WALLET_KEY.toBase58()
+    val start = 1_000_000_000L
+    return FakeChain(
+        tables = tables,
+        heads = { addresses -> addresses.map { if (it == wallet) TestTx.systemAccount(start) else null } },
+        simulation = { _, addresses ->
+            SimulationResult(
+                null,
+                addresses.mapIndexed { i, a ->
+                    when {
+                        a == wallet -> TestTx.systemAccount(start + walletDelta - SimulationCheck.ATA_RENT_LAMPORTS)
+                        // The first account that didn't exist becomes the wallet's token account.
+                        i == addresses.indexOfFirst { it != wallet } -> TestTx.tokenAccount(mint, TestTx.WALLET_KEY, mintDelta)
+                        else -> null
+                    }
+                },
+            )
+        },
+    )
+}
+
+/** A wallet that can also sign-and-send; returns [signature] and records what it sent. */
+class SendingWallet(session: WalletSession?, private val signature: ByteArray = ByteArray(64) { 4 }) :
+    WalletGateway by FakeWallet(session), TransactionSender {
+    val sent = mutableListOf<ByteArray>()
+
+    override suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray {
+        sent += transaction
+        return signature
+    }
+}

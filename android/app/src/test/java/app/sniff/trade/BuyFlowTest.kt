@@ -6,6 +6,8 @@ import app.sniff.core.model.SwapExecuteResponse
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.WalletErrorKind
 import app.sniff.core.model.WalletException
+import app.sniff.core.model.WalletGateway
+import com.funkatronics.encoders.Base58
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -29,13 +31,19 @@ class BuyFlowTest {
         priceImpactPct = "0.0123",
         feeBps = 50,
         router = "iris",
+        inputMint = PreSignCheck.WSOL_MINT,
+        outputMint = BONK,
+        inAmount = "10000000",
     )
 
     private fun service(
         balance: BalanceSource = BalanceSource { 1_000_000_000L },
         canSign: Boolean = true,
         blockHeight: BlockHeightSource? = null,
-    ) = TradeService(api, FakeWallet(session(canSign)), balance, blockHeights = blockHeight) { 1_000L }
+        chain: ChainReader = FakeChain(),
+        statuses: SignatureStatusSource? = null,
+        wallet: WalletGateway = FakeWallet(session(canSign)),
+    ) = TradeService(api, wallet, balance, blockHeights = blockHeight, chain = chain, statuses = statuses) { 1_000L }
 
     /** What a wallet does: fills our signature slot and nothing else. */
     private fun sign(tx: ByteArray): ByteArray = TestTx.sign(tx)
@@ -46,7 +54,87 @@ class BuyFlowTest {
     fun quoteCarriesThePreSignCheck() = runTest {
         api.orderResult = { order }
         val quote = service().quoteBuy(BONK, 10_000_000L)
-        assertEquals("Checked: pays from your wallet, buys BONK", quote.check!!.summary("BONK"))
+        assertEquals("Basic checks passed; simulation unavailable", quote.check!!.summary("BONK"))
+        assertEquals(Broadcast.JUPITER, quote.check!!.broadcast)
+    }
+
+    @Test
+    fun simulatedQuoteSaysSo() = runTest {
+        api.orderResult = { order.copy(minOutAmount = "100") }
+        val quote = service(chain = simulatedChain(-10_005_000, TestTx.BONK_KEY, 123_456_789)).quoteBuy(BONK, 10_000_000L)
+        assertEquals(SimulationStatus.VERIFIED, quote.check!!.simulation)
+        assertEquals("Simulated on Solana: spends your SOL amount plus fees, gets at least the minimum BONK", quote.check!!.summary("BONK"))
+    }
+
+    @Test
+    fun drainingSimulationIsRefusedAtQuote() = runTest {
+        api.orderResult = { order }
+        val e = assertThrowsTrade { service(chain = simulatedChain(-2_000_000_000, TestTx.BONK_KEY, 1)).quoteBuy(BONK, 10_000_000L) }
+        assertEquals(PreSignCheck.TITLE, e.title)
+    }
+
+    @Test
+    fun orderWithoutFieldsAndWithoutSimulationIsRefused() = runTest {
+        api.orderResult = { order.copy(inputMint = null, outputMint = null, inAmount = null) }
+        val e = assertThrowsTrade { service().quoteBuy(BONK, 10_000_000L) }
+        assertEquals(PreSignCheck.TITLE, e.title)
+        assertTrue(e.message!!.contains("doesn't say what it swaps"))
+    }
+
+    @Test
+    fun lostExecuteAnswerThatLandedIsASuccess() = runTest {
+        api.orderResult = { order }
+        api.executeResult = { throw SniffApiException(ApiErrorCode.NETWORK, "timeout") }
+        val s = service(statuses = { SignatureStatus("confirmed", null) }, blockHeight = { 10L })
+        val r = s.executeWith(s.quoteBuy(BONK, 10_000_000L)) { sign(it) }
+        // The transaction id is the wallet's signature (slot 0).
+        assertEquals(Base58.encodeToString(ByteArray(64) { 9 }), r.signature)
+    }
+
+    @Test
+    fun lostExecuteAnswerThatNeverLandedSaysNothingWasSwapped() = runTest {
+        api.orderResult = { order }
+        api.executeResult = { throw SniffApiException(ApiErrorCode.UPSTREAM, "timeout") }
+        var height = 990L
+        val s = service(statuses = { null }, blockHeight = { height.also { height += 5 } })
+        val e = assertThrowsTrade { s.executeWith(s.quoteBuy(BONK, 10_000_000L)) { sign(it) } }
+        assertEquals(TradeErrorKind.FAILED, e.kind)
+        assertEquals("Swap not sent", e.title)
+        assertTrue(e.message!!.contains("nothing was swapped"))
+    }
+
+    @Test
+    fun lostExecuteAnswerThatFailedOnChain() = runTest {
+        api.orderResult = { order }
+        api.executeResult = { throw SniffApiException(ApiErrorCode.NETWORK, "timeout") }
+        val s = service(statuses = { SignatureStatus("confirmed", "{\"InstructionError\":[3,{\"Custom\":6001}]}") })
+        val e = assertThrowsTrade { s.executeWith(s.quoteBuy(BONK, 10_000_000L)) { sign(it) } }
+        assertEquals("Swap failed", e.title)
+    }
+
+    @Test
+    fun sendOnlyWalletSendsSingleSignerRoutesItself() = runTest {
+        api.orderResult = { order }
+        val s = service(wallet = SendingWallet(session(supportsSignTransactions = false)), statuses = { SignatureStatus("confirmed", null) })
+        val quote = s.quoteBuy(BONK, 10_000_000L)
+        assertEquals(Broadcast.WALLET, quote.check!!.broadcast)
+        var signedCalled = false
+        val sent = mutableListOf<ByteArray>()
+        val r = s.executeWith(quote, onSigned = { signedCalled = true }, send = { sent += it; ByteArray(64) { 4 } }) {
+            error("sign-only must not be used")
+        }
+        assertArrayEquals(unsigned, sent.single())
+        assertTrue(signedCalled)
+        assertEquals(Base58.encodeToString(ByteArray(64) { 4 }), r.signature)
+        assertTrue("Jupiter /execute is not used", api.executeCalls.isEmpty())
+    }
+
+    @Test
+    fun sendOnlyWalletCantTakeAnRfqRoute() = runTest {
+        api.orderResult = { orderWith(TestTx.build(signers = listOf(TestTx.OTHER_KEY, TestTx.WALLET_KEY))).copy(router = "jupiterz") }
+        val e = assertThrowsTrade { service(wallet = SendingWallet(session(supportsSignTransactions = false))).quoteBuy(BONK, 10_000_000L) }
+        assertEquals(TradeErrorKind.CANT_SIGN_SWAPS, e.kind)
+        assertEquals("This route needs another wallet", e.title)
     }
 
     @Test

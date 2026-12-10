@@ -23,12 +23,23 @@ import java.math.BigInteger
 import java.util.Base64
 
 /**
+ * A wallet that can sign AND broadcast in one step (MWA `sign_and_send_transactions`). Used only when
+ * the wallet lacks `solana:signTransactions` and the route allows it ([BroadcastPlan]).
+ */
+interface TransactionSender {
+    /** Returns the 64-byte transaction signature. After a lost session the transaction may have landed. */
+    suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray
+}
+
+/**
  * Vote (`/auth/nonce` → sign message → `/flags`), buy (balance → `/swap/order` → check →
  * `signTransactions` → `/swap/execute`) and sell (holding → `/swap/sell` → check → sign → execute).
  * Screens reach it through `ui/trade/TradeActions`.
  *
- * Every swap transaction passes [PreSignCheck] when quoted and again right before the wallet opens;
- * a refusal never opens the wallet. Every failure is a [TradeException] with a user-facing message.
+ * Every swap transaction passes [TxGuard] (static checks over every instruction with lookup tables
+ * resolved, plus a Solana dry run) when quoted, and the static checks again right before the wallet
+ * opens; a refusal never opens the wallet. When `/execute`'s answer is lost, the outcome is read
+ * from chain ([LandingWatcher]). Every failure is a [TradeException] with a user-facing message.
  * Cancellation passes through.
  */
 class TradeService(
@@ -38,8 +49,16 @@ class TradeService(
     private val tokens: TokenBalanceSource = TokenBalanceSource { _, _ -> throw java.io.IOException("no token source") },
     /** Optional: lets us refuse a transaction whose blockhash already expired. Fails open. */
     private val blockHeights: BlockHeightSource? = null,
+    /** Lookup tables and simulation for [TxGuard]. Null: lookup-table transactions are refused. */
+    chain: ChainReader? = null,
+    /** Lets a lost `/execute` answer be resolved on chain. Null: it stays "outcome unknown". */
+    statuses: SignatureStatusSource? = null,
+    /** Sign-and-send for wallets without `signTransactions`; null when the wallet can't. */
+    private val sender: TransactionSender? = wallet as? TransactionSender,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private val guard = TxGuard(chain)
+    private val watcher = statuses?.let { LandingWatcher(it, blockHeights) }
 
     // ---------------------------------------------------------------- vote
 
@@ -73,7 +92,7 @@ class TradeService(
 
     /**
      * Checks the wallet can sign swaps and holds enough SOL, asks the backend for a Jupiter order and
-     * runs [PreSignCheck] on it. Show the amounts and [BuyQuote.check] before [executeBuy].
+     * runs [TxGuard] on it. Show the amounts and [BuyQuote.check] before [executeBuy].
      */
     suspend fun quoteBuy(mint: String, lamports: Long): BuyQuote {
         require(lamports > 0) { "lamports must be positive" }
@@ -99,24 +118,26 @@ class TradeService(
                 else -> e.toTradeException()
             }
         }
-        val check = PreSignCheck.check(decode(order), walletKey(session), SwapSide.BUY, mint, order, lamports.toString())
+        val check = inspect(order, session, SwapSide.BUY, mint, lamports.toString())
         return BuyQuote(mint, lamports, order, balance, clock(), check)
     }
 
     /**
      * Checks the quoted transaction again, opens the wallet to sign it exactly as Jupiter built it,
-     * then hands it to `/swap/execute` (Jupiter broadcasts). Never retried automatically.
+     * then hands it to `/swap/execute` (Jupiter broadcasts), or lets the wallet send it when it can't
+     * sign without sending. Never retried automatically.
      */
     suspend fun executeBuy(host: ComponentActivity, quote: BuyQuote, onSigned: () -> Unit = {}): BuyResult =
-        executeWith(quote, onSigned) { wallet.signTransaction(host, it) }
+        executeWith(quote, onSigned, sendWith(host)) { wallet.signTransaction(host, it) }
 
-    /** [executeBuy] without the Android host, for tests. [sign] returns the signed transaction bytes. */
+    /** [executeBuy] without the Android host, for tests. [sign] returns the signed bytes, [send] the signature. */
     internal suspend fun executeWith(
         quote: BuyQuote,
         onSigned: () -> Unit = {},
+        send: (suspend (ByteArray) -> ByteArray)? = null,
         sign: suspend (ByteArray) -> ByteArray,
     ): BuyResult {
-        val response = signAndExecute(quote.order, SwapSide.BUY, quote.mint, quote.lamports.toString(), onSigned, sign) {
+        val response = signAndExecute(quote.order, SwapSide.BUY, quote.mint, quote.lamports.toString(), quote.check, onSigned, sign, send) {
             TradeException(TradeErrorKind.INSUFFICIENT_SOL, insufficientMessage(quote.lamports, null), it)
         }
         return BuyResult(quote.mint, response.signature, quote.outAmountUi, response.outAmount)
@@ -142,7 +163,7 @@ class TradeService(
 
     /**
      * Asks the backend for a Jupiter order selling [amountRaw] units of [mint] for SOL and runs
-     * [PreSignCheck] on it. Jupiter checks the balance; insufficient funds come back as information.
+     * [TxGuard] on it. Jupiter checks the balance; insufficient funds come back as information.
      */
     suspend fun quoteSell(mint: String, amountRaw: BigInteger): SellQuote {
         require(amountRaw.signum() > 0) { "amount must be positive" }
@@ -159,65 +180,76 @@ class TradeService(
         } catch (e: NotImplementedError) {
             throw TradeException(TradeErrorKind.FAILED, "Selling isn't available in this build yet.", e)
         }
-        val check = PreSignCheck.check(decode(order), walletKey(session), SwapSide.SELL, mint, order, amountRaw.toString())
+        val check = inspect(order, session, SwapSide.SELL, mint, amountRaw.toString())
         return SellQuote(mint, amountRaw, order, clock(), check)
     }
 
     suspend fun executeSell(host: ComponentActivity, quote: SellQuote, onSigned: () -> Unit = {}): SellResult =
-        executeSellWith(quote, onSigned) { wallet.signTransaction(host, it) }
+        executeSellWith(quote, onSigned, sendWith(host)) { wallet.signTransaction(host, it) }
 
     /** [executeSell] without the Android host, for tests. */
     internal suspend fun executeSellWith(
         quote: SellQuote,
         onSigned: () -> Unit = {},
+        send: (suspend (ByteArray) -> ByteArray)? = null,
         sign: suspend (ByteArray) -> ByteArray,
     ): SellResult {
-        val response = signAndExecute(quote.order, SwapSide.SELL, quote.mint, quote.amountRaw.toString(), onSigned, sign, ::sellInsufficient)
+        val response = signAndExecute(
+            quote.order, SwapSide.SELL, quote.mint, quote.amountRaw.toString(), quote.check, onSigned, sign, send, ::sellInsufficient,
+        )
         return SellResult(quote.mint, response.signature, quote.outSolUi, response.outAmount)
     }
 
     // ---------------------------------------------------------------- shared swap path
 
+    private suspend fun inspect(order: SwapOrderResponse, session: WalletSession, side: SwapSide, mint: String, inAmount: String): TxCheck {
+        val check = guard.inspect(decode(order), walletKey(session), side, mint, order, inAmount)
+        return check.copy(broadcast = BroadcastPlan.decide(session.supportsSignTransactions, sender != null, order.router, check))
+    }
+
+    private fun sendWith(host: ComponentActivity): (suspend (ByteArray) -> ByteArray)? =
+        sender?.let { s -> { tx: ByteArray -> s.signAndSendTransaction(host, tx) } }
+
     /**
-     * Check → expiry → wallet signs → post-sign check → `/swap/execute`. The wallet is only opened
-     * after both checks pass; after it returns nothing is retried.
+     * Check → expiry → wallet signs → post-sign check → `/swap/execute` (or the wallet sends). The
+     * wallet is only opened after the checks pass; after it returns nothing is retried.
      */
     private suspend fun signAndExecute(
         order: SwapOrderResponse,
         side: SwapSide,
         mint: String,
         inAmount: String,
+        previous: TxCheck?,
         onSigned: () -> Unit,
         sign: suspend (ByteArray) -> ByteArray,
+        send: (suspend (ByteArray) -> ByteArray)?,
         insufficient: (SniffApiException) -> TradeException,
     ): SwapExecuteResponse {
         val session = requireSwapSession()
         val unsigned = decode(order)
-        val check = PreSignCheck.check(unsigned, walletKey(session), side, mint, order, inAmount)
+        val check = guard.recheck(unsigned, walletKey(session), side, mint, order, inAmount, previous)
+        val broadcast = BroadcastPlan.decide(session.supportsSignTransactions, send != null, order.router, check)
         refuseIfExpired(order)
+        val again = if (side == SwapSide.BUY) "buying" else "selling"
+
+        if (broadcast == Broadcast.WALLET) return sendFromWallet(unsigned, order, again, onSigned, send!!)
 
         val signed = callWallet { sign(unsigned) }
         PreSignCheck.verifySigned(unsigned, signed, check.walletSlot)
         onSigned()
 
-        val again = if (side == SwapSide.BUY) "buying" else "selling"
         val response: SwapExecuteResponse = try {
             api.swapExecute(SwapExecuteRequest(order.requestId, Base64.getEncoder().encodeToString(signed)))
         } catch (e: SniffApiException) {
-            throw when (e.code) {
-                ApiErrorCode.SWAP_FAILED -> TradeException(
+            when (e.code) {
+                ApiErrorCode.SWAP_FAILED -> throw TradeException(
                     TradeErrorKind.FAILED,
                     "The swap didn't go through: ${e.message}. Get a new quote to try again.",
                     e,
                 )
-                ApiErrorCode.NETWORK, ApiErrorCode.UPSTREAM -> TradeException(
-                    TradeErrorKind.OUTCOME_UNKNOWN,
-                    "We lost the connection while the swap was sent. It may have gone through: " +
-                        "check your wallet before $again again.",
-                    e,
-                )
-                ApiErrorCode.INSUFFICIENT_SOL -> insufficient(e)
-                else -> e.toTradeException()
+                ApiErrorCode.NETWORK, ApiErrorCode.UPSTREAM -> return resolveLost(signed, order, again, e)
+                ApiErrorCode.INSUFFICIENT_SOL -> throw insufficient(e)
+                else -> throw e.toTradeException()
             }
         }
         if (!response.status.equals("Success", ignoreCase = true) || response.signature.isBlank()) {
@@ -225,6 +257,67 @@ class TradeService(
         }
         return response
     }
+
+    /**
+     * `/execute`'s answer was lost. The transaction id is the first signature: ours when the wallet pays
+     * the fee. Watch the chain for it until its blockhash expires; Jupiter Z (maker signs slot 0 at
+     * execute) can't be looked up, so it stays unknown.
+     */
+    private suspend fun resolveLost(signed: ByteArray, order: SwapOrderResponse, again: String, cause: Exception): SwapExecuteResponse {
+        val signature = SolanaTransaction.signatureAt(signed, 0).takeIf { sig -> sig.any { it != 0.toByte() } }?.toBase58()
+        val w = watcher
+        if (signature == null || w == null) throw lostConnection(again, signature, cause)
+        return landed(w.await(signature, order.lastValidBlockHeight.toLongOrNull()?.takeIf { it > 0 }), again, cause)
+    }
+
+    /** The wallet signs and broadcasts; we only learn the signature, then watch the chain. */
+    private suspend fun sendFromWallet(
+        unsigned: ByteArray,
+        order: SwapOrderResponse,
+        again: String,
+        onSigned: () -> Unit,
+        send: suspend (ByteArray) -> ByteArray,
+    ): SwapExecuteResponse {
+        val raw = callWallet(sending = true) { send(unsigned) }
+        onSigned()
+        if (raw.size != SolanaTransaction.SIGNATURE_LEN) {
+            throw TradeException(
+                TradeErrorKind.OUTCOME_UNKNOWN,
+                "Your wallet sent the swap but returned an unreadable signature. Check your wallet before $again again.",
+            )
+        }
+        val signature = raw.toBase58()
+        val w = watcher ?: throw TradeException(
+            TradeErrorKind.OUTCOME_UNKNOWN,
+            "Your wallet sent the swap; it isn't confirmed yet. Check it before $again again: ${solscanTxUrl(signature)}",
+        )
+        return landed(w.await(signature, order.lastValidBlockHeight.toLongOrNull()?.takeIf { it > 0 }), again, null)
+    }
+
+    private fun landed(landing: Landing, again: String, cause: Exception?): SwapExecuteResponse = when (landing) {
+        is Landing.Landed -> SwapExecuteResponse("Success", landing.signature, null)
+        is Landing.FailedOnChain -> throw TradeException(
+            TradeErrorKind.FAILED,
+            "The swap reached Solana but failed, so nothing was swapped; only the network fee was spent. " +
+                "Get a new quote to try again. ${solscanTxUrl(landing.signature)}",
+            cause,
+            title = "Swap failed",
+        )
+        is Landing.NotLanded -> throw TradeException(
+            TradeErrorKind.FAILED,
+            "The swap didn't reach Solana before the quote expired, so nothing was swapped. Get a new quote to try again.",
+            cause,
+            title = "Swap not sent",
+        )
+        is Landing.Unknown -> throw lostConnection(again, landing.signature, cause)
+    }
+
+    private fun lostConnection(again: String, signature: String?, cause: Exception?) = TradeException(
+        TradeErrorKind.OUTCOME_UNKNOWN,
+        "We lost the connection while the swap was sent. It may have gone through: " +
+            "check your wallet before $again again." + (signature?.let { " ${solscanTxUrl(it)}" } ?: ""),
+        cause,
+    )
 
     /** Refuses when the chain is already past the order's `lastValidBlockHeight`. Unknown height = go on. */
     private suspend fun refuseIfExpired(order: SwapOrderResponse) {
@@ -273,9 +366,10 @@ class TradeService(
             }
             ?: throw TradeException(TradeErrorKind.NOT_CONNECTED, WalletMessages.NOT_CONNECTED)
 
+    /** A session that can swap at all: sign-only, or sign-and-send (route permitting, see [BroadcastPlan]). */
     private suspend fun requireSwapSession(): WalletSession {
         val session = requireSession()
-        if (!session.supportsSignTransactions) {
+        if (!session.supportsSignTransactions && sender == null) {
             throw TradeException(TradeErrorKind.CANT_SIGN_SWAPS, WalletMessages.CANT_SIGN_SWAPS)
         }
         return session
@@ -287,11 +381,13 @@ class TradeService(
         throw e.toTradeException()
     }
 
-    private inline fun <T> callWallet(block: () -> T): T = try {
+    /** [sending]: the wallet broadcasts, so a dropped session may still have sent the transaction. */
+    private inline fun <T> callWallet(sending: Boolean = false, block: () -> T): T = try {
         block()
     } catch (e: WalletException) {
         val kind = when (e.kind) {
             WalletErrorKind.DECLINED, WalletErrorKind.CANCELLED -> TradeErrorKind.DECLINED
+            WalletErrorKind.SESSION_CLOSED -> if (sending) TradeErrorKind.OUTCOME_UNKNOWN else TradeErrorKind.FAILED
             else -> TradeErrorKind.FAILED
         }
         throw TradeException(kind, e.message ?: "The wallet couldn't complete the request.", e)

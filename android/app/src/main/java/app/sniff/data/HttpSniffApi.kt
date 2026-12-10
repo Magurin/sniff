@@ -39,6 +39,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -54,6 +55,18 @@ class HttpSniffApi(
 ) : SniffApi {
 
     private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
+
+    /**
+     * `/swap/execute` waits for Jupiter to land the transaction, which can take longer than the
+     * shared client's timeouts; cutting it short turns a likely success into "outcome unknown".
+     */
+    private val executeClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .readTimeout(EXECUTE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .writeTimeout(EXECUTE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(EXECUTE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .build()
+    }
 
     override suspend fun health(): HealthResponse = get(url("v1", "health"))
 
@@ -81,7 +94,7 @@ class HttpSniffApi(
         )
 
     override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse =
-        post(url("v1", "swap", "execute"), request)
+        post(url("v1", "swap", "execute"), request, executeClient)
 
     override suspend fun discover(list: DiscoverList): TokenListResponse =
         get(url("v1", "discover") { addQueryParameter("list", list.wire) })
@@ -112,15 +125,15 @@ class HttpSniffApi(
     private suspend inline fun <reified T> get(url: HttpUrl): T =
         execute(Request.Builder().url(url).get().build(), serializer<T>())
 
-    private suspend inline fun <reified B, reified T> post(url: HttpUrl, body: B): T {
+    private suspend inline fun <reified B, reified T> post(url: HttpUrl, body: B, via: OkHttpClient = client): T {
         val payload = json.encodeToString(serializer<B>() as SerializationStrategy<B>, body)
         val request = Request.Builder().url(url).post(payload.toRequestBody(JSON_MEDIA)).build()
-        return execute(request, serializer<T>())
+        return execute(request, serializer<T>(), via)
     }
 
-    private suspend fun <T> execute(request: Request, deserializer: DeserializationStrategy<T>): T {
+    private suspend fun <T> execute(request: Request, deserializer: DeserializationStrategy<T>, via: OkHttpClient = client): T {
         val raw = try {
-            client.newCall(request).awaitRaw()
+            via.newCall(request).awaitRaw()
         } catch (e: IOException) {
             throw SniffApiException(ApiErrorCode.NETWORK, e.message ?: "Network error", cause = e)
         }
@@ -159,6 +172,9 @@ class HttpSniffApi(
 
     companion object {
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        /** Per-call timeout for `/swap/execute`. */
+        const val EXECUTE_TIMEOUT_SEC = 60L
 
         /**
          * Maps a non-2xx response to [SniffApiException]. Uses the contract body when it parses;

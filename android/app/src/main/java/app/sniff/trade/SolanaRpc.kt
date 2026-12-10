@@ -1,26 +1,35 @@
 package app.sniff.trade
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.math.BigInteger
+import java.util.Base64
 
 /** Where the buy flow reads the SOL balance from. A seam for tests. */
 fun interface BalanceSource {
@@ -42,12 +51,14 @@ fun interface BlockHeightSource {
 
 /**
  * Minimal Solana JSON-RPC client against a public mainnet endpoint: `getBalance`,
- * `getTokenAccountsByOwner` and `getBlockHeight`. Only the wallet's public address leaves the device.
+ * `getTokenAccountsByOwner`, `getBlockHeight`, and for the pre-sign check `getMultipleAccounts`,
+ * `simulateTransaction` and `getSignatureStatuses`. What leaves the device: the wallet's public
+ * address, the unsigned transaction being checked, public account addresses and signatures.
  */
 class SolanaRpc(
     private val okHttp: OkHttpClient,
     private val url: String = MAINNET_RPC,
-) : BalanceSource, TokenBalanceSource, BlockHeightSource {
+) : BalanceSource, TokenBalanceSource, BlockHeightSource, ChainReader, SignatureStatusSource {
 
     override suspend fun balanceLamports(address: String): Long =
         parseBalance(call("getBalance", buildJsonArray {
@@ -72,6 +83,68 @@ class SolanaRpc(
     override suspend fun blockHeight(): Long =
         parseBlockHeight(call("getBlockHeight", buildJsonArray { add(buildJsonObject { put("commitment", "confirmed") }) }))
 
+    override suspend fun accounts(addresses: List<String>): List<AccountState?> = multipleAccounts(addresses, slice = false)
+
+    override suspend fun accountHeads(addresses: List<String>): List<AccountState?> = multipleAccounts(addresses, slice = true)
+
+    private suspend fun multipleAccounts(addresses: List<String>, slice: Boolean): List<AccountState?> =
+        addresses.chunked(MAX_ACCOUNTS_PER_CALL).flatMap { chunk ->
+            val params = buildJsonArray {
+                add(buildJsonArray { chunk.forEach { add(JsonPrimitive(it)) } })
+                add(
+                    buildJsonObject {
+                        put("encoding", "base64")
+                        put("commitment", "confirmed")
+                        if (slice) {
+                            put(
+                                "dataSlice",
+                                buildJsonObject {
+                                    put("offset", 0)
+                                    put("length", ChainReader.HEAD_BYTES)
+                                },
+                            )
+                        }
+                    },
+                )
+            }
+            parseAccounts(call("getMultipleAccounts", params)).also {
+                if (it.size != chunk.size) throw IOException("RPC: wrong number of accounts")
+            }
+        }
+
+    override suspend fun simulate(transactionBase64: String, addresses: List<String>): SimulationResult {
+        val params = buildJsonArray {
+            add(JsonPrimitive(transactionBase64))
+            add(
+                buildJsonObject {
+                    put("encoding", "base64")
+                    put("sigVerify", false)
+                    put("replaceRecentBlockhash", true)
+                    put("commitment", "confirmed")
+                    put(
+                        "accounts",
+                        buildJsonObject {
+                            put("encoding", "base64")
+                            put("addresses", buildJsonArray { addresses.forEach { add(JsonPrimitive(it)) } })
+                        },
+                    )
+                },
+            )
+        }
+        return parseSimulation(call("simulateTransaction", params))
+    }
+
+    override suspend fun signatureStatus(signature: String): SignatureStatus? =
+        parseSignatureStatus(
+            call(
+                "getSignatureStatuses",
+                buildJsonArray {
+                    add(buildJsonArray { add(JsonPrimitive(signature)) })
+                    add(buildJsonObject { put("searchTransactionHistory", true) })
+                },
+            ),
+        )
+
     private suspend fun call(method: String, params: JsonArray): String = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("jsonrpc", "2.0")
@@ -80,15 +153,74 @@ class SolanaRpc(
             put("params", params)
         }.toString()
         val request = Request.Builder().url(url).post(body.toRequestBody(JSON)).build()
-        okHttp.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("RPC HTTP ${response.code}")
-            response.body.string()
+        // Enqueued rather than executed, so a caller's timeout cancels the HTTP call too.
+        suspendCancellableCoroutine { cont ->
+            val call = okHttp.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = cont.resumeWithException(e)
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val text = try {
+                            response.use {
+                                if (!it.isSuccessful) throw IOException("RPC HTTP ${it.code}")
+                                it.body.string()
+                            }
+                        } catch (e: IOException) {
+                            cont.resumeWithException(e)
+                            return
+                        }
+                        cont.resume(text)
+                    }
+                },
+            )
         }
     }
 
     companion object {
         const val MAINNET_RPC = "https://api.mainnet-beta.solana.com"
         private val JSON = "application/json".toMediaType()
+        private const val MAX_ACCOUNTS_PER_CALL = 100
+
+        /** `getMultipleAccounts` (base64) → one [AccountState] or null per address. */
+        fun parseAccounts(body: String): List<AccountState?> = read(body, "accounts") { result ->
+            result.jsonObject.getValue("value").jsonArray.map(::account)
+        }
+
+        /** `simulateTransaction` → error (compact JSON text, null on success) and the requested accounts. */
+        fun parseSimulation(body: String): SimulationResult = read(body, "simulation") { result ->
+            val value = result.jsonObject.getValue("value").jsonObject
+            val err = value["err"]?.takeUnless { it is JsonNull }?.toString()
+            val accounts = (value["accounts"] as? JsonArray)?.map(::account) ?: emptyList()
+            SimulationResult(err, accounts)
+        }
+
+        /** `getSignatureStatuses` for one signature → its status, or null when the node doesn't know it. */
+        fun parseSignatureStatus(body: String): SignatureStatus? = read(body, "signature status") { result ->
+            val entry = result.jsonObject.getValue("value").jsonArray.firstOrNull()
+            if (entry == null || entry is JsonNull) {
+                null
+            } else {
+                val o = entry.jsonObject
+                SignatureStatus(
+                    confirmationStatus = (o["confirmationStatus"] as? JsonPrimitive)?.contentOrNull,
+                    err = o["err"]?.takeUnless { it is JsonNull }?.toString(),
+                )
+            }
+        }
+
+        private fun account(e: JsonElement): AccountState? {
+            if (e is JsonNull) return null
+            val o = e.jsonObject
+            val data = o.getValue("data").jsonArray
+            require(data[1].jsonPrimitive.content == "base64") { "Unexpected encoding" }
+            return AccountState(
+                lamports = o.getValue("lamports").jsonPrimitive.long,
+                owner = o.getValue("owner").jsonPrimitive.content,
+                data = Base64.getDecoder().decode(data[0].jsonPrimitive.content),
+            )
+        }
 
         /** `{"result":{"context":{...},"value":123}}` → 123. Throws [IOException] on an RPC error. */
         fun parseBalance(body: String): Long = read(body, "balance") { it.jsonObject.getValue("value").jsonPrimitive.long }

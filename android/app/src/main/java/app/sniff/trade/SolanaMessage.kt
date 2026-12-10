@@ -5,8 +5,8 @@ package app.sniff.trade
  * and never re-serialize it.
  *
  * In a v0 message some accounts come from address lookup tables ([lookups]); their addresses are
- * not in the message, only the table address and indices. Without fetching the tables we can only
- * reason about [staticKeys].
+ * not in the message, only the table address and indices. [resolveKeys] fills them in from the
+ * tables' contents (see [AddressLookupTable]).
  */
 class SolanaMessage(
     /** Null for a legacy message, 0 for v0. */
@@ -36,6 +36,36 @@ class SolanaMessage(
 
     /** Index of [key] among the signers, or -1. */
     fun signerIndex(key: ByteArray): Int = signers.indexOfFirst { it.contentEquals(key) }
+
+    /** Total accounts the message loads: static keys, then every table's writable, then read-only entries. */
+    val accountCount: Int get() = staticKeys.size + lookupAccountCount
+
+    /** Whether account [index] (in the full static + lookup order) is loaded writable. */
+    fun isWritable(index: Int): Boolean {
+        val keyCount = staticKeys.size
+        return when {
+            index < numRequiredSignatures -> index < numRequiredSignatures - numReadonlySigned
+            index < keyCount -> index < keyCount - numReadonlyUnsigned
+            else -> index - keyCount < lookups.sumOf { it.writable.size }
+        }
+    }
+
+    /**
+     * Every account address in runtime order: static keys, then the writable entries of each table, then
+     * the read-only ones. [tables] maps a table's base58 address to its addresses. Throws
+     * [IllegalArgumentException] when a table is missing or an index is past its end.
+     */
+    fun resolveKeys(tables: Map<String, List<ByteArray>>): List<ByteArray> {
+        val writable = mutableListOf<ByteArray>()
+        val readonly = mutableListOf<ByteArray>()
+        lookups.forEach { t ->
+            val name = t.account.toBase58()
+            val entries = requireNotNull(tables[name]) { "Lookup table $name not loaded" }
+            t.writable.forEach { i -> require(i < entries.size) { "Lookup index out of range" }; writable += entries[i] }
+            t.readonly.forEach { i -> require(i < entries.size) { "Lookup index out of range" }; readonly += entries[i] }
+        }
+        return staticKeys + writable + readonly
+    }
 
     companion object {
         const val KEY_LEN = 32
