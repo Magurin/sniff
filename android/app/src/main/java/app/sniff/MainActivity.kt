@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) pendingMint.value = SniffIntents.mintOf(intent)
         val container = appContainer
-        // The wallet, stores, OkHttp and the image loader build on a background thread while the
+        // The wallet, both stores and the verdict cache build on a background thread while the
         // main thread inflates the first frame.
         container.prewarm()
         setContent {

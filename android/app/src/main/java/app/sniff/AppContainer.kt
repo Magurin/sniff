@@ -17,7 +17,6 @@ import app.sniff.data.InstallId
 import app.sniff.data.InstallIdInterceptor
 import app.sniff.notify.VerdictNotifier
 import app.sniff.trade.SolanaRpc
-import app.sniff.ui.components.TokenImages
 import app.sniff.ui.components.TokenLogos
 import app.sniff.trade.TradeService
 import app.sniff.wallet.PrefsSeekerPerkStore
@@ -124,11 +123,11 @@ class AppContainer(context: Context) {
     private var prewarmed = false
 
     /**
-     * Builds what the first screen needs (the wallet, both DataStores, the verdict cache, OkHttp
-     * with its TLS setup, the logo cache and image loader) on a background thread, so the main
-     * thread draws the first frame while this runs. Each piece is lazy: if the UI asks for one
-     * first, it builds it, and the other waits for it. Idempotent and cheap to call from `onCreate`
-     * (MainActivity and the share sheet).
+     * Builds what the first screen needs (the wallet, both DataStores, the verdict cache, the
+     * stored logo URLs) on a background thread while the main thread inflates the first frame.
+     * Each piece is lazy: if the UI asks for one first, it builds it, and the other waits for it.
+     * OkHttp is not here: the first request builds it on an IO thread anyway. Idempotent and
+     * cheap to call from `onCreate` (MainActivity and the share sheet).
      */
     fun prewarm() {
         if (prewarmed) return
@@ -139,9 +138,7 @@ class AppContainer(context: Context) {
             runCatching { settingsStore }
             runCatching { history }
             runCatching { verdicts }
-            runCatching { okHttp }
             runCatching { TokenLogos.init(appContext) }
-            runCatching { TokenImages.loader(appContext) }
         }
     }
 

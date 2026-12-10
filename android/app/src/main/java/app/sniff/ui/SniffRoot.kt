@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.activity.compose.ReportDrawn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +81,9 @@ fun SniffRoot(container: AppContainer, pendingMint: StateFlow<String?>, onMintCo
             // Fixed at first composition: finishing onboarding navigates instead of swapping the graph.
             val start = remember { if (done) Routes.HOME_PATTERN else Routes.ONBOARDING }
             SniffNavHost(nav, startDestination = start)
+            // Start-up metric (time to full display): the first screen is composed, not just the
+            // empty background drawn while the settings load. No visible effect.
+            ReportDrawn()
             LaunchedEffect(mint) {
                 val m = mint ?: return@LaunchedEffect
                 nav.navigate(Routes.token(m)) { launchSingleTop = true }
