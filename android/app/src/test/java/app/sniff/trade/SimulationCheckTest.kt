@@ -259,10 +259,15 @@ class TxGuardTest {
 
     @Test
     fun sellUiMinimumMustMatchRawLamports() = runTest {
-        val sellOrder = order.copy(inputMint = BONK, outputMint = PreSignCheck.WSOL_MINT, inAmount = "600", minOutAmount = "5000000", minOutAmountUi = "0.005")
+        val sellOrder = order.copy(
+            inputMint = BONK, outputMint = PreSignCheck.WSOL_MINT, inAmount = "600",
+            outAmount = "6000000", outAmountUi = "0.006", minOutAmount = "5000000", minOutAmountUi = "0.005",
+        )
         val tx = TestTx.build(accounts = listOf(BONK_KEY, TestTx.WSOL_KEY))
         TxGuard(FakeChain()).inspect(tx, WALLET_KEY, SwapSide.SELL, BONK, sellOrder, "600")
         assertThrowsTrade { TxGuard(FakeChain()).inspect(tx, WALLET_KEY, SwapSide.SELL, BONK, sellOrder.copy(minOutAmountUi = "5"), "600") }
+        // The quoted amount is held to the lamports too: raw units never pass as SOL.
+        assertThrowsTrade { TxGuard(FakeChain()).inspect(tx, WALLET_KEY, SwapSide.SELL, BONK, sellOrder.copy(outAmountUi = "6000000"), "600") }
     }
 
     @Test

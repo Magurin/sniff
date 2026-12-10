@@ -42,22 +42,39 @@ class TxGuard(
         val resolved = loadTables(message)
         val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved, payMint)
         if (side == SwapSide.SELL) {
-            SimulationCheck.checkUiAmounts(listOf(order.minOutAmount to order.minOutAmountUi), SOL_DECIMALS)
+            SimulationCheck.checkUiAmounts(uiAmounts(order), SOL_DECIMALS)
         }
 
-        val simulation = simulate(transaction, message, resolved, wallet.toBase58(), side, mint, order, expectedInAmount, static.payMint)
+        val sim = simulate(transaction, message, resolved, wallet.toBase58(), side, mint, order, expectedInAmount, static.payMint)
         val status = when {
             chain == null -> SimulationStatus.NOT_RUN
-            simulation -> SimulationStatus.VERIFIED
+            sim.verified -> SimulationStatus.VERIFIED
             else -> SimulationStatus.UNAVAILABLE
+        }
+        // Decimals of what the swap pays out: SOL for a sell, the token's mint (read on Solana) for a buy.
+        val outDecimals = if (side == SwapSide.SELL) SOL_DECIMALS else sim.mintDecimals
+        if (side == SwapSide.BUY && outDecimals != null && !sim.verified) {
+            // Read before a dry run that then failed: the order's UI amounts are still held to it.
+            SimulationCheck.checkUiAmounts(uiAmounts(order), outDecimals)
         }
         if (status != SimulationStatus.VERIFIED && (order.inputMint == null || order.outputMint == null || order.inAmount == null)) {
             throw PreSignCheck.refuse(
                 "The order doesn't say what it swaps, and Solana's dry run was unavailable, so Sniff couldn't verify it.",
             )
         }
-        return static.copy(simulation = status, minOutVerified = status == SimulationStatus.VERIFIED && minOut(order) != null)
+        return static.copy(
+            simulation = status,
+            minOutVerified = status == SimulationStatus.VERIFIED && minOut(order) != null,
+            outDecimals = outDecimals,
+        )
     }
+
+    /** Both (raw, UI) amount pairs of the order; a UI amount must be its raw amount in the mint's decimals. */
+    private fun uiAmounts(order: SwapOrderResponse): List<Pair<String?, String?>> =
+        listOf(order.outAmount to order.outAmountUi, order.minOutAmount to order.minOutAmountUi)
+
+    /** Outcome of [simulate]: whether the dry run ran and passed, and the token mint's decimals if read. */
+    private class Simulated(val verified: Boolean, val mintDecimals: Int?)
 
     /**
      * Before the wallet opens: the static checks again (tables are cached). When the bytes are the
@@ -79,7 +96,12 @@ class TxGuard(
         }
         val resolved = loadTables(PreSignCheck.decode(transaction))
         val static = PreSignCheck.check(transaction, wallet, side, mint, order, expectedInAmount, resolved, payMint)
-        return static.copy(simulation = previous.simulation, minOutVerified = previous.minOutVerified, broadcast = previous.broadcast)
+        return static.copy(
+            simulation = previous.simulation,
+            minOutVerified = previous.minOutVerified,
+            broadcast = previous.broadcast,
+            outDecimals = previous.outDecimals,
+        )
     }
 
     private suspend fun loadTables(message: SolanaMessage): Map<String, List<ByteArray>> {
@@ -109,7 +131,11 @@ class TxGuard(
         return names.associateWith { tables.getValue(it) }
     }
 
-    /** True when simulated and accepted; false when the RPC couldn't simulate. Throws on a refusal. */
+    /**
+     * Dry run: [Simulated.verified] when simulated and accepted, false when the RPC couldn't
+     * simulate; [Simulated.mintDecimals] once the token mint was read (even if the dry run then
+     * failed). Throws on a refusal.
+     */
     private suspend fun simulate(
         transaction: ByteArray,
         message: SolanaMessage,
@@ -120,34 +146,35 @@ class TxGuard(
         order: SwapOrderResponse,
         expectedInAmount: String,
         payMint: String,
-    ): Boolean {
-        val reader = chain ?: return false
+    ): Simulated {
+        val reader = chain ?: return Simulated(false, null)
         val keys = message.resolveKeys(resolved).map { it.toBase58() }
         val writable = keys.indices.filter(message::isWritable).map { keys[it] }.distinct()
+        var decimals: Int? = null
         val outcome = try {
             withTimeout(simulationTimeoutMs) {
                 val heads = reader.accountHeads(writable + mint)
                 if (heads.size != writable.size + 1) throw java.io.IOException("RPC returned the wrong number of accounts")
                 val pre = writable.zip(heads).toMap()
-                val decimals = TokenAccount.mintDecimals(heads.last())
+                decimals = TokenAccount.mintDecimals(heads.last())
                 // The wallet, its token accounts, and accounts that don't exist yet (they may become its token accounts).
                 val watch = writable.filter { a ->
                     a == wallet || pre[a]?.exists != true || TokenAccount.parse(pre[a])?.owner == wallet
                 }
                 val result = reader.simulate(Base64.getEncoder().encodeToString(transaction), watch)
                 if (result.accounts.size != watch.size && result.err == null) throw java.io.IOException("RPC returned the wrong number of accounts")
-                Triple(pre, watch.zip(result.accounts).toMap(), result.err) to decimals
+                Triple(pre, watch.zip(result.accounts).toMap(), result.err)
             }
         } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException) return false
+            if (e is kotlinx.coroutines.TimeoutCancellationException) return Simulated(false, decimals)
             throw e
         } catch (_: Exception) {
-            return false
+            return Simulated(false, decimals)
         }
-        val (state, decimals) = outcome
-        val (pre, post, err) = state
-        if (side == SwapSide.BUY && decimals != null) {
-            SimulationCheck.checkUiAmounts(listOf(order.minOutAmount to order.minOutAmountUi), decimals)
+        val (pre, post, err) = outcome
+        val mintDecimals = decimals
+        if (side == SwapSide.BUY && mintDecimals != null) {
+            SimulationCheck.checkUiAmounts(uiAmounts(order), mintDecimals)
         }
         SimulationCheck.evaluate(
             side = side,
@@ -160,7 +187,7 @@ class TxGuard(
             err = err,
             payMint = payMint,
         )
-        return true
+        return Simulated(true, mintDecimals)
     }
 
     private fun minOut(order: SwapOrderResponse): BigInteger? = order.minOutAmount?.toBigIntegerOrNull()?.takeIf { it.signum() > 0 }
@@ -184,6 +211,5 @@ class TxGuard(
     companion object {
         const val TABLE_TIMEOUT_MS = 6_000L
         const val SIMULATION_TIMEOUT_MS = 8_000L
-        private const val SOL_DECIMALS = 9
     }
 }

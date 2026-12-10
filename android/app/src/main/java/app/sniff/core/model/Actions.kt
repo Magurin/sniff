@@ -70,8 +70,11 @@ data class SwapOrderResponse(
     val inLamports: String,
     /** Raw token units. */
     val outAmount: String,
-    /** Decimal string in whole tokens. */
-    val outAmountUi: String,
+    /**
+     * Decimal string in whole tokens; null when the backend does not know the output mint's
+     * decimals (the app then computes it from [outAmount] and the decimals it read on Solana).
+     */
+    val outAmountUi: String? = null,
     val priceImpactPct: String? = null,
     val feeBps: Int,
     val router: String,
