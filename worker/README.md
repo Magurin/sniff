@@ -254,7 +254,7 @@ All paths are under `/onchain/networks/solana`.
 | main API `/search?query={symbol}` (cached 1 day) | any key | `impersonation` (full; fast only from cache) | `src/verdict/coins.ts` |
 | `/pools/{pool}/ohlcv/{timeframe}?token={mint}` | any | `/chart`, in the token's own price; the deepest listed pool when none is sane (USDC), an empty chart for a token without pools | `src/routes/token.ts` |
 | `/pools/{pool}/trades` | any | `/activity` large trades without Analyst | `src/routes/token.ts` |
-| `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | `top10_share` and `top40_share` at full depth (labelled list checked against live pool composition), `top_holders_labeled` (context only), `insider_pnl`, `/holders` top list | `src/verdict/signals.ts`, `src/verdict/engine.ts` |
+| `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | what the labelled list says in the detail of `top10_share` and `top40_share` (graded on it only when the distribution is missing), `top_holders_labeled`, `insider_pnl`, `/holders` top list | `src/verdict/signals.ts`, `src/verdict/engine.ts` |
 | `/tokens/{mint}/holders_chart?days=7` | Analyst | `holders_trend`, `/holders` trend | same |
 | `/tokens/{mint}/top_traders` | Analyst | `early_traders_exited` (not fetched for established tokens) | same |
 | `/tokens/{mint}/trades?trading_period=1d` | Analyst | `large_sells`, `/activity` | same |
@@ -273,10 +273,10 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `mint_authority` active | — | yes |
 | `freeze_authority` active | yes | — |
 | `honeypot` | — | `is_honeypot = yes` |
-| `liquidity` (main pool's `liquidityUsd`: reserve, at most 2× its SOL/USDC side; spread total for established tokens; under $1k, not a bonding curve: "Almost no liquidity: $X left to sell into", headline ahead of `few_sellers`) | < $50k | < $10k |
+| `liquidity` (main pool's `liquidityUsd`: reserve, at most 2× its SOL/USDC side; spread total for established tokens; under $1k, not a bonding curve: "Almost no liquidity: $X left to sell into" with the amount rounded down, or "No liquidity left to sell into" at $0, headline ahead of `few_sellers`) | < $50k | < $10k |
 | `pool_age` (main pool) | < 24 h | < 1 h |
-| `top10_share` (fast: distribution minus the token's pools' live share of supply; full: the labelled top-holder list without pools and programs, pool labels capped at the live pool share, unlabelled holders matching a live pool's share taken for it; shares adding up to > 100.5%: `info` "Holder data inconsistent") | > 30% | > 50% |
-| `top40_share` (top 40 outside pools and programs, same rule; full) | > 80% | — |
+| `top10_share` (distribution minus the token's pools' live share of supply, at both depths, so full grades it as fast; the labelled top-holder list grades it only when the distribution is missing, and otherwise adds what it says to the detail when it grades differently; shares adding up to > 100.5%: `info` "Holder data inconsistent") | > 30% | > 50% |
+| `top40_share` (top 40 outside pools, same rule; full) | > 80% | — |
 | `dev_share` | > 10% | > 20% |
 | `sell_pressure`, last hour, at least 20 trades (counts at both depths) | sells > 2× buys | > 4× and price −30% |
 | `few_sellers` (24 h sellers ÷ buyers, ≥ 100 buyers, pool with most buyers, no bonding curve) | < 0.35 | < 0.2 |
@@ -290,7 +290,7 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `exit_cost` (price impact of a $1,000 sell; v1.4: across pools for spread established tokens, see below) | > 5% | > 20% |
 | `unique_buyers` (24 h buyers ÷ buys, at least 50 buys) | < 0.2 | — |
 | `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, or the pool barely traded (< 20 trades and < $1k in 24 h), else a warn) | ≤ −2% | ≤ −10% and price falling |
-| `top_holders_labeled` (only when exchanges or treasuries are among the top-10 wallets: their share left out too) | info (context; never re-grades) | — |
+| `top_holders_labeled` (full: the 10 largest wallets by the labelled list, pools and programs left out, exchanges, treasuries and team multisigs too; only when the list grades higher than `top10_share`, or one of those is among them, then `info` above 30% or `ok`) | > 30% | > 50% |
 | `insider_pnl` (top-5 wallet up 20×) | yes | — |
 | `early_traders_exited` (3 of top 5 sold out) | info | — |
 | `large_sells` (one sell > 5% of the token's liquidity, 24 h) | yes | — |
@@ -303,7 +303,7 @@ Combining the signals into a level:
 - Any `danger` gives `DANGER`. Two or more `warn` give `CAUTION`. Anything else gives `NO_RED_FLAGS`. A token with no pools gives `UNKNOWN`. An unknown address returns 404.
 - Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
 - **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M):
-  `top10_share`, `top40_share`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
+  `top10_share`, `top40_share`, `top_holders_labeled`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
   When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and `exit_cost` (and `exit`) is priced across the listed pools (v1.4, see Exit cost below) and capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
 - **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority`, `freeze_authority` and `unique_buyers` at `info` (`unique_buyers` then says aggregators and bots route many trades, as for established tokens). Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.

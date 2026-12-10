@@ -5,7 +5,6 @@ import type {
   PoolAttributes,
   TokenAttributes,
   TokenInfoResponse,
-  TopHolder,
   TopHoldersResponse,
   TopTradersResponse,
   TradesResponse,
@@ -195,7 +194,9 @@ export function poolSharePct(f: Facts): number | null {
 
 /**
  * Live share of the supply (%) of each of the token's pools holding at least `T.poolShareMinPct` (small pools are
- * unlikely to be among the largest holders), largest first; null when no pool's composition is known.
+ * unlikely to be among the largest holders), largest first; null when no pool's composition is known, or when a pool
+ * holds more than the whole supply (CBUCKS, JOB: CoinGecko's supply figure is below the pool's balance, so no share
+ * computed from it can be told apart from a stale label).
  */
 export function poolShares(f: Facts): number[] | null {
   const supply = num((f.token as TokenAttributes & { normalized_total_supply?: Dec }).normalized_total_supply);
@@ -206,6 +207,7 @@ export function poolShares(f: Facts): number[] | null {
     if (p.fake || p.tokenBalance === null) continue;
     known = true;
     const share = (100 * p.tokenBalance) / supply;
+    if (share > T.holderShareMaxPct) return null;
     if (share >= T.poolShareMinPct && share <= 100) out.push(share);
   }
   return known ? out.sort((a, b) => b - a) : null;
@@ -403,8 +405,15 @@ export function liquidity(f: Facts): RichSignal | null {
     // v1.2: thin liquidity is what a bonding curve is; the headline names the cause.
     const thin = curve ? "Still on a bonding curve" : `Thin liquidity: only ${v} in ${where}`;
     // v1.4: next to nothing left to sell into says more than who bought and sold, so it speaks before few_sellers.
-    if (!curve && usd < T.liquidityUsd.nearlyEmpty)
-      return { ...sig("liquidity", "danger", "Almost no liquidity", detail, v, SRC.topPools, `Almost no liquidity: ${v} left to sell into`), headlineBefore: "few_sellers" };
+    if (!curve && usd < T.liquidityUsd.nearlyEmpty) {
+      // Rounded down, so the amount never reads as the $1k line ($999.6 is "$999", not "$1000"); "$0" is none at all.
+      const left = usdShort(usd >= 10 ? Math.floor(usd) : Math.floor(usd * 100 + 1e-9) / 100);
+      const s =
+        left === "$0"
+          ? sig("liquidity", "danger", "No liquidity left to sell into", detail, left, SRC.topPools, "No liquidity left to sell into")
+          : sig("liquidity", "danger", "Almost no liquidity", detail, left, SRC.topPools, `Almost no liquidity: ${left} left to sell into`);
+      return { ...s, headlineBefore: "few_sellers" };
+    }
     if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, thin);
     if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, curve ? "Still on a bonding curve" : `Modest liquidity: ${v} in ${where}`);
     return sig("liquidity", "ok", "Deep liquidity", detail, v, SRC.topPools);
@@ -429,7 +438,8 @@ export function priceSpike(f: Facts): RichSignal | null {
   const ch = basePriceChange(f, "h24");
   if (ch == null || ch < T.priceSpikeH24Pct.warn) return null;
   const rise = `${Math.round(ch).toLocaleString("en-US")}%`;
-  return sig("price_spike", "warn", "Price spike", `The price rose ${rise} in 24 hours.`, `+${rise}`, SRC.topPools, `Price up ${rise} in 24 hours`);
+  // The headline quotes the value as it is ("+2,826%"), so clients can tell which signal it is about.
+  return sig("price_spike", "warn", "Price spike", `The price rose ${rise} in 24 hours.`, `+${rise}`, SRC.topPools, `Price +${rise} in 24 hours`);
 }
 
 /** Main pool's price change (%) of the judged token; null when the token is the pool's quote (the number is the other token's). */
@@ -576,12 +586,19 @@ function humanAge(ms: number): string {
 /** What a top holder is, by its CoinGecko label. */
 export type HolderKind = "pool" | "custody" | "program" | "wallet";
 
-/** Liquidity pools and their authorities ("LP", "Pool Authority", "Raydium Authority V4"). */
-const POOL_LABEL = /(\bLP\b|pool|\bamm\b|raydium|orca|meteora|pump|bonding|curve)/i;
-/** Exchanges and treasuries: they hold for many people (or a team), so only `top_holders_labeled` leaves them out. */
-const CUSTODY_LABEL = /(exchange|\bcex\b|binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|mexc|bitget|htx|treasury)/i;
+// Labels are matched on whole words ("Blockchain.com" holds no lock, "Liverpool" is not a pool); DEX and launchpad
+// names only need to start a word ("PumpSwap", "Orca Whirlpool").
+/** Liquidity pools and their authorities ("LP", "Pool Authority", "Raydium Authority V4", "Meteora DLMM Pool"). */
+const POOL_LABEL = /\b(LP|pools?|amm|bonding|curve)\b|\b(raydium|orca|meteora|pump)/i;
+/**
+ * Pool labels that are not a DEX pool: launchpad pools, bonding curves and their pool authorities ("Pool Authority",
+ * "Pump.fun"). Live pool composition does not cover them, so their labels are taken as they are.
+ */
+const LAUNCHPAD_LABEL = /\b(pool authority|bonding|curve|launchpad)\b|\bpump(?!\s*\.?\s*(swap|amm|fun\s*amm))/i;
+/** Exchanges, treasuries and team multisigs: they hold for many people (or a team), so only `top_holders_labeled` leaves them out. */
+const CUSTODY_LABEL = /\b(exchange|cex|binance|coinbase|okx|bybit|kraken|kucoin|gate\.io|mexc|bitget|htx|treasury|squads|multisig|multi-sig)\b/i;
 /** Other programs: burn and lock addresses, vaults, bridges. */
-const PROGRAM_LABEL = /(vault|authority|program|burn|lock|bridge|wormhole|jupiter)/i;
+const PROGRAM_LABEL = /\b(vault|authority|program|burn|burned|burnt|lock|locked|locker|streamflow|bridge|wormhole|jupiter|incinerator)\b/i;
 
 export function holderKind(label: string | null | undefined): HolderKind {
   if (!label) return "wallet";
@@ -589,6 +606,11 @@ export function holderKind(label: string | null | undefined): HolderKind {
   if (CUSTODY_LABEL.test(label)) return "custody";
   if (PROGRAM_LABEL.test(label)) return "program";
   return "wallet";
+}
+
+/** A pool label that is not a DEX pool (launchpad pool, bonding curve, "Pool Authority"). */
+export function isLaunchpadLabel(label: string | null | undefined): boolean {
+  return !!label && holderKind(label) === "pool" && LAUNCHPAD_LABEL.test(label);
 }
 
 /** A pool, exchange, treasury or other program by its label (not a single trader's wallet). */
@@ -602,10 +624,12 @@ export interface HolderShare {
   pct: number;
   /** Share (%) of the n largest holders as reported, pools included. */
   raw: number;
-  /** Share (%) left out as pools and programs. */
+  /** Share (%) of the n largest holders left out as pools and programs (live pool share found nowhere included). */
   left: number;
   /** What was left out: pools, other programs or both. */
   leftKinds: { pools: boolean; programs: boolean };
+  /** Holders basis: the labelled holder among the n largest with the most left out ("Streamflow Token Lock"). */
+  largestLeft: { label: string; pct: number } | null;
   /** "holders": CoinGecko's labelled top-holder list (full depth); "distribution": the info distribution less live pool shares. */
   basis: "holders" | "distribution";
   /** Sum of all reported shares (top 40, or the whole list), to tell inconsistent data. */
@@ -622,21 +646,11 @@ const clampPct = (x: number) => Math.min(100, Math.max(0, x));
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
 
 /**
- * Share of the `n` largest holders outside pools and programs (v1.4). With CoinGecko's labelled top-holder list (full
- * depth): holders labelled as pools or programs (burn, lock, bridge, vault) are left out, and the list is checked
- * against the live pool composition, which is fresher (the list can be hours old):
- * - when live pools hold at least 1% of the supply, pool-labelled holders are left out only up to that live share;
- *   whatever a stale label claims beyond it has left the pool since, and counts as held outside it (STRN: an "LP"
- *   label at 49%, 23% live). An unlabelled holder whose share matches a live pool's is that pool (SAVIOUR: 83.5%
- *   unlabelled, its pool 84% live); live pool share found nowhere in the list is taken off the sum;
- * - when they hold less (or composition is unknown), the labels are all there is (Kumar: "Pool Authority" 88%, its
- *   DEX pools emptied), unless the token has a fake pool, whose holdings stay counted as at fast depth.
- * Without the list: the info distribution less the live pool share. Reported shares adding up to more than 100%
- * are inconsistent and not graded.
+ * Share of the `n` largest holders outside the token's pools, from CoinGecko's holder distribution less the live
+ * pool share (pool composition). This is what `top10_share` and `top40_share` are graded on whenever it is known, at
+ * both depths, so a full verdict grades them as the fast one does.
  */
-export function holderShare(f: Facts, n: number): HolderShare | null {
-  const listed = f.topHolders?.data?.attributes?.holders;
-  if (listed?.length) return holderShareFromList(f, listed, n);
+export function distributionShare(f: Facts, n: number): HolderShare | null {
   const d = f.info?.holders?.distribution_percentage;
   const top10 = num(d?.top_10);
   if (!d || top10 === null) return null;
@@ -649,6 +663,7 @@ export function holderShare(f: Facts, n: number): HolderShare | null {
     raw,
     left,
     leftKinds: { pools: left > 0, programs: false },
+    largestLeft: null,
     basis: "distribution",
     total: top40,
     inconsistent: top40 > T.holderShareMaxPct,
@@ -657,59 +672,74 @@ export function holderShare(f: Facts, n: number): HolderShare | null {
   };
 }
 
-function holderShareFromList(f: Facts, listed: TopHolder[], n: number): HolderShare {
-  const list = [...listed].sort((a, b) => a.rank - b.rank).map((h) => ({ pct: Math.max(0, num(h.percentage) ?? 0), kind: holderKind(h.label) }));
+/**
+ * Share of the `n` largest holders outside pools and programs from CoinGecko's labelled top-holder list (full depth,
+ * v1.4). Holders labelled as programs (burn, lock, vault, bridge) are left out. The list can be hours old, so pool
+ * labels are checked against the live pool composition whenever it is known (or the token has a fake pool, whose
+ * creator's holdings stay counted as at fast depth):
+ * - DEX pool labels ("LP", "Raydium Authority V4") are left out only up to the live pool share; whatever a stale
+ *   label claims beyond it has left the pool since and counts as held outside it (STRN: an "LP" label at 49%, 23%
+ *   live; a pool drained to under 1% leaves its label nothing to cover);
+ * - launchpad pool labels ("Pool Authority", bonding curves) are not DEX pools and are left out as labelled (Kumar:
+ *   "Pool Authority" 88%, its DEX pools emptied); they use up the live pool share they match;
+ * - an unlabelled holder whose share matches a live pool's is that pool (SAVIOUR: 83.5% unlabelled, its pool 84%
+ *   live), and live pool share found nowhere in the list is taken off the sum.
+ * Without live composition the labels are all there is.
+ */
+export function listShare(f: Facts, n: number): HolderShare | null {
+  const listed = f.topHolders?.data?.attributes?.holders;
+  if (!listed?.length) return null;
+  const list = [...listed]
+    .sort((a, b) => a.rank - b.rank)
+    .map((h, idx) => ({ idx, label: h.label ?? null, pct: Math.max(0, num(h.percentage) ?? 0), kind: holderKind(h.label), launchpad: isLaunchpadLabel(h.label), out: 0, pool: false }));
   const total = sum(list.map((h) => h.pct));
   const raw = sum(list.slice(0, n).map((h) => h.pct));
   const live = poolShares(f);
-  const liveTotal = live === null ? 0 : Math.min(100, sum(live));
-  // Live composition can check pool labels when it finds pools holding a share worth listing. A token with a fake
-  // pool is checked too: what its creator's fake pool holds stays counted, as at fast depth (USDC-SOL's "LP" 99.9%).
-  const checked = (live !== null && liveTotal >= T.poolShareMinPct) || f.pools.some((p) => p.fake);
-  let budget = checked ? liveTotal : Infinity;
-  let left = 0;
-  const leftKinds = { pools: false, programs: false };
-  const kept: Array<{ pct: number; kind: HolderKind; pool?: boolean }> = [];
+  const checked = live !== null || f.pools.some((p) => p.fake);
+  let budget = !checked ? Infinity : live === null ? 0 : Math.min(100, sum(live));
+  // Programs and launchpad pools by their labels; launchpad pools use up the live share of the pools they are.
   for (const h of list) {
-    if (h.kind === "program") {
-      left += h.pct;
-      leftKinds.programs ||= h.pct > 0;
-    } else if (h.kind === "pool") {
-      const take = Math.min(h.pct, budget);
-      budget -= take;
-      left += take;
-      leftKinds.pools ||= take > 0;
-      // Beyond the live pool share: tokens that left the pool since the list was made, held by someone.
-      if (h.pct - take > 0) kept.push({ pct: h.pct - take, kind: "wallet" });
-    } else kept.push({ ...h });
+    if (h.kind === "program") h.out = h.pct;
+    else if (h.kind === "pool" && h.launchpad) {
+      h.out = h.pct;
+      budget -= Math.min(h.pct, budget);
+    }
+  }
+  // DEX pools: only up to what the pools hold now.
+  for (const h of list) {
+    if (h.kind !== "pool" || h.launchpad) continue;
+    h.out = Math.min(h.pct, budget);
+    budget -= h.out;
   }
   if (checked) {
     // Unlabelled pools: the holder whose share is closest to a live pool's, within the match tolerance.
     for (const s of live ?? []) {
       if (budget <= T.poolHolderMatch.pts) break;
       const tol = Math.max(T.poolHolderMatch.pts, T.poolHolderMatch.ratio * s);
-      let best: (typeof kept)[number] | null = null;
-      for (const h of kept) if (h.kind === "wallet" && !h.pool && Math.abs(h.pct - s) <= tol && (!best || Math.abs(h.pct - s) < Math.abs(best.pct - s))) best = h;
+      let best: (typeof list)[number] | null = null;
+      for (const h of list) if (h.kind === "wallet" && !h.pool && Math.abs(h.pct - s) <= tol && (!best || Math.abs(h.pct - s) < Math.abs(best.pct - s))) best = h;
       if (!best) continue;
-      const take = Math.min(best.pct, budget);
-      budget -= take;
-      left += take;
-      leftKinds.pools ||= take > 0;
-      best.pct -= take;
+      best.out = Math.min(best.pct, budget);
       best.pool = true;
+      budget -= best.out;
     }
   }
   const unfound = checked && budget > T.poolHolderMatch.pts ? budget : 0;
-  leftKinds.pools ||= unfound > 0;
-  const holdings = kept
-    .filter((h) => h.pct > 0)
-    .map(({ pct, kind }) => ({ pct, kind }))
+  // What was left out of the n largest holders only: a burn address at rank 15 changes nothing in the top 10.
+  const top = list.slice(0, n).filter((h) => h.out > 0);
+  const leftKinds = { pools: unfound > 0 || top.some((h) => h.kind !== "program"), programs: top.some((h) => h.kind === "program") };
+  const named = top.filter((h) => h.label).reduce<(typeof list)[number] | null>((a, b) => (!a || b.out > a.out ? b : a), null);
+  // A pool label's excess over the live share is held by someone: it counts as a wallet.
+  const holdings = list
+    .filter((h) => h.pct - h.out > 0)
+    .map((h) => ({ pct: h.pct - h.out, kind: (h.kind === "pool" ? "wallet" : h.kind) as HolderKind }))
     .sort((a, b) => b.pct - a.pct);
   return {
     pct: clampPct(sum(holdings.slice(0, n).map((h) => h.pct)) - unfound),
     raw,
-    left: Math.min(left + unfound, raw),
+    left: Math.min(sum(top.map((h) => h.out)) + unfound, raw),
     leftKinds,
+    largestLeft: named ? { label: named.label!, pct: named.out } : null,
     basis: "holders",
     total,
     inconsistent: total > T.holderShareMaxPct,
@@ -725,6 +755,29 @@ function leftOut(h: HolderShare): string {
   return pools && programs ? "in its liquidity pools and programs" : programs ? "held by programs (burn, lock, vault or bridge addresses)" : "in its liquidity pools";
 }
 
+/** Grade of a holder share on the `top10_share` (n = 10) or `top40_share` (n = 40) thresholds: 0 ok, 1 warn, 2 danger. */
+function holderGrade(pct: number, n: number): number {
+  if (n > 10) return pct > T.top40Pct.warn ? 1 : 0;
+  return pct > T.top10Pct.danger ? 2 : pct > T.top10Pct.warn ? 1 : 0;
+}
+
+/**
+ * v1.4 (full depth): what CoinGecko's labelled holder list says, added to a share graded on the distribution when
+ * the list grades the n largest wallets differently ("60% of the supply sits in burn, lock, vault or bridge
+ * addresses (largest: "Streamflow Token Lock", 60%); the 10 largest wallets outside them hold 8%"). The grade stays
+ * the distribution's, as at fast depth.
+ */
+function labelNote(d: HolderShare, l: HolderShare | null, n: number): string {
+  if (!l || l.inconsistent || holderGrade(l.pct, n) === holderGrade(d.pct, n)) return "";
+  const v = pctShort(l.pct);
+  if (l.left < 0.005) return ` By CoinGecko's labelled holder list, the ${n} largest wallets outside pools and programs hold ${v}.`;
+  const { pools, programs } = l.leftKinds;
+  const PROGRAMS = "burn, lock, vault or bridge addresses";
+  const where = pools && programs ? `in its liquidity pools and in ${PROGRAMS}` : programs ? `in ${PROGRAMS}` : "in its liquidity pools";
+  const named = l.largestLeft ? ` (largest: "${l.largestLeft.label}", ${pctShort(l.largestLeft.pct)})` : "";
+  return ` By CoinGecko's labelled holder list, ${pctShort(l.left)} of the supply sits ${where}${named}; the ${n} largest wallets outside them hold ${v}.`;
+}
+
 /** v1.4: CoinGecko's holder shares add up to more than the whole supply; nothing is graded on them. */
 function inconsistentHolders(h: HolderShare): RichSignal {
   return sig(
@@ -737,33 +790,43 @@ function inconsistentHolders(h: HolderShare): RichSignal {
   );
 }
 
+/**
+ * The 10 largest wallets outside pools: graded on the holder distribution less live pools at both depths (a full
+ * verdict holds the fast signals at their fast severity), on the labelled list only when there is no distribution.
+ * At full depth the detail adds what the labelled list says when it grades differently; `top_holders_labeled`
+ * speaks for the list when it shows more concentration.
+ */
 export function top10Share(f: Facts): RichSignal | null {
-  const h = holderShare(f, T.topHolderSample);
+  const d = distributionShare(f, T.topHolderSample);
+  const h = d ?? listShare(f, T.topHolderSample);
   if (!h) return null;
   if (h.inconsistent) return inconsistentHolders(h);
   const v = pctShort(h.pct);
   const src = h.basis === "holders" ? SRC.topHolders : SRC.info;
-  // Nothing worth naming was left out (a share that would print as 0%).
-  const plain = h.left < 0.005;
-  const detail = plain
-    ? `The 10 largest wallets hold ${v} of the supply.`
-    : h.basis === "distribution"
-      ? `The 10 largest wallets hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, ${v}.`
-      : `The 10 largest holders hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, the 10 largest wallets hold ${v}.`;
+  // Nothing worth naming was left out (a share that would print as 0%, or a figure that does not change).
+  const plain = h.left < 0.005 || v === pctShort(clampPct(h.raw));
+  const detail =
+    (plain
+      ? `The 10 largest wallets hold ${v} of the supply.`
+      : h.basis === "distribution"
+        ? `The 10 largest wallets hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, ${v}.`
+        : `The 10 largest holders hold ${pctShort(clampPct(h.raw))} of the supply; leaving out the ${pctShort(h.left)} ${leftOut(h)}, the 10 largest wallets hold ${v}.`) +
+    (d ? labelNote(d, listShare(f, T.topHolderSample), T.topHolderSample) : "");
   const headline = plain ? `Top 10 wallets hold ${v} of supply` : `Top 10 wallets outside pools hold ${v} of supply`;
   if (h.pct > T.top10Pct.danger) return sig("top10_share", "danger", "Concentrated supply", detail, v, src, headline);
   if (h.pct > T.top10Pct.warn) return sig("top10_share", "warn", "Top-heavy supply", detail, v, src, headline);
   return sig("top10_share", "ok", "Spread-out supply", detail, v, src);
 }
 
-/** v1.2 (full depth): the 40 largest wallets, pools and programs left out, hold nearly everything. */
+/** v1.2 (full depth): the 40 largest wallets, pools and programs left out, hold nearly everything (graded as `top10_share`). */
 export function top40Share(f: Facts): RichSignal | null {
-  const h = holderShare(f, 40);
+  const d = distributionShare(f, 40);
+  const h = d ?? listShare(f, 40);
   // Inconsistent holder data is said once, by top10_share.
   if (!h || h.inconsistent) return null;
   const v = pctShort(h.pct);
   const outside = h.basis === "holders" ? "outside pools and programs" : "outside its liquidity pools";
-  const detail = `The 40 largest wallets ${outside} hold ${v} of the supply.`;
+  const detail = `The 40 largest wallets ${outside} hold ${v} of the supply.${d ? labelNote(d, listShare(f, 40), 40) : ""}`;
   const src = h.basis === "holders" ? SRC.topHolders : SRC.info;
   if (h.pct > T.top40Pct.warn) return sig("top40_share", "warn", "Supply held by a few dozen wallets", detail, v, src, `Top 40 wallets hold ${v} of supply`);
   return sig("top40_share", "ok", "Supply spread beyond the top 40", detail, v, src);
@@ -975,20 +1038,34 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
 // ---------------------------------------------------------------- full-depth signals (Analyst)
 
 /**
- * v1.4 (full depth): the 10 largest wallets once exchanges and treasuries are left out too. Only when one of them is
- * among the 10 largest holdings `top10_share` counts; otherwise the figure would repeat it. Context, never a warning.
+ * v1.4 (full depth): the 10 largest private wallets by CoinGecko's labelled holder list, pools and programs left out,
+ * and exchanges and treasuries too when one is among them. Emitted only when it adds to `top10_share`, which keeps
+ * its fast grade on the holder distribution:
+ * - the list shows more concentration than that grade (`warn` above 30%, `danger` above 50%): the list names who
+ *   holds what (FUNNY: 29% by the distribution, 32% by the list);
+ * - otherwise, an exchange or treasury is among the 10 largest wallets the list counts (`info` above 30%, else `ok`).
+ * A list that only lowers the figure is said in `top10_share`'s detail instead.
  */
 export function topHoldersLabeled(f: Facts): RichSignal | null {
-  const h = holderShare(f, T.topHolderSample);
-  if (!h || h.basis !== "holders" || h.inconsistent) return null;
+  const h = listShare(f, T.topHolderSample);
+  const d = distributionShare(f, T.topHolderSample);
+  if (!h || h.inconsistent || d?.inconsistent) return null;
   const custody = h.holdings.slice(0, T.topHolderSample).filter((x) => x.kind === "custody").length;
-  if (custody === 0) return null;
   const others = h.holdings.filter((x) => x.kind !== "custody").slice(0, T.topHolderSample);
   const pct = clampPct(sum(others.map((x) => x.pct)) - h.unfound);
+  const grade = holderGrade(pct, T.topHolderSample);
+  const higher = d !== null && grade > holderGrade(d.pct, T.topHolderSample);
+  if (custody === 0 && !higher) return null;
   const v = pctShort(pct);
   const one = custody === 1;
-  const detail = `${custody} of the 10 largest wallets outside pools ${one ? "is an exchange or treasury" : "are exchanges or treasuries"}; leaving ${one ? "it" : "them"} out too, the 10 largest other wallets hold ${v}.`;
-  return sig("top_holders_labeled", pct > T.top10Pct.warn ? "info" : "ok", "Largest private wallets", detail, v, SRC.topHolders);
+  const what = custody
+    ? `${custody} of the 10 largest wallets outside pools and programs ${one ? "is an exchange or treasury" : "are exchanges or treasuries"}; leaving ${one ? "it" : "them"} out too, the 10 largest other wallets hold ${v}.`
+    : `By CoinGecko's labelled holder list, the 10 largest wallets outside pools and programs hold ${v} of the supply.`;
+  if (!higher) return sig("top_holders_labeled", pct > T.top10Pct.warn ? "info" : "ok", "Largest private wallets", what, v, SRC.topHolders);
+  const detail = `${what} The holder distribution, less live pools, gives ${pctShort(d!.pct)}; the list names who holds what.`;
+  const headline = `Top 10 private wallets hold ${v} of supply`;
+  if (grade >= 2) return sig("top_holders_labeled", "danger", "Private wallets hold most of it", detail, v, SRC.topHolders, headline);
+  return sig("top_holders_labeled", "warn", "Top-heavy private wallets", detail, v, SRC.topHolders, headline);
 }
 
 export function insiderPnl(f: Facts): RichSignal | null {
@@ -1164,7 +1241,9 @@ function spanDays(ms: number): string {
 
 /**
  * Read only the fast facts (token with top pools and composition, info, coin record) plus `lookalike` when it is
- * known, so a full verdict always contains the fast signals with the same severities.
+ * known, so a full verdict always contains the fast signals with the same severities (`top10_share` stays graded
+ * on the holder distribution at full depth; the labelled holder list only adds to its detail and to
+ * `top_holders_labeled`).
  */
 export const FAST_SIGNALS = [
   mintAuthority,

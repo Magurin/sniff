@@ -62,6 +62,10 @@ export const ESTABLISHED_CAP: Partial<Record<SignalId, { max: Severity; why: str
     max: "info",
     why: "For long-listed tokens the largest wallets are mostly exchanges, treasuries and vesting contracts, not single traders.",
   },
+  top_holders_labeled: {
+    max: "info",
+    why: "For long-listed tokens the largest wallets are mostly exchanges, treasuries and vesting contracts, not single traders.",
+  },
   fdv_liquidity: {
     max: "info",
     why: "Long-listed tokens also trade on centralized exchanges, so onchain pools show only part of the real liquidity.",

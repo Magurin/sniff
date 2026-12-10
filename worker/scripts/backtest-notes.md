@@ -33,26 +33,34 @@
 Re-graded on the same recorded answers and clocks as the v1.4 run below; **no level changed** for any of
 the 110 tokens at either depth (hits still 104/110 fast and full).
 
-- **Holder signals tell one story.** At full depth `top10_share` and `top40_share` now come from
-  CoinGecko's labelled top-holder list, leaving out holders labelled as pools or programs (burn, lock,
-  vault, bridge), checked against the live pool composition: a pool label counts only up to what the
-  pools hold now (STRN's stale 49% "LP" label still yields 52% outside pools, as at fast depth), and an
-  unlabelled holder whose share matches a live pool's is that pool. `top_holders_labeled` appears only
-  when exchanges or treasuries are among those wallets, so it no longer repeats or contradicts
-  `top10_share` (it was in all 110 full verdicts, now in none of this set; "N checks" counts are one
-  lower). Shares adding up to more than 100% become an `info` "Holder data inconsistent" (none in this
-  set).
-  Signal changes: **CBUCKS** and **JOB** (dead) `top10_share` danger 100% → ok 4.1% and 0%: their
-  only large holder is labelled "LP", and CoinGecko's supply figure for them is smaller than what the
-  pool alone holds, so the old figure could not subtract the pool (still `DANGER` on `drawdown` and
-  `holders_trend`); **FUNNY** 29% → 32% and **BABOON** 28% → 30% (young-healthy, full) become `warn`
-  because the 11th wallet enters the top 10 once the pool is taken out of the list (both were already
-  `CAUTION` at full); nSAI 82% → 84%, Fartcoin 28% → 30% (info).
+- **Holder signals tell one story.** `top10_share` and `top40_share` are graded on the holder
+  distribution less live pools at both depths, so a full verdict holds every fast signal at its fast
+  severity (a first version of these fixes graded them on the labelled list at full depth, which could
+  leave a `DANGER` verdict with no red flag; a follow-up review caught it). CoinGecko's labelled
+  top-holder list now speaks in two places: the detail of `top10_share` / `top40_share` says what the list
+  shows when it grades differently, and `top_holders_labeled` appears when the list grades higher (pools
+  and programs left out, exchanges and treasuries too) or an exchange or treasury is among the 10 largest
+  wallets. The list leaves out holders labelled as pools or programs (burn, lock, vault, bridge, matched as
+  whole words), checked against the live pool composition: a DEX pool label counts only up to what the
+  pools hold now, even when that is under 1% (STRN's stale 49% "LP" label still yields 52% outside pools,
+  as at fast depth), launchpad labels ("Pool Authority") are taken as labelled, and an unlabelled holder
+  whose share matches a live pool's is that pool. `top_holders_labeled` was in all 110 full verdicts
+  before and is now in 3 (FUNNY and BABOON `warn`, Fartcoin `info`). Shares adding up to more than 100%
+  become an `info` "Holder data inconsistent" (none in this set).
+  Signal changes: **FUNNY** (29% by the distribution, 32% by the list) and **BABOON** (28%, 30%)
+  (young-healthy) get a `top_holders_labeled` `warn` at full: the 11th wallet enters the top 10 once the
+  pool is taken out of the list (both were already `CAUTION` at full); Fartcoin's 28% / 30% is an `info`
+  (established). **CBUCKS** and **JOB** (dead) keep `top10_share` danger 100% at both depths: their pool
+  holds more than CoinGecko's supply figure, so live composition cannot check the list's "LP" label, and
+  the detail says the list puts 96% and 100% of the supply in that pool.
 - **Headlines.** A pool with under $1k left now leads with "Almost no liquidity: $X left to sell into"
-  ahead of `few_sellers` and `price_crash`: 30 of the 42 dead and rugged tokens (and the drained
-  "BONK" copycat) now lead with it (e.g. PCB "Price down 100% in 24 hours" → "Almost no liquidity: $68
-  left to sell into"). A withdrawal under $1k is a note: HAX's "74% of pool liquidity withdrawn" was
-  $145 and no longer leads.
+  (the amount rounded down) or, at $0, "No liquidity left to sell into", ahead of `few_sellers` and
+  `price_crash`. In the results table (full verdicts) 28 of the 42 dead and rugged tokens lead with it:
+  12 dead, 11 dead·v2, 3 rugged and 2 rugged·v2 (e.g. PCB "Price down 100% in 24 hours" → "Almost no
+  liquidity: $67 left to sell into"; QRL and Sh\*tcoin, emptied, "No liquidity left to sell into"). At
+  fast depth it is 30 of the 42 plus the drained "BONK" copycat: STRN, Jesus and that "BONK" lead at full
+  with their 100% liquidity withdrawal, which `liquidity_removed` (full depth only) still outranks. A
+  withdrawal under $1k is a note: HAX's "74% of pool liquidity withdrawn" was $145 and no longer leads.
 - **`borrowed_name` leaves issuers' tokenized assets alone** (CoinGecko category "Tokenized Assets" or
   "Real World Assets", plus GeckoTerminal verification): DJT, Backpack Securities' tokenized Trump
   Media stock, loses its `info` note and stays `CAUTION` on its live mint and freeze authority. Copycats
@@ -131,9 +139,9 @@ the 110 tokens at either depth (hits still 104/110 fast and full).
   15.8%), still an overestimate, and stay capped at `warn`. No level changed.
 - **Remaining misses (6).** Five young-healthy tokens are `DANGER` on facts the label does not
   contradict, and one copycat is silent by design:
-  ANSEM (first set; 10 wallets outside pools hold 90%), **nSAI** (82% outside pools at fast depth, 84%
-  from the labelled holder list at full; 703 buys from 47
-  wallets), **NNBT** (10 wallets hold 99%; FDV 239× its liquidity), **LENDR** (creator wallet holds
+  ANSEM (first set; 10 wallets outside pools hold 90%), **nSAI** (82% outside pools at both depths, 84% by
+  the labelled holder list; 703 buys from 47 wallets), **NNBT** (10 wallets hold 99%; FDV 239× its
+  liquidity), **LENDR** (creator wallet holds
   20.2%, over the 20% line), **CYCT** (FDV $123M on $17.5k of real liquidity, 7,033×; 2,361 buys from
   150 wallets) and **Jupiter USD** (labelled copycat by the name rule, but it is Jupiter's own
   issuer-backed stablecoin, which the signal deliberately leaves alone). "Healthy" in the labels means
@@ -194,8 +202,8 @@ the 110 tokens at either depth (hits still 104/110 fast and full).
   "Liquid Staking Tokens").
 - **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 110
   tokens (P\*\*S, FUNNY, FOLD: full-only signals) and is never lower: the full level is floored at
-  the fast one (since the review fixes, full depth can read `top10_share` lower from the labelled
-  holder list; no level in this set needed the floor for it).
+  the fast one (the labelled holder list never lowers a fast signal at full depth, so the floor is a
+  safeguard only).
 - **Samples are not independent, and it is one day.** Many failed tokens reuse names (UBF, USOV, AU79)
   and probably come from a few deployers; one token per symbol and label is kept. Everything was
   labelled and graded within two days, on one market regime. 25 young tokens is a small control.
