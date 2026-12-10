@@ -12,9 +12,11 @@ import app.sniff.core.model.HistoryEntry
 import app.sniff.core.model.HistoryStore
 import app.sniff.core.model.SniffJson
 import app.sniff.core.model.VerdictResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -41,9 +43,11 @@ class DataStoreHistoryStore(
 
     private val listSerializer = ListSerializer(HistoryEntry.serializer())
 
+    /** Decoded off the collector's thread: the home screen collects on the main thread. */
     override val entries: Flow<List<HistoryEntry>> = store.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { decode(it[KEY]) }
+        .flowOn(Dispatchers.Default)
 
     override suspend fun record(entry: HistoryEntry) {
         StoreSafety.tryWrite(NAME) {

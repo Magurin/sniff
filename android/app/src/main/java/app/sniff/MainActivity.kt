@@ -7,8 +7,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.data.ThemeMode
 import app.sniff.ui.SniffIntents
@@ -26,6 +31,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) pendingMint.value = SniffIntents.mintOf(intent)
         val container = appContainer
+        // The wallet, both stores and the verdict cache build on a background thread while the
+        // main thread inflates the first frame.
+        container.prewarm()
         setContent {
             val mode by container.settingsStore.themeMode.collectAsStateWithLifecycle(ThemeMode.DARK)
             val dark = mode.isDark()
@@ -37,7 +45,10 @@ class MainActivity : ComponentActivity() {
                 onDispose { }
             }
             SniffTheme(darkTheme = dark) {
-                SniffRoot(container = container, pendingMint = pendingMint, onMintConsumed = { pendingMint.value = null })
+                // Test tags as resource ids: lets UiAutomator (the baseline profile generator) find views.
+                Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                    SniffRoot(container = container, pendingMint = pendingMint, onMintConsumed = { pendingMint.value = null })
+                }
             }
         }
     }

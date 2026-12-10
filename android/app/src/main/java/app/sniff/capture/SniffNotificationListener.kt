@@ -54,7 +54,10 @@ class SniffNotificationListener : NotificationListenerService() {
         private fun workQueue(context: Context): NotificationWorkQueue<Posted> {
             queue?.let { return it }
             val container = context.applicationContext.appContainer
-            val capture = buildCapture(container, context.packageName)
+            // Built by the first worker, not here: this runs on the main thread (listener
+            // callbacks do), and the capture pulls in the api, OkHttp, both stores and the notifier.
+            val ownPackage = context.packageName
+            val capture by lazy { buildCapture(container, ownPackage) }
             return NotificationWorkQueue<Posted>(
                 scope = container.appScope,
                 workers = 2,

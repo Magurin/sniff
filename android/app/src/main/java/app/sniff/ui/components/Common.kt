@@ -37,6 +37,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +60,8 @@ import androidx.compose.ui.unit.sp
 import app.sniff.R
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 
 /** Raised surface with a hairline border: the basic building block of every screen. */
 @Composable
@@ -283,15 +287,20 @@ fun TokenAvatar(imageUrl: String?, symbol: String, tint: Color, size: Dp = 44.dp
     if (imageUrl.isNullOrBlank()) {
         Box(modifier) { monogram() }
     } else {
-        SubcomposeAsyncImage(
-            model = imageUrl,
-            imageLoader = TokenImages.loader(LocalContext.current),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = modifier.size(size).clip(CircleShape),
-            loading = { monogram() },
-            error = { monogram() },
-        )
+        // AsyncImage over the monogram rather than SubcomposeAsyncImage: subcomposition in every
+        // row of a lazy list is slow (Coil's own advice), and the home and search lists are full of logos.
+        var loaded by remember(imageUrl) { mutableStateOf(false) }
+        Box(modifier.size(size)) {
+            if (!loaded) monogram()
+            AsyncImage(
+                model = imageUrl,
+                imageLoader = TokenImages.loader(LocalContext.current),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().clip(CircleShape),
+                onState = { loaded = it is AsyncImagePainter.State.Success },
+            )
+        }
     }
 }
 

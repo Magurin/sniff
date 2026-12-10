@@ -26,7 +26,9 @@ import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletTokensResponse
 import app.sniff.core.model.WatchCheckRequest
 import app.sniff.core.model.WatchCheckResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.SerializationStrategy
@@ -53,9 +55,17 @@ import kotlin.coroutines.resumeWithException
  */
 class HttpSniffApi(
     baseUrl: String,
-    private val client: OkHttpClient,
+    clientLazy: Lazy<OkHttpClient>,
     private val json: Json = SniffJson,
 ) : SniffApi {
+
+    constructor(baseUrl: String, client: OkHttpClient, json: Json = SniffJson) : this(baseUrl, lazyOf(client), json)
+
+    /**
+     * Built on the first request, on [Dispatchers.IO]: the app creates this api from the main
+     * thread (a screen's ViewModel), and an OkHttp client's TLS setup is too slow for it.
+     */
+    private val client: OkHttpClient by clientLazy
 
     private val base: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
 
@@ -109,7 +119,7 @@ class HttpSniffApi(
     override suspend fun seekerStatus(wallet: String): SeekerStatusResponse = get(url("v1", "seeker", wallet))
 
     override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse =
-        post(url("v1", "swap", "execute"), request, executeClient)
+        post(url("v1", "swap", "execute"), request, longRunning = true)
 
     override suspend fun discover(list: DiscoverList): TokenListResponse =
         get(url("v1", "discover") { addQueryParameter("list", list.wire) })
@@ -143,20 +153,29 @@ class HttpSniffApi(
     private suspend inline fun <reified T> get(url: HttpUrl): T =
         execute(Request.Builder().url(url).get().build(), serializer<T>())
 
-    private suspend inline fun <reified B, reified T> post(url: HttpUrl, body: B, via: OkHttpClient = client): T {
+    private suspend inline fun <reified B, reified T> post(url: HttpUrl, body: B, longRunning: Boolean = false): T {
         val payload = json.encodeToString(serializer<B>() as SerializationStrategy<B>, body)
         val request = Request.Builder().url(url).post(payload.toRequestBody(JSON_MEDIA)).build()
-        return execute(request, serializer<T>(), via)
+        return execute(request, serializer<T>(), longRunning)
     }
 
-    private suspend fun <T> execute(request: Request, deserializer: DeserializationStrategy<T>, via: OkHttpClient = client): T {
+    /**
+     * Off the caller's thread (often the main thread, from a ViewModel): the first call builds
+     * the client, and decoding a verdict or a token list takes milliseconds on a slow phone.
+     */
+    private suspend fun <T> execute(
+        request: Request,
+        deserializer: DeserializationStrategy<T>,
+        longRunning: Boolean = false,
+    ): T = withContext(Dispatchers.IO) {
+        val via = if (longRunning) executeClient else client
         val raw = try {
             via.newCall(request).awaitRaw()
         } catch (e: IOException) {
             throw SniffApiException(ApiErrorCode.NETWORK, e.message ?: "Network error", cause = e)
         }
         if (raw.code !in 200..299) throw parseError(raw.code, raw.body, raw.retryAfter, json)
-        return try {
+        try {
             json.decodeFromString(deserializer, raw.body)
         } catch (e: SerializationException) {
             throw SniffApiException(ApiErrorCode.NETWORK, "Unexpected response from Sniff", raw.code, cause = e)

@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "sniff"
 include(":app")
+include(":baselineprofile")

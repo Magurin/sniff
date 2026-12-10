@@ -2,10 +2,12 @@ package app.sniff
 
 import android.app.Application
 import android.content.Context
+import android.os.StrictMode
 import android.util.Log
 import app.sniff.watch.WatchScheduler
 import androidx.work.Configuration
 import app.sniff.capture.MlKitStartup
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -17,6 +19,9 @@ import kotlinx.coroutines.launch
  *   by [MlKitStartup.ensure] right before any ML Kit client.
  * - WorkManager's App Startup initializer: WorkManager now starts on demand, on the first
  *   `WorkManager.getInstance(context)`, with [workManagerConfiguration].
+ *
+ * Both run [DEFERRED_START_MS] after process start, so they do not compete with the first frame
+ * for the CPU (WorkManager opens its database, ML Kit registers its components).
  */
 class SniffApp : Application(), Configuration.Provider {
     lateinit var container: AppContainer
@@ -26,14 +31,27 @@ class SniffApp : Application(), Configuration.Provider {
         get() = Configuration.Builder().build()
 
     override fun onCreate() {
+        if (BuildConfig.DEBUG) enableStrictMode()
         super.onCreate()
         container = AppContainer(this)
-        container.appScope.launch { runCatching { MlKitStartup.ensure(this@SniffApp) } }
-        // Watchlist re-check about hourly on network; an existing schedule keeps its timing.
-        // Off the main thread: WorkManager initializes on demand (see the class comment).
         container.appScope.launch {
+            delay(DEFERRED_START_MS)
+            runCatching { MlKitStartup.ensure(this@SniffApp) }
+            // Watchlist re-check about hourly on network; an existing schedule keeps its timing.
+            // Off the main thread: WorkManager initializes on demand (see the class comment).
             runCatching { WatchScheduler.schedule(this@SniffApp) }.onFailure { Log.w("SniffWatch", "schedule failed", it) }
         }
+    }
+
+    /** Debug builds only: logs (never crashes on) disk or network access on the main thread, leaks. */
+    private fun enableStrictMode() {
+        StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
+        StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().detectAll().penaltyLog().build())
+    }
+
+    private companion object {
+        /** Long enough for the first frames of a cold start on a slow phone. */
+        const val DEFERRED_START_MS = 3_000L
     }
 }
 
