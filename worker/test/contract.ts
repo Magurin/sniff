@@ -35,6 +35,8 @@ export const SIGNAL_IDS = [
   "top_holders_labeled", "insider_pnl", "early_traders_exited", "large_sells", "liquidity_removed", "price_spike",
   // v1.2
   "few_sellers", "price_crash", "drawdown", "fake_liquidity", "impersonation", "lp_unlocked", "top40_share", "bonding_curve",
+  // v1.4
+  "borrowed_name",
 ];
 
 const verdict = obj({

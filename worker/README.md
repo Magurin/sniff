@@ -262,13 +262,14 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `few_sellers` (24 h sellers ÷ buyers, ≥ 100 buyers, pool with most buyers, no bonding curve) | < 0.35 | < 0.2 |
 | `price_crash` (main pool, 24 h or 6 h, not established) | ≤ −50% | ≤ −80% |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
-| `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established) | yes | same X account |
+| `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established; left out when `borrowed_name` already warns about that coin) | yes | same X account |
+| `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, or issuer-backed tokens) | main pool < 30 days or liquidity < $50k (`info` otherwise) | — |
 | `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims) | > 100 | > 500 |
 | `gt_score` (a fair score is shown only for established tokens) | < 40 | < 15 |
 | `bonding_curve` (still on a launchpad curve; replaces `launchpad`) | info | — |
-| `exit_cost` (price impact of a $1,000 sell) | > 5% | > 20% |
+| `exit_cost` (price impact of a $1,000 sell; v1.4: across pools for spread established tokens, see below) | > 5% | > 20% |
 | `unique_buyers` (24 h buyers ÷ buys, at least 50 buys) | < 0.2 | — |
-| `holders_trend` (24 h change) | ≤ −2% | ≤ −10% |
+| `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, else a warn) | ≤ −2% | ≤ −10% and price falling |
 | `top_holders_labeled` | info (context; never re-grades) | — |
 | `insider_pnl` (top-5 wallet up 20×) | yes | — |
 | `early_traders_exited` (3 of top 5 sold out) | info | — |
@@ -283,7 +284,7 @@ Combining the signals into a level:
 - Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
 - **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M):
   `top10_share`, `top40_share`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
-  When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and the single-pool `exit_cost` estimate is capped at `warn`
+  When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and `exit_cost` (and `exit`) is priced across the listed pools (v1.4, see Exit cost below) and capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
 - **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority` and `freeze_authority` at `info`. Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.
 - Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
@@ -295,7 +296,7 @@ Pool liquidity (`PoolView.liquidityUsd`, `realReserveUsd`): with composition kno
 
 Main pool: the deepest pool by that liquidity whose two sides are not wildly lopsided. A pool with a side ≥ $10k and the other side under 2% of it counts as a fake reserve and is skipped, as with USDC's top pools. Bonding-curve venues are exempt. The previous verdict's main pool is kept unless another pool is at least 1.5× deeper (it only settles near-ties). `market.liquidityUsd` never includes a fake reserve. Chart and activity fall back to the deepest listed pool when none is sane, so a known token is never `NOT_FOUND` there.
 
-Exit cost: `impact = x / (Q + x)` for a sell worth `x`, where `Q` is the main pool's SOL/USDC side. In a constant-product pool both sides are worth the same, so this is the exact constant-product impact; in the concentrated-liquidity pools common on Solana the sides differ, and only the quote side at and below the price absorbs a sell, so `Q` is what bounds it (the token side misread lopsided pools both ways). Bonding curves price over virtual reserves and keep the token side. Without composition data, half the reserve.
+Exit cost: `impact = x / (Q + x)` for a sell worth `x`, where `Q` is the main pool's SOL/USDC side (v1.4: for an established token whose liquidity is spread, the sum of `Q` over its listed pools that pay out SOL, USDC or USDT and are neither fake, lopsided, drained nor a bonding curve, the main pool always included; constant-product pools in parallel with a sell split in proportion to their `Q` each take `x / (ΣQ + x)`, which is the best split for small sells. Never above the main pool alone. Pools CoinGecko does not list are left out: counted at half their reserve they read DRIFT's $1,000 sell at 1.6% when Jupiter charged 6.7%. BONK on 2026-12-10: 1.76% on its main pool, 0.77% across its three listed SOL/USDC pools). In a constant-product pool both sides are worth the same, so this is the exact constant-product impact; in the concentrated-liquidity pools common on Solana the sides differ, and only the quote side at and below the price absorbs a sell, so `Q` is what bounds it (the token side misread lopsided pools both ways). Bonding curves price over virtual reserves and keep the token side. Without composition data, half the reserve.
 
 Drained pools: when a pool's two sides together hold under 10% of `reserve_in_usd`, the reserve figure is out of date (seen on PumpSwap pools after the liquidity was withdrawn: $13k–90k listed, a few thousand lamports in the vaults on chain), and the pool counts what its sides hold; `liquidity` says the listed reserve is out of date.
 
@@ -308,10 +309,16 @@ method, labelled set with the reason for each label, level per token, confusion 
 coin ids, finds unlisted pools 1–14 days old with `/pools/megafilter`, and labels a token *rugged*
 (liquidity events show ≥ 50% and ≥ $5k withdrawn) or *dead* (last hourly close ≥ 90% below its peak),
 from history only. `pnpm backtest -- --label-young` adds the young-healthy control group (3–14-day-old
-tokens still trading both ways near their peak). The set is frozen in `scripts/backtest-set.json`;
+tokens still trading both ways near their peak). `pnpm backtest -- --label-v2` adds the v2 batch
+(entries marked `"batch": "v2"`): fresh launches 1–7 days old that died or were pulled, young tokens up
+to 30 days old still trading, copycats found with `/search/pools` by the `borrowed_name` rule, and more
+established tokens. The set is frozen in `scripts/backtest-set.json`;
 analysis notes in `scripts/backtest-notes.md` are copied into the report. Requests are spaced 160 ms
 apart (≤ 375/min); with `BACKTEST_CACHE=<dir>` raw answers are kept on disk and replayed, so
-re-grading after an engine change costs no credits. `scripts/record.ts` records new fixtures.
+re-grading after an engine change costs no credits. `BACKTEST_NOW` fixes the engine clock at the time
+the answers were recorded, per batch: `BACKTEST_NOW="2026-12-10T01:43:06Z;v2=2026-12-10T04:45:56Z"`.
+`BACKTEST_ONLY=v2` grades one batch without writing the report (to record a new batch's answers).
+`scripts/record.ts` records new fixtures.
 
 ## Fixtures
 

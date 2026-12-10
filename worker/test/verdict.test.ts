@@ -76,9 +76,15 @@ describe("verdict levels on recorded CoinGecko data", () => {
     expect(sev(body, "fdv_liquidity")).toBe("info"); // capped for listed tokens
     expect(sev(body, "holders_trend")).toBe("ok");
     expect(body.signals.filter((s: any) => s.severity === "danger")).toEqual([]);
-    // Main pool: $129k of BONK, $59k of SOL. A sell is priced against the SOL side: 1000 / (59316 + 1000).
-    expect(body.exit).toEqual({ impactPct100: "0.17", impactPct1000: "1.66" });
-    expect(sev(body, "exit_cost")).toBe("ok");
+    // Main pool: $129k of BONK, $59k of USDC; alone it would read 1000 / (59316 + 1000) = 1.66%. BONK's liquidity is
+    // spread ($1.3M across pools), so a sell is priced across its three listed SOL/USDC pools as parallel
+    // liquidity: 59274 + 59316 + 18301 = $136.9k on the payout side, 1000 / (136891 + 1000) = 0.73%.
+    expect(body.exit).toEqual({ impactPct100: "0.07", impactPct1000: "0.73" });
+    expect(body.signals.find((s: any) => s.id === "exit_cost")).toMatchObject({
+      severity: "ok",
+      value: "0.73%",
+      detail: expect.stringMatching(/^Split across its pools \(about \$137k on the side sellers are paid from\).*largest pool alone, about 1\.7%\.$/),
+    });
   });
 
   it("USDC: active authorities are downgraded to info, fake-reserve pools ignored", async () => {

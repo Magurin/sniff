@@ -1,4 +1,4 @@
-# Sniff API contract v1.3
+# Sniff API contract v1.4
 
 Changes are additive; clients must tolerate unknown fields, signal ids and enum values.
 
@@ -78,7 +78,7 @@ Any non-2xx response has this body:
 
 - `score`: 0–100, higher = fewer red flags. Informational; `level` is authoritative.
 - `signals` sorted by severity (danger, warn, info, ok), then by id.
-- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`, `price_spike` (v1.1). Clients must tolerate unknown ids. v1.2 no longer emits `launchpad`: the same fact is now `bonding_curve` (see v1.2 additions).
+- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`, `price_spike` (v1.1). Clients must tolerate unknown ids. v1.2 no longer emits `launchpad`: the same fact is now `bonding_curve` (see v1.2 additions). v1.4 adds `borrowed_name` (see v1.4 additions).
 - Words "safe"/"guaranteed" never appear in any string.
 
 ## GET /v1/token/{mint}/chart?tf=minute|hour|day
@@ -231,3 +231,14 @@ Optional query `inputMint` = `SKR` mint to pay with SKR instead of SOL; then `am
 ### Seeker perks (client behaviour)
 
 Genesis Token holders: votes count as Seeker-verified (server), a "Seeker verified" badge on My wallet and on their votes, and watchlist background checks every 30 minutes instead of 60.
+
+## v1.4 additions
+
+All additive; clients must already tolerate unknown signal ids (see Verdict).
+
+### Verdict (v1.4)
+
+- New signal id `borrowed_name` (fast depth, no extra CoinGecko call): the token's name or ticker uses the name or ticker of a famous Solana token (BONK, JUP, WIF, PENGU, TRUMP, MELANIA, POPCAT, FARTCOIN, MEW, PNUT, MOODENG, GOAT, AI16Z, GIGA, CHILLGUY, JTO, PYTH, RAY, USDC, USDT, SKR) as whole words ("Bonk Level Saviour", "BONK2.0", "Kitten Wif Hat"), or equals it once spaces and punctuation are dropped ("Dog Wif Hat"), and its mint is not that token's. `value` is the famous token's ticker, `source` is `tokens/{mint}`. Severity: `warn` when the main pool is younger than 30 days or liquidity is under $50k; `info` otherwise. Not emitted for the famous tokens themselves, for tokens with a CoinGecko rank ≤ 1000 or a main pool older than 180 days holding ≥ $1M, or for issuer-backed tokens (e.g. Jupiter Staked SOL, Jupiter USD). Compound names are not matches ("BonkEarn", "Bonkey").
+- `impersonation` is no longer emitted next to a `borrowed_name` warning about the same coin (one warning per fact), unless the token also uses that coin's X account (`danger`).
+- `exit` and `exit_cost`: for an established token whose liquidity is spread over pools (the same rule as `market.liquidityUsd`), the price impact is computed across its listed pools that pay out SOL, USDC or USDT (not fake, lopsided, drained or bonding-curve pools) as parallel liquidity, never above the main pool alone; `exit_cost` stays at most `warn` there. Other tokens: the main pool, as before.
+- `holders_trend` is `danger` (holder count down ≥ 10% in 24 h) only while the main pool's price is also down ≥ 20% over 24 h or 6 h, or its change is unknown; otherwise `warn`.

@@ -31,7 +31,9 @@ export type SignalId =
   | "impersonation"
   | "lp_unlocked"
   | "top40_share"
-  | "bonding_curve";
+  | "bonding_curve"
+  // v1.4
+  | "borrowed_name";
 
 export interface Signal {
   id: SignalId;
