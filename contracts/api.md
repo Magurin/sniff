@@ -1,4 +1,4 @@
-# Sniff API contract v1.2
+# Sniff API contract v1.3
 
 Changes are additive; clients must tolerate unknown fields, signal ids and enum values.
 
@@ -208,3 +208,21 @@ The server pre-screens all mints with `tokens/multi` (30 per call) and recompute
 ### Caching (v1.2)
 
 Short-lived responses are cached with the Workers Cache API (no write quota) and may be served up to 1 h stale, flagged `"stale": true` at the top level, when CoinGecko is unavailable. Long-lived data (decimals, names) stays in KV.
+
+## v1.3 additions
+
+### GET /v1/seeker/{wallet}
+
+Seeker status of a wallet, for the wallet screen badge and perks.
+`200 { "wallet": "", "genesis": { "holder": true, "mint": "string|null" }, "skr": { "amountUi": "decimal string", "amountRaw": "string", "valueUsd": "string|null" } | null, "skrName": "name.skr|null", "attribution": {...} }`
+- `genesis.holder`: the wallet holds a Seeker Genesis Token (`@solana-mobile/skr-genesis-token`, same check as verified votes).
+- `skr`: balance of SKR (`SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3`), priced with CoinGecko; `null` when the wallet holds none.
+- Cache 10 min per wallet. Rate bucket: expensive.
+
+### GET /v1/swap/order — `inputMint` (v1.3)
+
+Optional query `inputMint` = `SKR` mint to pay with SKR instead of SOL; then `amount` (raw SKR units) replaces `lamports`. Allowed values: wSOL (default) or the SKR mint; anything else is `BAD_REQUEST`. Response shape unchanged (`inputMint`, `inAmount` reflect SKR; `inLamports` is `"0"`). The signed order binding and the pre-sign checks apply as for SOL.
+
+### Seeker perks (client behaviour)
+
+Genesis Token holders: votes count as Seeker-verified (server), a "Seeker verified" badge on My wallet and on their votes, and watchlist background checks every 30 minutes instead of 60.
