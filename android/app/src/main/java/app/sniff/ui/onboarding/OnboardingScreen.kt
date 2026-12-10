@@ -1,7 +1,5 @@
 package app.sniff.ui.onboarding
 
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,8 +30,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,88 +41,70 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.appContainer
-import app.sniff.core.model.WalletSession
-import app.sniff.ui.components.Format
 import app.sniff.ui.components.Pill
 import app.sniff.ui.components.PrimaryButton
+import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SniffCard
 import app.sniff.ui.components.SniffIcons
 import app.sniff.ui.components.SniffMark
-import app.sniff.ui.components.toUiError
 import app.sniff.ui.settings.rememberAccessState
 import app.sniff.ui.theme.SniffTheme
-import app.sniff.ui.theme.SniffType
-import com.solanamobile.seekerconnect.compose.SeekerConnectButton
 import kotlinx.coroutines.launch
 
-enum class OnboardingStep { WELCOME, WALLET, ALERTS, NOTIFY, PRIVACY }
+/**
+ * Welcome, what chat alerts do (and what leaves the phone), the two permissions they need, then a
+ * live check. No wallet step: voting and buying connect the wallet when they first need it.
+ */
+enum class OnboardingStep { WELCOME, ALERTS, NOTIFY, READY }
 
 data class OnboardingUiState(
     val step: OnboardingStep,
-    val wallet: WalletSession? = null,
-    val walletError: String? = null,
-    val connecting: Boolean = false,
     val listenerEnabled: Boolean = false,
     val canPostNotifications: Boolean = false,
-)
+) {
+    /** Both switches of chat alerts are on. */
+    val alertsReady: Boolean get() = listenerEnabled && canPostNotifications
+}
 
+/** @param onFinished called once onboarding is stored as done; `true` = start the live demo on home */
 @Composable
-fun OnboardingScreen(onFinished: () -> Unit) {
+fun OnboardingScreen(onFinished: (showDemo: Boolean) -> Unit) {
     val container = LocalContext.current.appContainer
-    val wallet by container.wallet.session.collectAsStateWithLifecycle()
     val access = rememberAccessState()
-    val host = LocalActivity.current as? ComponentActivity
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableIntStateOf(0) }
-    var connecting by remember { mutableStateOf(false) }
-    var walletError by remember { mutableStateOf<String?>(null) }
     val steps = OnboardingStep.entries
+    val finish: (Boolean) -> Unit = { demo ->
+        scope.launch {
+            container.settings.update { it.copy(onboardingDone = true) }
+            onFinished(demo)
+        }
+    }
 
     OnboardingContent(
-        state = OnboardingUiState(steps[step], wallet, walletError, connecting, access.listenerEnabled, access.canPostNotifications),
-        onNext = {
-            if (step < steps.lastIndex) {
-                step++
-            } else {
-                scope.launch {
-                    container.settings.update { it.copy(onboardingDone = true) }
-                    onFinished()
-                }
-            }
-        },
+        state = OnboardingUiState(steps[step], access.listenerEnabled, access.canPostNotifications),
+        onNext = { if (step < steps.lastIndex) step++ else finish(true) },
         onBack = { if (step > 0) step-- },
-        onConnect = {
-            if (host != null) {
-                connecting = true
-                walletError = null
-                scope.launch {
-                    walletError = try {
-                        container.wallet.connect(host)
-                        null
-                    } catch (e: Exception) {
-                        e.toUiError().let { "${it.title}. ${it.message}" }
-                    }
-                    connecting = false
-                }
-            }
-        },
         onOpenListenerSettings = access.openListenerSettings,
         onRequestNotifications = access.requestPostNotifications,
+        onSkipDemo = { finish(false) },
     )
 }
 
+/**
+ * @param onNext next step; on [OnboardingStep.READY] it finishes and starts the live demo
+ * @param onSkipDemo [OnboardingStep.READY]: finish without the demo
+ */
 @Composable
 fun OnboardingContent(
     state: OnboardingUiState,
     onNext: () -> Unit,
     onBack: () -> Unit,
-    onConnect: () -> Unit,
     onOpenListenerSettings: () -> Unit,
     onRequestNotifications: () -> Unit,
+    onSkipDemo: () -> Unit,
 ) {
     val step = state.step
     Box(
@@ -138,7 +116,7 @@ fun OnboardingContent(
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(48.dp)) {
                 StepDots(step.ordinal, OnboardingStep.entries.size, Modifier.weight(1f))
-                if (step != OnboardingStep.WELCOME && step != OnboardingStep.PRIVACY) {
+                if (step == OnboardingStep.ALERTS || step == OnboardingStep.NOTIFY) {
                     TextButton(onClick = onNext, modifier = Modifier.testTag("skip")) { Text("Skip", color = SniffTheme.colors.muted) }
                 }
             }
@@ -151,10 +129,9 @@ fun OnboardingContent(
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
                     when (s) {
                         OnboardingStep.WELCOME -> Welcome()
-                        OnboardingStep.WALLET -> WalletStep(state, onConnect)
-                        OnboardingStep.ALERTS -> AlertsStep(state.listenerEnabled, onOpenListenerSettings)
-                        OnboardingStep.NOTIFY -> NotifyStep(state.canPostNotifications, onRequestNotifications)
-                        OnboardingStep.PRIVACY -> PrivacyStep()
+                        OnboardingStep.ALERTS -> AlertsStep()
+                        OnboardingStep.NOTIFY -> NotifyStep(state, onOpenListenerSettings, onRequestNotifications)
+                        OnboardingStep.READY -> ReadyStep(state.alertsReady)
                     }
                 }
             }
@@ -166,12 +143,18 @@ fun OnboardingContent(
                 PrimaryButton(
                     text = when (step) {
                         OnboardingStep.WELCOME -> "Get started"
-                        OnboardingStep.PRIVACY -> "Start sniffing"
+                        OnboardingStep.READY -> "Show me a live check"
                         else -> "Continue"
                     },
                     onClick = onNext,
                     modifier = Modifier.weight(1f).testTag("onboardingNext"),
+                    icon = if (step == OnboardingStep.READY) SniffIcons.PlayCircle else null,
                 )
+            }
+            if (step == OnboardingStep.READY) {
+                TextButton(onClick = onSkipDemo, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("skipDemo")) {
+                    Text("Skip, go to home", color = SniffTheme.colors.muted)
+                }
             }
         }
     }
@@ -213,7 +196,7 @@ private fun ColumnScope.Welcome() {
     Spacer(Modifier.height(24.dp))
     Bullet(SniffIcons.Bell, "Catches addresses from your chats, shares and clipboard")
     Bullet(SniffIcons.Search, "Explains every red flag with CoinGecko on-chain data")
-    Bullet(SniffIcons.Flag, "Flag scams and buy with a tap of your Seeker wallet")
+    Bullet(SniffIcons.Wallet, "Vote on scams and buy with your Seeker wallet when you need to")
 }
 
 @Composable
@@ -226,99 +209,136 @@ private fun Bullet(icon: ImageVector, text: String) {
 }
 
 @Composable
-private fun WalletStep(state: OnboardingUiState, onConnect: () -> Unit) {
-    StepHeader(
-        SniffIcons.Wallet,
-        "Connect your wallet",
-        "Your wallet signs scam/legit votes (free, no transaction) and buys. Sniff never sees your keys. You can do this later.",
-    )
-    Spacer(Modifier.height(24.dp))
-    val wallet = state.wallet
-    if (wallet == null) {
-        SeekerConnectButton(onClick = onConnect, modifier = Modifier.fillMaxWidth().testTag("connect"), enabled = !state.connecting)
-        state.walletError?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger)
-        }
-    } else {
-        SniffCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(SniffIcons.CheckCircle, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text("Wallet connected", style = MaterialTheme.typography.titleSmall)
-                    Text(Format.shortAddress(wallet.address, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlertsStep(enabled: Boolean, onOpenSettings: () -> Unit) {
+private fun AlertsStep() {
     StepHeader(
         SniffIcons.Bell,
-        "Catch addresses in chats",
-        "Allow notification access and Sniff checks token addresses as they arrive in Telegram, X, Discord and other chats you pick.",
+        "Catch risky tokens in your chats",
+        "When a token address lands in Telegram, X, Discord or another chat you pick, Sniff checks it and pops the verdict up over the chat.",
     )
     Spacer(Modifier.height(20.dp))
-    SniffCard {
+    SniffCard(modifier = Modifier.testTag("privacyCard")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Notification access", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Pill(if (enabled) "On" else "Off", if (enabled) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown)
+            Icon(SniffIcons.Lock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(10.dp))
+            Text("Only the token address leaves your phone", style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.height(6.dp))
-        Text(
-            "Android will show a strong warning. Sniff only looks for token addresses; message text stays on your phone.",
-            style = MaterialTheme.typography.bodySmall,
-            color = SniffTheme.colors.muted,
-        )
-        if (!enabled) {
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton("Open settings", onOpenSettings, Modifier.fillMaxWidth().testTag("openListenerSettings"), icon = SniffIcons.OpenInNew)
-        }
-    }
-}
-
-@Composable
-private fun NotifyStep(granted: Boolean, onRequest: () -> Unit) {
-    StepHeader(
-        SniffIcons.Bolt,
-        "Get the verdict right away",
-        "Sniff shows a notification with the verdict, so you see the red flags before you open the chart.",
-    )
-    Spacer(Modifier.height(20.dp))
-    if (granted) {
-        Pill("Notifications allowed", SniffTheme.colors.noRedFlags, icon = SniffIcons.Check)
-    } else {
-        PrimaryButton("Allow notifications", onRequest, Modifier.fillMaxWidth().testTag("allowNotifications"), icon = SniffIcons.Bell)
-    }
-}
-
-@Composable
-private fun PrivacyStep() {
-    StepHeader(SniffIcons.Lock, "What leaves your phone", "Short version: only the token address.")
-    Spacer(Modifier.height(20.dp))
-    SniffCard {
-        PrivacyLine("Sniff's server gets the token address and nothing else, then asks CoinGecko about it.")
-        PrivacyLine("Message text and screenshots are read on your phone. They are never uploaded or logged.")
-        PrivacyLine("Votes are signed text messages. No funds move and no fees are paid.")
-        PrivacyLine("Turn chat alerts off at any time in Settings.")
+        CheckLine("Message text and screenshots are read on your phone. They are never uploaded or logged.")
+        CheckLine("Sniff's server gets the address and asks CoinGecko about it.")
+        CheckLine("Votes are signed text messages. No funds move and no fees are paid.")
+        CheckLine("Turn chat alerts off at any time in Settings.")
     }
     Spacer(Modifier.height(12.dp))
     Text(
         "Verdicts describe observable facts. They are not financial advice.",
         style = MaterialTheme.typography.bodySmall,
         color = SniffTheme.colors.muted,
-        textAlign = TextAlign.Start,
     )
 }
 
 @Composable
-private fun PrivacyLine(text: String) {
-    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+private fun CheckLine(text: String) {
+    Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
         Icon(SniffIcons.Check, null, Modifier.size(18.dp).padding(top = 2.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(10.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun NotifyStep(state: OnboardingUiState, onOpenListenerSettings: () -> Unit, onRequestNotifications: () -> Unit) {
+    StepHeader(
+        SniffIcons.Bolt,
+        "Turn on chat alerts",
+        "Android asks for two things, one at a time. Share, text selection and paste work without them.",
+    )
+    Spacer(Modifier.height(20.dp))
+    PermissionCard(
+        number = 1,
+        title = "Read chat notifications",
+        body = "Lets Sniff spot token addresses in new notifications from the chats you pick. Android shows a strong " +
+            "warning here: Sniff only looks for addresses, and the message text stays on your phone.",
+        granted = state.listenerEnabled,
+        action = "Open settings",
+        actionIcon = SniffIcons.OpenInNew,
+        onAction = onOpenListenerSettings,
+        tag = "openListenerSettings",
+    )
+    Spacer(Modifier.height(12.dp))
+    PermissionCard(
+        number = 2,
+        title = "Show verdict alerts",
+        body = "Lets Sniff pop the verdict up over your chat, with one long buzz for Danger, so you see the red flags before you open the chart.",
+        granted = state.canPostNotifications,
+        action = "Allow notifications",
+        actionIcon = SniffIcons.Bell,
+        onAction = onRequestNotifications,
+        tag = "allowNotifications",
+    )
+}
+
+@Composable
+private fun PermissionCard(
+    number: Int,
+    title: String,
+    body: String,
+    granted: Boolean,
+    action: String,
+    actionIcon: ImageVector,
+    onAction: () -> Unit,
+    tag: String,
+) {
+    SniffCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Text(number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Pill(if (granted) "On" else "Off", if (granted) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown, icon = if (granted) SniffIcons.Check else null)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+        if (!granted) {
+            Spacer(Modifier.height(12.dp))
+            SecondaryButton(action, onAction, Modifier.fillMaxWidth().testTag(tag), icon = actionIcon)
+        }
+    }
+}
+
+@Composable
+private fun ReadyStep(alertsReady: Boolean) {
+    StepHeader(
+        SniffIcons.PlayCircle,
+        "Let's catch one",
+        "Sniff makes up a chat message with a real token address, a risky one when it can find one, and runs it " +
+            "through the same check as a real chat. The alert drops in a few seconds later.",
+    )
+    Spacer(Modifier.height(20.dp))
+    SniffCard(modifier = Modifier.testTag("readyStatus")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (alertsReady) SniffIcons.CheckCircle else SniffIcons.Info,
+                null,
+                Modifier.size(20.dp),
+                tint = if (alertsReady) SniffTheme.colors.noRedFlags else SniffTheme.colors.caution,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (alertsReady) "Chat alerts are on" else "Chat alerts are off",
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (alertsReady) {
+                "Addresses that arrive in your chats are checked as they come in."
+            } else {
+                "You can still share, select or paste addresses. Turn alerts on later from the home screen or Settings."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = SniffTheme.colors.muted,
+        )
     }
 }

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.sniff.core.model.DiscoverList
 import app.sniff.core.model.TokenListItem
+import app.sniff.core.model.VerdictLevel
 import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.LevelBadge
 import app.sniff.ui.components.Load
@@ -84,6 +85,8 @@ private fun ShortcutCard(icon: ImageVector, title: String, text: String, onClick
 /**
  * The live demo. [prominent] (empty history) shows the full pitch; otherwise an idle demo is a
  * small link and the card appears only while it runs.
+ *
+ * @param onSeeWhy opens the verdict sheet for a mint, as a tap on the alert does over a chat
  */
 @Composable
 internal fun LiveDemoSection(
@@ -91,12 +94,13 @@ internal fun LiveDemoSection(
     prominent: Boolean,
     onStart: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenToken: (String) -> Unit,
+    onSeeWhy: (String) -> Unit,
     onAllowNotifications: () -> Unit,
 ) {
     when (state) {
         DemoUiState.Idle -> if (prominent) DemoPitch(onStart) else DemoLink(onStart)
-        is DemoUiState.Running, is DemoUiState.Done -> DemoProgress(state, onStart, onDismiss, onOpenToken, onAllowNotifications)
+        DemoUiState.Preparing -> DemoPreparing(onDismiss)
+        is DemoUiState.Running, is DemoUiState.Done -> DemoProgress(state, onStart, onDismiss, onSeeWhy, onAllowNotifications)
     }
 }
 
@@ -106,12 +110,13 @@ private fun DemoPitch(onStart: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(SniffIcons.Bell, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text("See Sniff catch a token in a chat", style = MaterialTheme.typography.titleMedium)
+            Text("Watch Sniff catch a risky token in a chat", style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "No crypto chats on this phone? The demo makes up a chat message with a real token address and runs it " +
-                "through the same check as a real notification. The alert arrives in a few seconds.",
+            "No crypto chats on this phone? The demo makes up a chat message with a real token address, a risky " +
+                "one when Sniff finds one among new pools, and runs it through the same check as a real notification. " +
+                "The alert pops up a few seconds later.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
         )
@@ -126,7 +131,26 @@ private fun DemoLink(onStart: () -> Unit) {
         TextButton(onClick = onStart, modifier = Modifier.testTag("demoButton")) {
             Icon(SniffIcons.PlayCircle, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Try a live demo: a chat message, then the alert", style = MaterialTheme.typography.labelLarge)
+            Text("Try a live demo: watch Sniff catch a risky token", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** The first moment of a demo: picking a risky token from the "new" list (a few seconds at most). */
+@Composable
+private fun DemoPreparing(onDismiss: () -> Unit) {
+    SniffCard(modifier = Modifier.animateContentSize().testTag("demoCard"), border = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
+        DemoHeader(onDismiss)
+        StepRow("Picking a token from new Solana pools", done = false, active = true)
+    }
+}
+
+@Composable
+private fun DemoHeader(onDismiss: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel("Live demo", Modifier.weight(1f))
+        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            Icon(SniffIcons.Close, contentDescription = "Close the demo", Modifier.size(18.dp), tint = SniffTheme.colors.muted)
         }
     }
 }
@@ -136,7 +160,7 @@ private fun DemoProgress(
     state: DemoUiState,
     onRunAgain: () -> Unit,
     onDismiss: () -> Unit,
-    onOpenToken: (String) -> Unit,
+    onSeeWhy: (String) -> Unit,
     onAllowNotifications: () -> Unit,
 ) {
     val token: DemoToken
@@ -145,22 +169,17 @@ private fun DemoProgress(
     when (state) {
         is DemoUiState.Running -> { token = state.token; message = state.message; step = state.step }
         is DemoUiState.Done -> { token = state.token; message = state.message; step = null }
-        DemoUiState.Idle -> return
+        DemoUiState.Idle, DemoUiState.Preparing -> return
     }
     SniffCard(modifier = Modifier.animateContentSize().testTag("demoCard"), border = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("Live demo", Modifier.weight(1f))
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(SniffIcons.Close, contentDescription = "Close the demo", Modifier.size(18.dp), tint = SniffTheme.colors.muted)
-            }
-        }
+        DemoHeader(onDismiss)
         ChatBubble(message, token.mint)
         Spacer(Modifier.height(10.dp))
         DemoStep.entries.forEach { s ->
             val done = step == null || s.ordinal < step.ordinal
             StepRow(s.label, done = done, active = s == step)
         }
-        if (state is DemoUiState.Done) DemoResult(state, onRunAgain, onOpenToken, onAllowNotifications)
+        if (state is DemoUiState.Done) DemoResult(state, onRunAgain, onSeeWhy, onAllowNotifications)
     }
 }
 
@@ -219,7 +238,7 @@ private fun StepRow(label: String, done: Boolean, active: Boolean) {
 private fun DemoResult(
     state: DemoUiState.Done,
     onRunAgain: () -> Unit,
-    onOpenToken: (String) -> Unit,
+    onSeeWhy: (String) -> Unit,
     onAllowNotifications: () -> Unit,
 ) {
     Spacer(Modifier.height(10.dp))
@@ -239,7 +258,7 @@ private fun DemoResult(
             Spacer(Modifier.height(6.dp))
             if (state.notified) {
                 Text(
-                    "Alert posted. Swipe down from the top of the screen to see it, as it would arrive over your chat app.",
+                    demoNotifiedText(v.verdict.level),
                     style = MaterialTheme.typography.bodySmall,
                     color = SniffTheme.colors.muted,
                     modifier = Modifier.testTag("demoNotified"),
@@ -254,7 +273,7 @@ private fun DemoResult(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("Open verdict", { onOpenToken(v.mint) }, Modifier.weight(1f).testTag("demoOpen"))
+                PrimaryButton("See why", { onSeeWhy(v.mint) }, Modifier.weight(1f).testTag("demoOpen"))
                 SecondaryButton("Next token", onRunAgain, Modifier.weight(1f).testTag("demoAgain"), icon = SniffIcons.Refresh)
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CoinGeckoAttribution(v.attribution) }
@@ -269,6 +288,14 @@ private fun DemoResult(
             SecondaryButton("Try again", onRunAgain, Modifier.fillMaxWidth(), icon = SniffIcons.Refresh)
         }
     }
+}
+
+/** Danger and Caution alerts pop up over the screen; the others wait in the shade. */
+internal fun demoNotifiedText(level: VerdictLevel): String = when (level) {
+    VerdictLevel.DANGER, VerdictLevel.CAUTION ->
+        "Alert posted. It pops up at the top of the screen, as it would over your chat. Tap it to see why, right over the chat."
+    VerdictLevel.NO_RED_FLAGS, VerdictLevel.UNKNOWN ->
+        "Alert posted quietly. Swipe down from the top of the screen to see it. Only Danger and Caution pop up over your chat."
 }
 
 /**

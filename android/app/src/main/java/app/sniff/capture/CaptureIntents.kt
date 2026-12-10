@@ -13,6 +13,9 @@ object CaptureIntents {
 
     /** Opens the verdict sheet for one known mint, straight on the vote panel. Internal entry only. */
     const val ACTION_FLAG_TOKEN = "app.sniff.action.FLAG_TOKEN"
+
+    /** Opens the verdict sheet for one known mint (a tap on a verdict alert). Internal entry only. */
+    const val ACTION_OPEN_VERDICT = "app.sniff.action.OPEN_VERDICT"
     const val EXTRA_MINT = "app.sniff.extra.MINT"
     const val EXTRA_NOTIFICATION_ID = "app.sniff.extra.NOTIFICATION_ID"
 
@@ -33,12 +36,19 @@ object CaptureIntents {
             .putExtra(Intent.EXTRA_TEXT, text)
             .putExtra(EXTRA_CAPTURE_SOURCE, source.name)
 
-    /** "Flag" on a verdict alert: the verdict sheet over the current app, opened on the vote panel. */
+    /** "Vote" on a verdict alert: the verdict sheet over the current app, opened on the vote panel. */
     fun flagFromAlert(context: Context, mint: String, notificationId: Int): Intent =
-        Intent(ACTION_FLAG_TOKEN)
+        alertIntent(context, ACTION_FLAG_TOKEN, "flag", mint, notificationId)
+
+    /** A tap on a verdict alert: the verdict sheet over the current app (the chat the address came from). */
+    fun openVerdictFromAlert(context: Context, mint: String, notificationId: Int): Intent =
+        alertIntent(context, ACTION_OPEN_VERDICT, "verdict", mint, notificationId)
+
+    private fun alertIntent(context: Context, action: String, scheme: String, mint: String, notificationId: Int): Intent =
+        Intent(action)
             .setComponent(ComponentName(context.packageName, INTERNAL_ALIAS))
             // Distinct data per mint keeps PendingIntents of different alerts apart.
-            .setData(Uri.parse("sniff://flag/$mint"))
+            .setData(Uri.parse("sniff://$scheme/$mint"))
             .putExtra(EXTRA_MINT, mint)
             .putExtra(EXTRA_NOTIFICATION_ID, notificationId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

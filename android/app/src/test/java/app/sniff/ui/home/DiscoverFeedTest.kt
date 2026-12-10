@@ -7,7 +7,12 @@ import app.sniff.core.model.SniffApi
 import app.sniff.core.model.VerdictLevel
 import app.sniff.ui.components.Load
 import kotlinx.coroutines.test.TestScope
+import app.sniff.core.model.TokenListResponse
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,5 +104,40 @@ class DiscoverFeedTest {
         feed.start()
         advanceUntilIdle()
         assertEquals("New3", feed.riskyNewToken()?.mint)
+        assertEquals("New3", feed.state.value.riskyNew?.mint)
+    }
+
+    @Test
+    fun awaitRiskyWaitsForTheNewList() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : SniffApi by api {
+            override suspend fun discover(list: DiscoverList): TokenListResponse {
+                if (list == DiscoverList.NEW) gate.await()
+                return if (list == DiscoverList.TRENDING) trending else fresh
+            }
+        }
+        val feed = feed(slow)
+        feed.start()
+        val pick = async { feed.awaitRiskyNewToken(timeoutMs = 10_000) }
+        advanceTimeBy(1_000)
+        assertFalse("still waiting", pick.isCompleted)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("New3", pick.await()?.mint)
+    }
+
+    @Test
+    fun awaitRiskyGivesUpAfterTheTimeout() = runTest {
+        val never = object : SniffApi by api {
+            override suspend fun discover(list: DiscoverList): TokenListResponse = kotlinx.coroutines.awaitCancellation()
+        }
+        val feed = feed(never)
+        feed.start()
+        val pick = async { feed.awaitRiskyNewToken(timeoutMs = 2_000) }
+        advanceTimeBy(2_001)
+        runCurrent()
+        assertTrue(pick.isCompleted)
+        assertNull(pick.await())
+        coroutineContext.cancelChildren()
     }
 }
