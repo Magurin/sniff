@@ -131,6 +131,13 @@ object VerdictSummary {
     fun buzzOnArrival(previous: VerdictLevel?, current: VerdictLevel?): Boolean =
         current != null && current != VerdictLevel.UNKNOWN && current != previous
 
+    /**
+     * [buzzOnArrival], unless the same level of the same token was felt moments ago on another
+     * surface ([recentlyFelt], see [FeltVerdicts]): the sheet handing off to the token screen.
+     */
+    fun buzzOnArrival(previous: VerdictLevel?, current: VerdictLevel?, recentlyFelt: Boolean): Boolean =
+        !recentlyFelt && buzzOnArrival(previous, current)
+
     fun checksRun(n: Int): String = if (n == 1) "check run" else "checks run"
 
     fun redFlagsLabel(n: Int): String = if (n == 1) "red flag" else "red flags"

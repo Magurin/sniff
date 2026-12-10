@@ -9,14 +9,22 @@ export interface FamousToken {
   /**
    * Words or phrases that name it, lowercase. A token borrows the name when its name or ticker contains one of them
    * as whole words ("Bonk Level Saviour", "BONK2.0"), or equals one once spaces and punctuation are dropped
-   * ("Dog Wif Hat" = "dogwifhat"). Generic words (orca, drift, goat, sol) are left out on purpose.
+   * ("Dog Wif Hat" = "dogwifhat"). Generic words (orca, drift, goat, sol) are left out on purpose. Look-alike
+   * Cyrillic/Greek letters, zero-width and combining characters and 0/1/3/4/5/7 digit swaps are folded first
+   * ("BОNK", "BO​NK", "B0NK", "W1F"), alongside the name as written.
    */
   terms: string[];
+  /**
+   * Name prefixes the issuer itself uses for its own products ("Jupiter Lend USDC", "Jito Staked SOL"). Only an
+   * exemption together with a GeckoTerminal check mark, a CoinGecko listing and an established pool
+   * (`borrowedName`), because a scammer can copy a prefix.
+   */
+  issuerPrefixes?: string[];
 }
 
 export const FAMOUS: FamousToken[] = [
   { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", terms: ["bonk"] },
-  { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", terms: ["jup", "jupiter"] },
+  { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", terms: ["jup", "jupiter"], issuerPrefixes: ["jupiter lend", "jupiter staked", "jupiter perps"] },
   { symbol: "WIF", name: "dogwifhat", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", terms: ["wif", "dogwifhat"] },
   { symbol: "PENGU", name: "Pudgy Penguins", mint: "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", terms: ["pengu", "pudgy penguins"] },
   { symbol: "TRUMP", name: "Official Trump", mint: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", terms: ["trump"] },
@@ -30,7 +38,7 @@ export const FAMOUS: FamousToken[] = [
   { symbol: "AI16Z", name: "ai16z", mint: "HeLp6NuQkmYB4pYWo2zYs22mESHXPQYzXbB8n4V98jwC", terms: ["ai16z"] },
   { symbol: "GIGA", name: "Gigachad", mint: "63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9", terms: ["gigachad"] },
   { symbol: "CHILLGUY", name: "Just a chill guy", mint: "Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump", terms: ["chillguy", "just a chill guy"] },
-  { symbol: "JTO", name: "Jito", mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", terms: ["jto", "jito"] },
+  { symbol: "JTO", name: "Jito", mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", terms: ["jto", "jito"], issuerPrefixes: ["jito staked"] },
   { symbol: "PYTH", name: "Pyth Network", mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", terms: ["pyth"] },
   { symbol: "RAY", name: "Raydium", mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", terms: ["raydium"] },
   { symbol: "USDC", name: "USD Coin", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", terms: ["usdc", "usd coin"] },
@@ -48,6 +56,36 @@ function squash(s: string | null | undefined): string {
   return words(s).join("");
 }
 
+/** Cyrillic and Greek letters that look like Latin ones (lowercase), as copycats use them: "BОNK" with a Cyrillic О. */
+const CONFUSABLE: Record<string, string> = {
+  а: "a", в: "b", е: "e", к: "k", м: "m", н: "h", о: "o", р: "p", с: "c", т: "t", у: "y", х: "x", і: "i", ј: "j", ѕ: "s",
+  α: "a", β: "b", ε: "e", ι: "i", κ: "k", ν: "v", ο: "o", ρ: "p", τ: "t", υ: "u", χ: "x",
+};
+
+/** Digits swapped in for letters ("B0NK", "U5DC"); "1" is tried as both "l" and "i" ("W1F"). */
+const DIGIT_AS_LETTER: Record<string, string> = { "0": "o", "3": "e", "4": "a", "5": "s", "7": "t" };
+
+/** Without zero-width / BiDi format characters and combining marks: "BO​NK" -> "BONK", "B́ONK" -> "BONK". */
+function stripInvisible(s: string): string {
+  return s.normalize("NFKC").normalize("NFKD").replace(/[\p{Cf}\p{M}]/gu, "").normalize("NFC");
+}
+
+/** [stripInvisible], lowercased, look-alike letters and digit swaps mapped to Latin letters. */
+function fold(s: string, one: "l" | "i"): string {
+  return [...stripInvisible(s).toLowerCase()].map((c) => CONFUSABLE[c] ?? (c === "1" ? one : DIGIT_AS_LETTER[c]) ?? c).join("");
+}
+
+/**
+ * The ways a name or ticker is read: as written, without invisible characters and marks, and with look-alike
+ * letters and digit swaps folded. Each is matched on its own, so folding never hides a match the raw text has
+ * ("BONK0" stays ["bonk", "0"]) and terms with digits ("ai16z") still match through the raw reading.
+ */
+function readings(s: string | null | undefined): string[] {
+  if (!s) return [];
+  const out = new Set([s, stripInvisible(s), fold(s, "l"), fold(s, "i")]);
+  return [...out];
+}
+
 function containsPhrase(hay: string[], phrase: string[]): boolean {
   if (!phrase.length || phrase.length > hay.length) return false;
   outer: for (let i = 0; i + phrase.length <= hay.length; i++) {
@@ -59,8 +97,9 @@ function containsPhrase(hay: string[], phrase: string[]): boolean {
 
 /** The term of `t` that `name` or `symbol` uses, or null. */
 export function borrowedTerm(t: FamousToken, name: string | null | undefined, symbol: string | null | undefined): string | null {
-  const fields = [words(name), words(symbol)];
-  const squashed = [squash(name), squash(symbol)];
+  const read = [...readings(name), ...readings(symbol)];
+  const fields = read.map(words);
+  const squashed = read.map(squash);
   for (const term of t.terms) {
     const tw = words(term);
     const ts = tw.join("");
@@ -76,5 +115,16 @@ export function famousBorrowed(mint: string, name: string | null | undefined, sy
     const term = borrowedTerm(t, name, symbol);
     if (term) return { famous: t, term };
   }
+  return null;
+}
+
+/** The famous token whose issuer prefix ("jupiter lend") this name starts with, as whole words; null otherwise. */
+export function issuerPrefixed(name: string | null | undefined): FamousToken | null {
+  const w = words(name);
+  for (const t of FAMOUS)
+    for (const prefix of t.issuerPrefixes ?? []) {
+      const pw = words(prefix);
+      if (pw.length <= w.length && pw.every((x, i) => w[i] === x)) return t;
+    }
   return null;
 }

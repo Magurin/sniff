@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PoolAttributes, TokenAttributes } from "../src/coingecko/types";
 import { buildVerdict, computeSignals, HEADLINE_PRIORITY, headlineOf, levelOf, scoreOf, sortSignals, youngPoolFloor } from "../src/verdict/engine";
-import { FAMOUS, famousBorrowed, words } from "../src/verdict/famous";
+import { FAMOUS, famousBorrowed, issuerPrefixed, words } from "../src/verdict/famous";
 import { mainPoolOf, poolView, sellImpactPct } from "../src/verdict/pools";
 import * as S from "../src/verdict/signals";
 import type { Facts, InfoAttrs } from "../src/verdict/signals";
@@ -263,6 +263,12 @@ describe("full-depth signals", () => {
     expect(held).toMatchObject({ severity: "warn", detail: "Holder count fell 17% in 24 hours while the price held." });
     expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("warn"); // default pool: flat price
     expect(sevOf(S.holdersTrend(facts({ holdersChart: chart([[168, 1000], [24, 1000], [0, 995]]) })))).toBe("ok"); // jitter
+    // A quiet pool reports a flat 0% (GORF, AMEP after their crash): that is not a price that held.
+    const quiet = { transactions: { h24: { buys: 2, sells: 3 } }, volume_usd: { h24: "11" } } as Partial<PoolAttributes>;
+    const dead = S.holdersTrend(facts({ pool: quiet, holdersChart: chart([[168, 1000], [24, 1100], [0, 600]]) }));
+    expect(dead).toMatchObject({ severity: "danger", detail: "Holder count fell 45% in 24 hours." });
+    expect(sevOf(S.holdersTrend(facts({ pool: { ...quiet, volume_usd: { h24: "1500" } }, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("warn");
+    expect(sevOf(S.holdersTrend(facts({ pool: { ...quiet, transactions: { h24: { buys: 12, sells: 8 } } }, holdersChart: chart([[168, 1000], [24, 1100], [0, 900]]) })))).toBe("warn");
   });
 
   it("labeled pools/exchanges are excluded from top-10 refinement", () => {
@@ -577,6 +583,28 @@ describe("v1.4 borrowed_name", () => {
     expect(words("BONK2.0 ($wif)")).toEqual(["bonk", "2", "0", "wif"]);
   });
 
+  it("sees through look-alike letters, invisible characters, combining marks and digit swaps", () => {
+    const sym = (name: string, symbol: string) => famousBorrowed(MINT, name, symbol)?.famous.symbol ?? null;
+    expect(sym("BОNK", "BОNK")).toBe("BONK"); // Cyrillic О
+    expect(sym("ΒΟNK", "ΒΟNK")).toBe("BONK"); // Greek Β and Ο
+    expect(sym("BO​NK Inu", "BONKINU")).toBe("BONK"); // zero-width space
+    expect(sym("B́ONK Inu", "BINU")).toBe("BONK"); // combining acute accent
+    expect(sym("B0NK", "B0NK")).toBe("BONK");
+    expect(sym("Wif Classic", "W1F")).toBe("WIF");
+    expect(sym("Something", "W1F")).toBe("WIF");
+    expect(sym("USD Сoin", "USDС")).toBe("USDC"); // Cyrillic С
+    // Unchanged: digits inside terms and after a name, and compound names stay non-matches.
+    expect(sym("ai16z fan", "AIF")).toBe("AI16Z");
+    expect(sym("Bonk 2.0", "BONK2.0")).toBe("BONK");
+    expect(sym("Bonk Zero", "BONK0")).toBe("BONK");
+    expect(sym("Bonkey", "BONKEY")).toBeNull();
+    expect(sym("BonkEarn", "BERN")).toBeNull();
+    expect(sym("Bonko", "BONKO")).toBeNull();
+    expect(sym("B0nko", "B0NKO")).toBeNull();
+    expect(sym("вонк", "вонк")).toBeNull();
+    expect(sym("Мир", "МИР")).toBeNull();
+  });
+
   it("FAMOUS lists unique mints and lowercase terms", () => {
     expect(new Set(FAMOUS.map((t) => t.mint)).size).toBe(FAMOUS.length);
     for (const t of FAMOUS) for (const term of t.terms) expect(term).toBe(term.toLowerCase());
@@ -606,6 +634,24 @@ describe("v1.4 borrowed_name", () => {
     expect(S.borrowedName(jupUsd)).toBeNull();
     // Not a copycat at all.
     expect(S.borrowedName(facts({ pool: { pool_created_at: days(2) } }))).toBeNull();
+  });
+
+  it("leaves a famous issuer's own verified, listed, established product alone (jlJUPUSD), not its imitators", () => {
+    const pool = { reserve_in_usd: "30300", base_token_liquidity_usd: "15150", quote_token_liquidity_usd: "15150", pool_created_at: days(200) };
+    const token = { name: "jupiter lend JUPUSD", symbol: "jlJUPUSD", total_reserve_in_usd: "30300" };
+    const jl = facts({ token, pool, info: { coingecko_coin_id: "jl-jupusd", gt_verified: true } });
+    expect(S.borrowedName(jl)).toBeNull();
+    const v = buildVerdict({ facts: jl, depth: "fast", resolvedFrom: "token", asOf: "x" });
+    expect(v.signals.find((x) => x.id === "borrowed_name")).toBeUndefined();
+    expect(v.verdict.headline).not.toMatch(/Jupiter's name/);
+    // The same name without the check mark and listing, or on a young pool, is still a copycat.
+    expect(sevOf(S.borrowedName(facts({ token, pool })))).toBe("warn");
+    expect(sevOf(S.borrowedName(facts({ token, pool: { ...pool, pool_created_at: days(5) }, info: { coingecko_coin_id: "jl-jupusd", gt_verified: true } })))).toBe("warn");
+    // A prefix that is only borrowed in look-alike letters is not the issuer's.
+    expect(sevOf(S.borrowedName(facts({ token: { ...token, name: "jupitеr lend JUPUSD" }, pool, info: { coingecko_coin_id: "x", gt_verified: true } })))).toBe("warn");
+    expect(issuerPrefixed("Jito Staked SOL")?.symbol).toBe("JTO");
+    expect(issuerPrefixed("Jupiter Perps LP")?.symbol).toBe("JUP");
+    expect(issuerPrefixed("Lend Jupiter")).toBeNull();
   });
 
   it("is a fast signal and leads the headline only after impersonation", () => {
