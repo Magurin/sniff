@@ -1,8 +1,8 @@
 package app.sniff.ui.token
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,14 +15,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,6 +42,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +54,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,10 +70,11 @@ import app.sniff.core.model.Depth
 import app.sniff.core.model.HoldersResponse
 import app.sniff.core.model.LiquidityEventKind
 import app.sniff.core.model.ResolvedFrom
+import app.sniff.core.model.Severity
 import app.sniff.core.model.TradeKind
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
-import app.sniff.ui.components.BuyActionButton
+import app.sniff.core.model.Vote
 import app.sniff.ui.components.ChangeText
 import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.CommunityVotes
@@ -72,7 +83,6 @@ import app.sniff.ui.components.Format
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.Pill
 import app.sniff.ui.components.PriceChart
-import app.sniff.ui.components.PrimaryButton
 import app.sniff.ui.components.ScopedViewModels
 import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SectionLabel
@@ -86,7 +96,9 @@ import app.sniff.ui.components.Spinner
 import app.sniff.ui.components.StatTile
 import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.UiError
+import app.sniff.ui.components.VerdictActionBar
 import app.sniff.ui.components.VerdictHero
+import app.sniff.ui.components.VerdictSummary
 import app.sniff.ui.share.VerdictShareButton
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
@@ -99,9 +111,9 @@ import app.sniff.ui.trade.SellTarget
 import app.sniff.ui.trade.SellViewModel
 import app.sniff.ui.trade.VotePanel
 import app.sniff.ui.trade.VoteViewModel
-import app.sniff.ui.watch.WatchToggleButton
 import app.sniff.ui.trade.rememberSellButtonState
 import app.sniff.ui.trade.rememberTradeActions
+import app.sniff.ui.watch.WatchToggleButton
 import java.time.Instant
 
 private enum class TokenSheet { BUY, SELL, VOTE }
@@ -116,6 +128,8 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     }
     val state by vm.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf<TokenSheet?>(null) }
+    // "Vote scam" opens the vote panel with Scam already picked; "Vote" with nothing picked.
+    var voteChoice by rememberSaveable { mutableStateOf<Vote?>(null) }
     // Explicit handler: when the screen is opened from a notification on a cold start, the
     // NavHost's own back callback is sometimes not registered yet and Back would leave the app.
     BackHandler(onBack = onBack)
@@ -129,9 +143,10 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
         onTimeframe = vm::selectTimeframe,
         onRetryDetails = vm::retryDetails,
         onBuy = { sheet = TokenSheet.BUY },
-        onFlag = { sheet = TokenSheet.VOTE },
+        onFlag = { voteChoice = null; sheet = TokenSheet.VOTE },
         sell = sellButton,
         onSell = { sheet = TokenSheet.SELL },
+        onVoteScam = { voteChoice = Vote.SCAM; sheet = TokenSheet.VOTE },
     )
 
     val verdict = state.verdict.valueOrNull
@@ -156,7 +171,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
                             SellPanel(sell, onBack = close, onDone = close)
                         }
                         TokenSheet.VOTE -> {
-                            val vote: VoteViewModel = viewModel { VoteViewModel(verdict, actions) }
+                            val vote: VoteViewModel = viewModel(key = "vote:$voteChoice") { VoteViewModel(verdict, actions, voteChoice) }
                             VotePanel(vote, onBack = close, onDone = { close(); vm.refresh() })
                         }
                     }
@@ -166,7 +181,13 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     }
 }
 
-/** Stateless token report. */
+/**
+ * Stateless token report, verdict first: header and price, the verdict, red flags, cost to
+ * sell, community, then chart, market, passed checks, holders and activity.
+ *
+ * @param onFlag opens the vote panel with nothing picked
+ * @param onVoteScam opens the vote panel with Scam picked (DANGER's "Vote scam")
+ */
 @Composable
 fun TokenScreenContent(
     state: TokenUiState,
@@ -179,6 +200,7 @@ fun TokenScreenContent(
     now: Instant = Instant.now(),
     sell: SellButtonState = SellButtonState.HIDDEN,
     onSell: () -> Unit = {},
+    onVoteScam: () -> Unit = onFlag,
 ) {
     val v = state.verdict.valueOrNull
     val levelColor = SniffTheme.colors.level(v?.verdict?.level)
@@ -187,7 +209,7 @@ fun TokenScreenContent(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             if (v != null) {
-                BottomActions(v, onBuy, onFlag, sell, onSell)
+                BottomActions(v, onBuy, onFlag, onVoteScam, sell, onSell)
             }
         },
     ) { padding ->
@@ -207,7 +229,7 @@ fun TokenScreenContent(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        report(state, verdict.value, onTimeframe, onRetryDetails, onFlag, now)
+                        report(state, verdict.value, onRefresh, onTimeframe, onRetryDetails, onFlag, now)
                     }
                 }
             }
@@ -215,32 +237,52 @@ fun TokenScreenContent(
     }
 }
 
+/** Back, title, Watch and Share; Refresh and GeckoTerminal sit in the overflow menu. */
 @Composable
 private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Unit) {
     val uri = LocalUriHandler.current
     val v = state.verdict.valueOrNull
+    var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
         Text(
-            v?.token?.symbol ?: "Token",
+            v?.token?.symbol?.takeUnless { it.isBlank() || it == "?" } ?: v?.token?.name ?: "Token",
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         if (state.deepening) {
             Spinner(Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
         WatchToggleButton(v)
-        IconButton(onClick = onRefresh) { Icon(SniffIcons.Refresh, contentDescription = "Refresh") }
         if (v != null) VerdictShareButton(v)
-        val pool = v?.market?.mainPool?.address
-        if (pool != null) {
-            IconButton(onClick = { runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") } }) {
-                Icon(SniffIcons.OpenInNew, contentDescription = "Open on GeckoTerminal")
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("tokenMenu")) {
+                Icon(SniffIcons.MoreVert, contentDescription = "More options")
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text("Refresh") },
+                    onClick = { menu = false; onRefresh() },
+                    leadingIcon = { Icon(SniffIcons.Refresh, null) },
+                    modifier = Modifier.testTag("tokenRefresh"),
+                )
+                val pool = v?.market?.mainPool?.address
+                if (pool != null) {
+                    DropdownMenuItem(
+                        text = { Text("Open on GeckoTerminal") },
+                        onClick = {
+                            menu = false
+                            runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") }
+                        },
+                        leadingIcon = { Icon(SniffIcons.OpenInNew, null) },
+                    )
+                }
             }
         }
     }
@@ -249,36 +291,47 @@ private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Uni
 private fun LazyListScope.report(
     state: TokenUiState,
     v: VerdictResponse,
+    onRefresh: () -> Unit,
     onTimeframe: (ChartTimeframe) -> Unit,
     onRetryDetails: () -> Unit,
     onFlag: () -> Unit,
     now: Instant,
 ) {
     item("header") { Header(v) }
-    item("price") { PriceBlock(v) }
-    if (v.verdict.level != VerdictLevel.UNKNOWN) {
-        item("chart") { ChartCard(state.chart, state.timeframe, onTimeframe, onRetryDetails) }
-    }
+    item("price") { PriceLine(v) }
     item("verdict") {
         val asOf = Format.parseInstant(v.asOf)
         VerdictHero(
-            level = v.verdict.level,
-            headline = v.verdict.headline,
-            score = v.verdict.score,
+            v,
             footnote = listOfNotNull(
-                if (v.verdict.depth == Depth.FULL) "Full check" else "Quick check",
+                when {
+                    state.deepening -> "Quick check · loading the full check…"
+                    v.verdict.depth == Depth.FULL -> "Full check"
+                    else -> "Quick check"
+                },
                 asOf?.let { "updated ${Format.ago(it, now)}" },
             ).joinToString(" · "),
+            onRefresh = onRefresh,
+            modifier = Modifier.testTag("verdictHero"),
         )
     }
-    item("market") { MarketCard(v, now) }
-    item("signals") { SignalsCard(v, state.deepening) }
+    val flags = VerdictSummary.redFlags(v.signals)
+    if (flags.isNotEmpty()) {
+        item("flags") { RedFlagsCard(flags) }
+    }
     if (v.exit.impactPct100 != null || v.exit.impactPct1000 != null) {
         item("exit") { ExitCard(v) }
     }
+    item("community") { CommunityCard(v, onFlag) }
+    if (v.verdict.level != VerdictLevel.UNKNOWN) {
+        item("chart") { ChartCard(state.chart, state.timeframe, onTimeframe, onRetryDetails) }
+    }
+    item("market") { MarketCard(v, now) }
+    if (v.signals.any { it.severity == Severity.OK || it.severity == Severity.INFO }) {
+        item("passed") { PassedChecksCard(v) }
+    }
     item("holders") { HoldersCard(state.holders, v, onRetryDetails) }
     item("activity") { ActivityCard(state.activity, onRetryDetails, now) }
-    item("community") { CommunityCard(v, onFlag) }
     item("attribution") {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CoinGeckoAttribution(v.attribution) }
     }
@@ -287,42 +340,102 @@ private fun LazyListScope.report(
 @Composable
 private fun Header(v: VerdictResponse) {
     val clipboard = LocalClipboardManager.current
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        TokenAvatar(v.token.imageUrl, v.token.symbol, SniffTheme.colors.level(v.verdict.level), size = 56.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(v.token.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(v.token.symbol, style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.muted)
-                if (v.token.gtVerified) Pill("GT verified", MaterialTheme.colorScheme.primary, icon = SniffIcons.Verified)
-                if (v.resolvedFrom == ResolvedFrom.POOL) Pill("From pool", SniffTheme.colors.unknown)
+    val context = LocalContext.current
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            TokenAvatar(v.token.imageUrl, v.token.symbol, SniffTheme.colors.level(v.verdict.level), size = 56.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(v.token.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val symbol = v.token.symbol.takeUnless { it.isBlank() || it.equals(v.token.name, ignoreCase = true) }
+                    if (symbol != null) Text(symbol, style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.muted, maxLines = 1)
+                    if (v.token.gtVerified) Pill("GeckoTerminal verified", MaterialTheme.colorScheme.primary, icon = SniffIcons.Verified)
+                    if (v.resolvedFrom == ResolvedFrom.POOL) Pill("From pool", SniffTheme.colors.unknown)
+                }
             }
         }
-    }
-    Spacer(Modifier.height(8.dp))
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .clickable { clipboard.setText(AnnotatedString(v.mint)) }
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(Format.shortAddress(v.mint, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
-        Spacer(Modifier.width(6.dp))
-        Icon(SniffIcons.Copy, contentDescription = "Copy mint", modifier = Modifier.size(14.dp), tint = SniffTheme.colors.muted)
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Copy mint", role = Role.Button) {
+                    clipboard.setText(AnnotatedString(v.mint))
+                    Toast.makeText(context, "Mint copied", Toast.LENGTH_SHORT).show()
+                }
+                .heightIn(min = 48.dp)
+                .padding(end = 8.dp)
+                .testTag("copyMint"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(Format.shortAddress(v.mint, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
+            Spacer(Modifier.width(6.dp))
+            Icon(SniffIcons.Copy, contentDescription = "Copy mint", modifier = Modifier.size(16.dp), tint = SniffTheme.colors.muted)
+        }
     }
 }
 
+/** Price with its 1 h and 24 h change on one line: the verdict, not the price, leads the screen. */
 @Composable
-private fun PriceBlock(v: VerdictResponse) {
-    Column {
-        Text(Format.price(v.market.priceUsd), style = MaterialTheme.typography.displaySmall, modifier = Modifier.testTag("price"))
+private fun PriceLine(v: VerdictResponse) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text(
+            Format.price(v.market.priceUsd),
+            style = MaterialTheme.typography.titleLarge.merge(SniffType.numeric),
+            modifier = Modifier.testTag("price"),
+            maxLines = 1,
+        )
+        ChangeText(v.market.priceChange.h1, prefix = "1h")
+        ChangeText(v.market.priceChange.h24, prefix = "24h")
+    }
+}
+
+/** Danger and warn signals, expanded: what was found, why it matters, where it came from. */
+@Composable
+private fun RedFlagsCard(flags: List<app.sniff.core.model.Signal>) {
+    SniffCard(
+        padding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+        border = SniffTheme.colors.line,
+    ) {
+        SectionLabel("${flags.size} ${VerdictSummary.redFlagsLabel(flags.size)}")
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ChangeText(v.market.priceChange.m5, prefix = "5m")
-            ChangeText(v.market.priceChange.h1, prefix = "1h")
-            ChangeText(v.market.priceChange.h24, prefix = "24h")
+        flags.forEachIndexed { i, s ->
+            if (i > 0) HorizontalDivider(color = SniffTheme.colors.line)
+            SignalRow(s, expanded = true)
+        }
+    }
+}
+
+/** "✓ 4 checks passed · 1 note", collapsed until tapped. */
+@Composable
+private fun PassedChecksCard(v: VerdictResponse) {
+    var open by rememberSaveable(v.mint) { mutableStateOf(false) }
+    val rows = v.signals.filter { it.severity == Severity.INFO || it.severity == Severity.OK }
+    SniffCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = if (open) "Hide checks" else "Show checks") { open = !open }
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .testTag("passedChecks"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(SniffIcons.CheckCircle, null, Modifier.size(18.dp), tint = SniffTheme.colors.noRedFlags)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                VerdictSummary.passedLine(v.signals).orEmpty().removePrefix("✓ "),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(if (open) SniffIcons.ExpandLess else SniffIcons.ExpandMore, null, tint = SniffTheme.colors.muted)
+        }
+        if (open) {
+            rows.forEach { s ->
+                HorizontalDivider(color = SniffTheme.colors.line)
+                SignalRow(s, expanded = true)
+            }
         }
     }
 }
@@ -333,7 +446,7 @@ private fun ChartCard(chart: Load<ChartResponse>, tf: ChartTimeframe, onTimefram
         SectionLabel("Price") {
             TimeframeSelector(tf, onTimeframe)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(6.dp))
         when (chart) {
             Load.Loading -> Column {
                 SkeletonBlock(Modifier.fillMaxWidth(0.4f).height(18.dp))
@@ -350,22 +463,27 @@ private fun ChartCard(chart: Load<ChartResponse>, tf: ChartTimeframe, onTimefram
     }
 }
 
+/** 1m / 1h / 1d as a segmented control: each segment is a 48 dp selectable tab. */
 @Composable
 private fun TimeframeSelector(selected: ChartTimeframe, onSelect: (ChartTimeframe) -> Unit) {
-    Row(
-        Modifier.clip(CircleShape).background(SniffTheme.colors.high).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
+    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         listOf(ChartTimeframe.MINUTE to "1m", ChartTimeframe.HOUR to "1h", ChartTimeframe.DAY to "1d").forEach { (tf, label) ->
             val on = tf == selected
             Box(
                 Modifier
-                    .clip(CircleShape)
-                    .background(if (on) SniffTheme.colors.raised else Color.Transparent)
-                    .clickable { onSelect(tf) }
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(tf) })
+                    .testTag("tf:$label"),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted)
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (on) SniffTheme.colors.high else Color.Transparent)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted)
+                }
             }
         }
     }
@@ -395,24 +513,16 @@ private fun MarketCard(v: VerdictResponse, now: Instant) {
     }
 }
 
-@Composable
-private fun SignalsCard(v: VerdictResponse, deepening: Boolean) {
-    SniffCard(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp)) {
-        SectionLabel("Signals · ${v.signals.size}") {
-            if (deepening) Text("Loading full check…", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
-        }
-        Spacer(Modifier.height(4.dp))
-        v.signals.forEachIndexed { i, s ->
-            if (i > 0) HorizontalDivider(color = SniffTheme.colors.line)
-            SignalRow(s, expanded = true)
-        }
-    }
-}
-
+/** "Selling $1k now would cost about 28%", with the $100 and $1,000 impacts as bars below. */
 @Composable
 private fun ExitCard(v: VerdictResponse) {
     SniffCard {
         SectionLabel("Cost to sell")
+        val sentence = VerdictSummary.exitSentence(v.exit.impactPct1000)
+        if (sentence != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(sentence, style = MaterialTheme.typography.titleMedium, color = exitColor(v.exit.impactPct1000), modifier = Modifier.testTag("exitSentence"))
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             "How far your own sale would push the price down in the main pool.",
@@ -423,6 +533,17 @@ private fun ExitCard(v: VerdictResponse) {
         ExitRow("Sell $100", v.exit.impactPct100)
         Spacer(Modifier.height(10.dp))
         ExitRow("Sell $1,000", v.exit.impactPct1000)
+    }
+}
+
+@Composable
+private fun exitColor(impact: String?): Color {
+    val pct = Format.toDouble(impact)
+    return when {
+        pct == null -> MaterialTheme.colorScheme.onSurface
+        pct > 20 -> SniffTheme.colors.danger
+        pct > 5 -> SniffTheme.colors.caution
+        else -> MaterialTheme.colorScheme.onSurface
     }
 }
 
@@ -603,6 +724,7 @@ private fun ActivityRow(label: String, color: Color, amount: String, sub: String
     }
 }
 
+
 @Composable
 private fun CommunityCard(v: VerdictResponse, onFlag: () -> Unit) {
     SniffCard {
@@ -610,32 +732,35 @@ private fun CommunityCard(v: VerdictResponse, onFlag: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         CommunityVotes(v.community)
         Spacer(Modifier.height(14.dp))
-        SecondaryButton("Flag this token", onFlag, Modifier.fillMaxWidth(), icon = SniffIcons.Flag)
+        SecondaryButton("Vote on this token", onFlag, Modifier.fillMaxWidth().testTag("communityVote"), icon = SniffIcons.Flag)
     }
 }
 
 @Composable
-private fun BottomActions(v: VerdictResponse, onBuy: () -> Unit, onFlag: () -> Unit, sell: SellButtonState, onSell: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.border(0.dp, Color.Transparent)) {
+private fun BottomActions(
+    v: VerdictResponse,
+    onBuy: () -> Unit,
+    onVote: () -> Unit,
+    onVoteScam: () -> Unit,
+    sell: SellButtonState,
+    onSell: () -> Unit,
+) {
+    Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             HorizontalDivider(color = SniffTheme.colors.line)
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SecondaryButton("Flag", onFlag, Modifier.weight(1f).testTag("tokenFlag"), icon = SniffIcons.Flag)
-                // With a wallet connected: Sell sits next to Buy, enabled when the wallet holds the token.
-                if (sell.visible) {
-                    SecondaryButton("Sell", onSell, Modifier.weight(1f).testTag("tokenSell"), enabled = sell.enabled)
-                }
-                BuyActionButton(
-                    v.verdict.level,
-                    if (sell.visible) "Buy" else "Buy ${v.token.symbol}",
-                    onBuy,
-                    Modifier.weight(if (sell.visible) 1f else 2f).testTag("tokenBuy"),
-                    enabled = v.verdict.level != VerdictLevel.UNKNOWN,
-                )
-            }
+            VerdictActionBar(
+                v,
+                onBuy = onBuy,
+                onVote = onVote,
+                onVoteScam = onVoteScam,
+                // With a wallet connected: Sell next to Buy, enabled when the wallet holds the token.
+                showSell = sell.visible,
+                sellEnabled = sell.enabled,
+                onSell = onSell,
+                buyLabel = if (sell.visible) "Buy" else "Buy ${v.token.symbol}",
+                tagPrefix = "token",
+                modifier = Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
 }

@@ -39,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -55,6 +57,7 @@ import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.ErrorPanel
 import app.sniff.ui.components.Format
 import app.sniff.ui.components.LevelBadge
+import app.sniff.ui.components.Pill
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.PrimaryButton
 import app.sniff.ui.components.SecondaryButton
@@ -80,11 +83,17 @@ class WalletActions(
     val onRefresh: () -> Unit = {},
     val onOpenToken: (String) -> Unit = {},
     val onWatchRisky: () -> Unit = {},
+    /** Empty wallet: back to the trending list, the next place to find a token. */
+    val onBrowseTrending: () -> Unit = {},
 )
 
-/** Route entry: the connected wallet's tokens, risky ones first, each with a Sniff verdict level. */
+/**
+ * Route entry: the connected wallet's tokens, risky ones first, each with a Sniff verdict level.
+ *
+ * @param onBrowseTrending the empty state's next step
+ */
 @Composable
-fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
+fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, onBrowseTrending: () -> Unit = {}) {
     val container = LocalContext.current.appContainer
     val walletVm: WalletViewModel = viewModel(factory = WalletViewModel.factory(container))
     val holdingsVm: WalletHoldingsViewModel = viewModel { WalletHoldingsViewModel(container.api, container.wallet.session, container.watchlist) }
@@ -106,6 +115,7 @@ fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
             onConnect = { host?.let(walletVm::connect) },
             onRefresh = holdingsVm::refresh,
             onOpenToken = onOpenToken,
+            onBrowseTrending = onBrowseTrending,
             onWatchRisky = {
                 scope.launch {
                     val added = holdingsVm.watchRisky()
@@ -141,7 +151,7 @@ fun WalletContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = actions.onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
-                Text("My wallet", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text("My wallet", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
                 if (wallet.connected) {
                     if (holdings.refreshing) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Spinner(Modifier.size(20.dp)) }
@@ -205,10 +215,26 @@ private fun Holdings(wallet: WalletUiState, holdings: HoldingsState, watched: Se
             is Load.Ready -> {
                 if (items.isEmpty()) {
                     item("empty") {
-                        ErrorPanel(
-                            UiError(UiError.Kind.NOT_FOUND, "No tokens to show", "This wallet holds no priced tokens. Dust under $0.01 is hidden.", retryable = false),
-                            onRetry = null,
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            ErrorPanel(
+                                UiError(UiError.Kind.NOT_FOUND, "No tokens to show", "This wallet holds no priced tokens. Dust under $0.01 is hidden.", retryable = false),
+                                onRetry = null,
+                            )
+                            Text(
+                                "Check a token before you buy it: start from what's trending, or paste an address on Home.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SniffTheme.colors.muted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            PrimaryButton(
+                                "Browse trending",
+                                actions.onBrowseTrending,
+                                Modifier.fillMaxWidth().testTag("walletBrowseTrending"),
+                                icon = SniffIcons.TrendingUp,
+                            )
+                        }
                     }
                 } else {
                     items(items, key = { it.mint }) { token ->
@@ -315,14 +341,25 @@ private fun TokenRow(token: WalletToken, watched: Boolean, onClick: () -> Unit) 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // Why a holding is risky, in the verdict's own words.
+                val headline = token.headline?.trim()?.takeIf { it.isNotEmpty() && WalletHoldings.isRisky(token.level) }
+                if (headline != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        headline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = levelColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("walletHeadline"),
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(Format.usdCompact(token.valueUsd), style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric))
-                if (token.level != null) {
-                    Spacer(Modifier.height(4.dp))
-                    LevelBadge(token.level)
-                }
+                Spacer(Modifier.height(4.dp))
+                if (token.level != null) LevelBadge(token.level) else Pill("Not checked", SniffTheme.colors.muted)
             }
         }
     }

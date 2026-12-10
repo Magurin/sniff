@@ -74,6 +74,11 @@ fun SniffRoot(container: AppContainer, pendingMint: StateFlow<String?>, onMintCo
     SeekerConnectDialogs(container.seekerWallet.dialogs)
 }
 
+/** Home (with its trending list), popping back to it when it is on the stack. */
+private fun NavHostController.backToHome() {
+    if (!popBackStack(Routes.HOME, inclusive = false)) navigate(Routes.HOME) { launchSingleTop = true }
+}
+
 @Composable
 private fun SniffNavHost(nav: NavHostController, startDestination: String) {
     NavHost(
@@ -100,10 +105,19 @@ private fun SniffNavHost(nav: NavHostController, startDestination: String) {
             SearchScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
         }
         composable(Routes.WATCHLIST) {
-            WatchlistScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
+            WatchlistScreen(
+                onBack = { nav.popBackStack() },
+                onOpenToken = { nav.navigate(Routes.token(it)) },
+                onOpenWallet = { nav.navigate(Routes.WALLET) { launchSingleTop = true } },
+                onBrowseTrending = { nav.backToHome() },
+            )
         }
         composable(Routes.WALLET) {
-            WalletScreen(onBack = { nav.popBackStack() }, onOpenToken = { nav.navigate(Routes.token(it)) })
+            WalletScreen(
+                onBack = { nav.popBackStack() },
+                onOpenToken = { nav.navigate(Routes.token(it)) },
+                onBrowseTrending = { nav.backToHome() },
+            )
         }
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { nav.popBackStack() })

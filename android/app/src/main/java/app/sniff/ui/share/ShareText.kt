@@ -3,6 +3,8 @@ package app.sniff.ui.share
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.notify.VerdictNotificationContent
+import app.sniff.ui.components.Format
+import app.sniff.ui.components.VerdictSummary
 
 /** Texts of a shared verdict card. Android-free for unit tests. */
 object ShareText {
@@ -21,8 +23,9 @@ object ShareText {
         if (headline.isNotEmpty() && !headline.equals(VerdictNotificationContent.levelLabel(v.verdict.level), ignoreCase = true)) {
             append(" — ").append(headline)
         }
-        scoreLine(v)?.let { append(" (").append(it).append(')') }
+        countLine(v)?.let { append(" (").append(it).append(')') }
         append('\n').append("Mint: ").append(v.mint)
+        VerdictSummary.checkedAt(v.asOf)?.let { append('\n').append(it) }
         append('\n').append(CHECKED_WITH).append(": ").append(SITE_URL)
         append('\n').append(ATTRIBUTION)
     }
@@ -31,9 +34,23 @@ object ShareText {
     fun subject(v: VerdictResponse): String =
         "${tokenLabel(v)}: ${VerdictNotificationContent.levelLabel(v.verdict.level)} on Sniff"
 
-    /** "score 12/100"; none for UNKNOWN, where the score means nothing. */
-    fun scoreLine(v: VerdictResponse): String? =
-        if (v.verdict.level == VerdictLevel.UNKNOWN) null else "score ${v.verdict.score.coerceIn(0, 100)}/100"
+    /** "4 red flags" or "4 checks passed"; none for UNKNOWN or when there is nothing to count. */
+    fun countLine(v: VerdictResponse): String? =
+        if (v.verdict.level == VerdictLevel.UNKNOWN) null else VerdictSummary.count(v)?.text
+
+    /**
+     * The card's stats row: liquidity, cost of selling $1k and pool age (aged against `asOf`, so
+     * the card says what was true when it was checked). Missing values show a dash.
+     */
+    fun stats(v: VerdictResponse): List<Pair<String, String>> {
+        val asOf = Format.parseInstant(v.asOf)
+        val created = Format.parseInstant(v.market.mainPool?.createdAt)
+        return listOf(
+            "Liquidity" to Format.usdCompact(v.market.liquidityUsd),
+            "Sell \$1k" to (v.exit.impactPct1000?.let { "−" + Format.percent(it) } ?: Format.DASH),
+            "Pool age" to (if (created != null && asOf != null) Format.age(created, asOf) else Format.DASH),
+        )
+    }
 
     /** "$SYMBOL", falling back to the short mint. */
     fun tokenLabel(v: VerdictResponse): String {

@@ -1,7 +1,15 @@
 package app.sniff.ui.preview
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
+import app.sniff.core.model.LookalikeOf
+import app.sniff.core.model.TokenListItem
+import app.sniff.core.model.VerdictLevel
+import app.sniff.ui.components.TokenListRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -138,6 +146,42 @@ private fun VerdictSheetErrorPreview() = PreviewSurface {
     )
 }
 
+/** v1.2: the full check found more than the quick one, and some checks couldn't run. */
+private val upgradedDanger: VerdictResponse
+    get() = Fixtures.danger.let { it.copy(verdict = it.verdict.copy(fastLevel = VerdictLevel.CAUTION, partial = true)) }
+
+@Preview(name = "Sheet full check found more, partial", widthDp = 400)
+@Composable
+private fun VerdictSheetUpgradedPreview() = PreviewSurface {
+    VerdictSheetContent(upgradedDanger.mint, Load.Ready(upgradedDanger), {}, {}, {}, {}, {})
+}
+
+@Preview(name = "Sheet narrow, large font", widthDp = 340, fontScale = 1.3f)
+@Composable
+private fun VerdictSheetNarrowPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = PreviewSurface {
+    VerdictSheetContent(v.mint, Load.Ready(v), {}, {}, {}, {}, {})
+}
+
+@Preview(name = "Search rows: look-alike, not checked", widthDp = 400)
+@Composable
+private fun TokenListRowsPreview() = PreviewSurface {
+    val wif = TokenListItem(
+        mint = "WiFfakeMint1111111111111111111111111111111",
+        name = "dogwifhat",
+        symbol = "WIF",
+        liquidityUsd = "8200",
+        dex = "pumpswap",
+        priceUsd = "0.0000412",
+        priceChangeH24 = "312.5",
+        level = VerdictLevel.DANGER,
+        lookalikeOf = LookalikeOf("WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"),
+    )
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        TokenListRow(wif, onClick = {})
+        TokenListRow(wif.copy(mint = "other", symbol = "NEWT", name = "Newt", level = null, lookalikeOf = null), onClick = {})
+    }
+}
+
 // --- Token screen ---
 
 private fun tokenState(v: VerdictResponse) = TokenUiState(
@@ -158,6 +202,18 @@ private fun TokenScreenPreview(@PreviewParameter(VerdictFixtureProvider::class) 
 @Composable
 private fun TokenScreenLightPreview(@PreviewParameter(VerdictFixtureProvider::class) v: VerdictResponse) = Screen(dark = false) {
     TokenScreenContent(tokenState(v), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
+}
+
+@Preview(name = "Token full check found more", widthDp = 400, heightDp = 1600)
+@Composable
+private fun TokenScreenUpgradedPreview() = Screen {
+    TokenScreenContent(tokenState(upgradedDanger), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
+}
+
+@Preview(name = "Token narrow, large font", widthDp = 340, heightDp = 1600, fontScale = 1.3f)
+@Composable
+private fun TokenScreenNarrowPreview() = Screen {
+    TokenScreenContent(tokenState(Fixtures.danger), {}, {}, {}, {}, {}, {}, now = PreviewData.now)
 }
 
 @Preview(name = "Token loading details", widthDp = 400, heightDp = 1600)

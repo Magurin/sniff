@@ -14,10 +14,26 @@ class ShareTextTest {
     @Test fun dangerMessage() {
         val v = Fixtures.verdict("danger")
         val lines = ShareText.message(v).lines()
-        assertEquals("\$MFROG: Danger — Top 10 wallets hold 82% of supply (score 12/100)", lines[0])
+        assertEquals("\$MFROG: Danger — Top 10 wallets hold 82% of supply (4 red flags)", lines[0])
         assertEquals("Mint: ${v.mint}", lines[1])
-        assertEquals("Checked with Sniff: https://magurin.github.io/sniff/", lines[2])
-        assertEquals("Data provided by CoinGecko", lines[3])
+        assertEquals("Checked 9 Dec 2026, 11:28 UTC", lines[2])
+        assertEquals("Checked with Sniff: https://magurin.github.io/sniff/", lines[3])
+        assertEquals("Data provided by CoinGecko", lines[4])
+    }
+
+    @Test fun noRedFlagsCountsChecksPassed() {
+        val v = Fixtures.verdict("no-red-flags")
+        assertEquals("4 checks passed", ShareText.countLine(v))
+        assertTrue(ShareText.message(v).lines().first().endsWith("(4 checks passed)"))
+    }
+
+    @Test fun statsRowAgesThePoolAgainstAsOf() {
+        val v = Fixtures.verdict("danger")
+        val stats = ShareText.stats(v).toMap()
+        assertEquals(listOf("Liquidity", "Sell \$1k", "Pool age"), ShareText.stats(v).map { it.first })
+        assertEquals("−28.4%", stats["Sell \$1k"])
+        assertEquals("47m", stats["Pool age"])
+        assertEquals(listOf("—", "—", "—"), ShareText.stats(Fixtures.verdict("unknown")).map { it.second })
     }
 
     @Test fun everyLevelCarriesLinkAndAttributionAndNoForbiddenWords() {
@@ -31,10 +47,11 @@ class ShareTextTest {
         }
     }
 
-    @Test fun unknownHasNoScore() {
+    @Test fun unknownHasNoCount() {
         val v = Fixtures.verdict("unknown")
-        assertNull(ShareText.scoreLine(v))
-        assertFalse("score" in ShareText.message(v).lines().first())
+        assertNull(ShareText.countLine(v))
+        assertFalse("(" in ShareText.message(v).lines().first())
+        assertFalse("score" in ShareText.message(v))
     }
 
     @Test fun emptySymbolFallsBackToShortMint() {

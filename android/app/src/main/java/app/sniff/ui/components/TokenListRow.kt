@@ -31,9 +31,17 @@ internal fun TokenListItem.marketLine(): String {
     return parts.joinToString(" · ")
 }
 
+/** "Look-alike of $WIF" for a v1.2 search item that copies a better-established token; else null. */
+internal fun TokenListItem.lookalikeLabel(): String? {
+    val of = lookalikeOf ?: return null
+    val symbol = of.symbol.trim().removePrefix("$")
+    return if (symbol.isEmpty()) "Look-alike of ${Format.shortAddress(of.mint)}" else "Look-alike of \$$symbol"
+}
+
 /**
  * One token of a discover, search or wallet list: logo, symbol, name, liquidity, price, 24 h
- * change, and a level badge when the server attached a fast verdict.
+ * change, and a level badge when the server attached a fast verdict ("Not checked" otherwise).
+ * Look-alikes of a better-established token get a warning label and border.
  */
 @Composable
 fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -41,7 +49,7 @@ fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = 
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = SniffTheme.colors.raised,
-        border = BorderStroke(1.dp, SniffTheme.colors.line),
+        border = BorderStroke(1.dp, if (item.lookalikeOf != null) SniffTheme.colors.caution.copy(alpha = 0.55f) else SniffTheme.colors.line),
         modifier = modifier.fillMaxWidth().testTag("tokenRow:${item.mint}"),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -56,9 +64,12 @@ fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = 
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    Spacer(Modifier.width(6.dp))
                     if (item.level != null) {
-                        Spacer(Modifier.width(6.dp))
                         LevelBadge(item.level)
+                    } else {
+                        // The server left this one unchecked (rate limits): say so rather than show nothing.
+                        Pill("Not checked", SniffTheme.colors.muted, Modifier.testTag("notChecked"))
                     }
                 }
                 val sub = listOf(item.name.takeIf { it.isNotBlank() && !it.equals(item.symbol, ignoreCase = true) }, item.marketLine().ifEmpty { null })
@@ -66,6 +77,10 @@ fun TokenListRow(item: TokenListItem, onClick: () -> Unit, modifier: Modifier = 
                     .joinToString(" · ")
                 if (sub.isNotEmpty()) {
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                item.lookalikeLabel()?.let { label ->
+                    Spacer(Modifier.height(4.dp))
+                    Pill(label, SniffTheme.colors.caution, Modifier.testTag("lookalike"), icon = SniffIcons.Warning)
                 }
             }
             Spacer(Modifier.width(10.dp))
