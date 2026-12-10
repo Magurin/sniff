@@ -488,7 +488,7 @@ describe("property: level(full) >= level(fast) on the same facts", () => {
       expect(floored.verdict.level).toBe(maxLevel(raw.verdict.level, fast.verdict.level));
       expect(floored.verdict.fastLevel).toBe(fast.verdict.level);
     }
-  });
+  }, 30_000); // 600 full engine runs: ~2 s alone, slower on a loaded machine
 
   it("STRN-like facts (stale LP label, 76% top 10, 23% live in the pool) stay DANGER at both depths", () => {
     const t = fixture("v12/strn", "token");
