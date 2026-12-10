@@ -22,8 +22,7 @@
 
   <main class="wrap doc">
     <h1>Privacy Policy</h1>
-    <!-- TODO: set the effective date when the app is released -->
-    <p class="updated">Effective date: TODO-date</p>
+    <p class="updated">Effective date: 10 December 2026</p>
 
     <p>Sniff is an Android app that turns a Solana token address on your phone into an explainable risk verdict built on CoinGecko data. This policy explains what leaves your device, what stays on it, and who else is involved. Sniff has no user accounts, no advertising and no analytics trackers.</p>
 
@@ -39,9 +38,8 @@
     <ul>
       <li><strong>Notifications.</strong> If you grant notification access, Sniff reads incoming notifications from the apps you choose (for example a messenger) to look for token addresses. The notification text is processed in memory and discarded. You can turn this off in Sniff's settings or in Android's notification access settings at any time; the rest of the app works without it.</li>
       <li><strong>Shared text and pasted text.</strong> Text you share to Sniff or paste into it is scanned on the device; only the extracted token address is sent.</li>
-      <!-- TODO: verify — screenshot OCR and QR scanning are planned (P1/P2); keep or remove after the final code check -->
       <li><strong>Screenshots and QR codes.</strong> If you share a screenshot or scan a QR code, text recognition runs on the device. The image is not uploaded.</li>
-      <li><strong>History and settings.</strong> Your list of checked tokens and your settings are stored in the app's private storage on the phone. Uninstalling the app or clearing its data removes them.</li>
+      <li><strong>History, watchlist and settings.</strong> Your list of checked tokens, your watchlist and your settings are stored in the app's private storage on the phone. Uninstalling the app or clearing its data removes them.</li>
       <li><strong>Wallet session.</strong> Sniff stores the wallet authorization it needs to reconnect to your wallet app. It does not store private keys or seed phrases.</li>
     </ul>
 
@@ -53,7 +51,10 @@
       <tbody>
         <tr><td>You check a token</td><td>The token or pool address</td><td>To build the verdict, chart, holders and activity views from CoinGecko data</td></tr>
         <tr><td>You vote "scam" or "legit"</td><td>Token address, your vote, your public wallet address, the signed message and its signature</td><td>To verify the signature and count one vote per wallet per token</td></tr>
-        <tr><td>You buy a token</td><td>Token address, SOL amount, your public wallet address, then the transaction you signed</td><td>To request a swap order from Jupiter and submit your signed transaction to it</td></tr>
+        <tr><td>You buy or sell a token</td><td>Token address, amount, your public wallet address, then the transaction you signed</td><td>To request a swap order from Jupiter and submit your signed transaction to it</td></tr>
+        <tr><td>You open My wallet</td><td>Your public wallet address</td><td>To read your token balances from a Solana RPC provider, price them with CoinGecko and look up your .skr name</td></tr>
+        <tr><td>Your watchlist is re-checked in the background (about every 15 minutes)</td><td>The watched token addresses</td><td>To notice when a watched token gets worse</td></tr>
+        <tr><td>A token logo is shown</td><td>The CoinGecko image address</td><td>The server fetches the logo from CoinGecko for networks where CoinGecko's image host is unreachable</td></tr>
       </tbody>
     </table>
     <p>Like any web server, the Sniff server sees the IP address of each request. It is used to limit request rates and protect the service from abuse; it is not linked to a profile.</p>
@@ -64,13 +65,15 @@
       <li><strong>Votes.</strong> For each vote the server stores the token address, the vote, and the voting wallet address (or, for Seeker Genesis Token holders, the Genesis Token mint address) so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
       <li><strong>Vote nonces.</strong> The one-time code issued before each vote is tied to your wallet address and expires after five minutes.</li>
     </ul>
-    <!-- TODO: verify — retention period for votes and server logs after the backend is final -->
+    <ul>
+      <li><strong>Retention.</strong> Votes are kept while the service runs so that totals stay correct; a new vote by the same wallet for the same token replaces the old one. Used and expired nonces are deleted automatically. Request logs (time, path, status, IP address) are kept by our hosting provider, Cloudflare, for a few days and are used only to run and debug the service.</li>
+    </ul>
 
     <h2>Third parties</h2>
     <ul>
       <li><strong>CoinGecko</strong> provides the market and on-chain data. The Sniff server, not your phone, calls CoinGecko, so CoinGecko receives the token address but not your IP address or wallet.</li>
       <li><strong>Jupiter</strong> builds and executes token purchases. When you buy, Jupiter receives your public wallet address, the amount and your signed transaction (relayed by the Sniff server).</li>
-      <li><strong>Solana RPC provider.</strong> To check whether a voting wallet holds a Seeker Genesis Token, the Sniff server queries a Solana RPC node with your public wallet address.</li>
+      <li><strong>Solana RPC provider.</strong> To check whether a voting wallet holds a Seeker Genesis Token, the Sniff server queries a Solana RPC node with your public wallet address. The same happens when you open My wallet (token balances and .skr name). Before a buy or sell, the app itself reads your balance from a public Solana RPC node.</li>
       <li><strong>Cloudflare</strong> hosts the Sniff server.</li>
       <li><strong>Your wallet app</strong> (for example Seed Vault on Seeker, or another Mobile Wallet Adapter wallet) shows you each request and signs it. Its own privacy policy applies.</li>
       <li><strong>Token images</strong> shown in the app may be loaded from the image host listed in the token's CoinGecko data.</li>
@@ -99,7 +102,7 @@
     <p>If this policy changes, the new version will be published on this page with a new effective date.</p>
 
     <h2>Contact</h2>
-    <p>Questions about privacy: <span>TODO-contact</span></p>
+    <p>Questions about privacy: <a href="https://github.com/Magurin/sniff/issues">GitHub issues</a></p>
   </main>
 
   <footer class="site">
