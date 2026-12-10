@@ -26,7 +26,7 @@ Any non-2xx response has this body:
 
 ## GET /v1/health
 
-`200 { "ok": true, "version": "0.3.0", "analyst": true }` — `analyst` mirrors env flag `CG_ANALYST`.
+`200 { "ok": true, "version": "0.4.1", "analyst": true }` — `version` is the Worker release; `analyst` mirrors env flag `CG_ANALYST`.
 
 ## GET /v1/token/{address}/verdict?depth=fast|full
 
@@ -68,9 +68,13 @@ Any non-2xx response has this body:
   "community": { "scam": 0, "legit": 0, "verifiedScam": 0, "verifiedLegit": 0 },
   "attribution": { "text": "Data provided by CoinGecko", "url": "https://www.coingecko.com" },
   "asOf": "ISO",
-  "cacheTtlSec": 60
+  "cacheTtlSec": 60,
+  "stale": true
 }
 ```
+
+- `stale` (v1.2, top level, optional): present and `true` only when the response is a cached copy served past its TTL (up to 1 h) because CoinGecko is unavailable; fresh responses have no `stale` field. The same flag can appear on chart, holders, activity, discover, search, wallet tokens and Seeker status responses (see Caching (v1.2)).
+- `market.liquidityUsd`: USD that sellers can draw on, not the listed reserve: the main pool's reserve, at most twice its SOL/USDC side when pool composition is known (stale, drained, lopsided and fake reserves do not count); for an established token whose pools together hold at least twice its main pool, that total (less fake or stale claims). The main pool is the deepest pool by this figure.
 
 - `score`: 0–100, higher = fewer red flags. Informational; `level` is authoritative.
 - `signals` sorted by severity (danger, warn, info, ok), then by id.
@@ -79,8 +83,8 @@ Any non-2xx response has this body:
 
 ## GET /v1/token/{mint}/chart?tf=minute|hour|day
 
-`tf` default `hour`. Uses the main pool.
-`200 { "mint": "", "pool": "", "tf": "hour", "candles": [[unixSec, "o", "h", "l", "c", "vUsd"], ...], "attribution": {...} }` (oldest first, ≤ 200 candles).
+`tf` default `hour`. Uses the main pool; candles are in the token's own USD price whichever side of the pool it is on. When none of the token's pools is sane (e.g. USDC, whose top pools are fake-reserve pools), the deepest listed pool is used; a token without pools gets `pool: null` and no candles. A known token is never `NOT_FOUND` here (nor on `/activity`).
+`200 { "mint": "", "pool": "string|null", "tf": "hour", "candles": [[unixSec, "o", "h", "l", "c", "vUsd"], ...], "attribution": {...} }` (oldest first, ≤ 200 candles).
 
 ## GET /v1/token/{mint}/holders
 
@@ -115,16 +119,17 @@ Server checks: signature valid for `wallet`; message fields equal body fields; n
 ## GET /v1/swap/order?mint=&lamports=&taker=
 
 Buys `mint` with `lamports` of SOL for wallet `taker`. Proxies Jupiter `GET /swap/v2/order` (inputMint = wSOL).
-`200 { "requestId": "", "transaction": "base64 unsigned v0 tx", "lastValidBlockHeight": "string", "inLamports": "", "outAmount": "raw units string", "outAmountUi": "decimal string", "priceImpactPct": "string|null", "feeBps": 0, "router": "string", "inputMint": "string", "outputMint": "string", "inAmount": "raw units string", "minOutAmount": "raw units string|null", "minOutAmountUi": "decimal string|null", "slippageBps": 0|null }`
+`200 { "requestId": "", "transaction": "base64 unsigned v0 tx", "lastValidBlockHeight": "string", "inLamports": "", "outAmount": "raw units string", "outAmountUi": "decimal string|null", "priceImpactPct": "string|null", "feeBps": 0, "router": "string", "inputMint": "string", "outputMint": "string", "inAmount": "raw units string", "minOutAmount": "raw units string|null", "minOutAmountUi": "decimal string|null", "slippageBps": 0|null }`
 
 v1.1 adds `inputMint`, `outputMint`, `inAmount`, `minOutAmount`, `minOutAmountUi`, `slippageBps` (Jupiter `otherAmountThreshold` / `slippageBps`). Clients treat them as optional.
+`outAmountUi` and `minOutAmountUi` are `null` when the output token's decimals are unknown (0.4.1; never the raw amount): clients format `outAmount` themselves or show no UI amount.
 Errors: `INSUFFICIENT_SOL` (Jupiter errorCode 1/2), `UPSTREAM`.
 
 ## POST /v1/swap/execute
 
 Body `{ "requestId": "", "signedTransaction": "base64" }` → proxies Jupiter `POST /swap/v2/execute`.
 `200 { "status": "Success", "signature": "base58", "outAmount": "string|null" }`; `502 SWAP_FAILED` with Jupiter's error in `message`.
-The client signs with `signTransactions` (NOT sign-and-send); Jupiter broadcasts. Fallback (v1.2): a wallet without `signTransactions` may sign-and-send single-signer orders itself (not Jupiter Z / RFQ or gasless routes, which need `/execute`); the app then watches the signature on-chain.
+The order is accepted when one of the transaction's required signers is the `taker` it was built for (on gasless and Jupiter Z / RFQ routes the fee payer is Jupiter or the market maker, not the taker); otherwise `400 BAD_REQUEST`. The client signs with `signTransactions` (NOT sign-and-send); Jupiter broadcasts. Fallback (v1.2): a wallet without `signTransactions` may sign-and-send single-signer orders itself (not Jupiter Z / RFQ or gasless routes, which need `/execute`); the app then watches the signature on-chain.
 
 ## v1.1 additions
 
@@ -134,7 +139,7 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 
 - `NO_RED_FLAGS` headlines are positive summaries of what was checked (e.g. "No red flags in 9 checks"), never a warning; the most notable caveat goes into a signal instead.
 - Each signal may carry `why` (see verdict schema).
-- Established tokens (CoinGecko-listed `coingeckoCoinId != null`, or `gtVerified`, or main pool older than 180 days with liquidity ≥ $1M) are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries.
+- Established tokens are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries. Current rule (since v1.2): CoinGecko-listed (`coingeckoCoinId != null`) or `gtVerified`, **and** a main pool at least 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M. (v1.1 counted any listing or checkmark; young tokens get those within days.)
 - A token that is not established and whose main pool is younger than 24 hours is never `NO_RED_FLAGS` (at least `CAUTION`): it has no track record yet.
 - `price_spike` (`warn`): not-established token whose main-pool price rose ≥ 300% in 24 hours.
 
@@ -154,7 +159,7 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 
 ### GET /v1/discover?list=trending|new
 
-Solana trending pools (`networks/solana/trending_pools`) or new pools (`networks/solana/new_pools`), de-duplicated by base token, ≤ 20 items, top 10 with `fast` verdict levels.
+Solana trending pools (`networks/solana/trending_pools`) or new pools (`networks/solana/new_pools`; since v1.2 `pools/megafilter`), de-duplicated by base token, ≤ 20 items, top 10 with `fast` verdict levels. `liquidityUsd` is read the way the verdict reads it (pool composition, then the item's `fast` verdict when it has one), not the pool list's raw reserve; `list=new` leaves out tokens whose reserve is fake or whose pool was emptied.
 `200 { "list": "trending|new", "items": [TokenListItem], "attribution": {...}, "asOf": "ISO" }`. Cache 120 s.
 
 ### GET /v1/search?q=
@@ -203,7 +208,7 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 
 Batch re-check for a watchlist. Body `{ "mints": ["base58", ...] }` (1–50 unique mints).
 `200 { "items": [ { "mint": "", "level": "DANGER|CAUTION|NO_RED_FLAGS|UNKNOWN|null", "headline": "string|null", "signalIds": ["ids of danger and warn signals"], "depth": "fast", "asOf": "ISO" } ], "attribution": {...} }`
-The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 6 h, or which have none; unchanged tokens return the cached verdict. Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
+The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 1 h (0.4.1; was 6 h), or which have none, at most 10 per request; the others return their last known verdict (`level: null` only for a mint never computed). Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
 
 ### Caching (v1.2)
 

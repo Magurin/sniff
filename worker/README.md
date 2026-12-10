@@ -102,7 +102,7 @@ Set `CG_ANALYST` to `"1"` in `wrangler.jsonc` when the key is on the Analyst pla
 | GET | `/v1/discover?list=trending\|new` | 120 s |
 | GET | `/v1/search?q=` | 300 s |
 | GET | `/v1/wallet/{address}/tokens` | 60 s |
-| POST | `/v1/watch/check` | per mint: last verdict kept 7 days, recomputed on a move or after 6 h |
+| POST | `/v1/watch/check` | per mint: last verdict kept 7 days, recomputed on a move or after 1 h |
 | GET | `/v1/name/{address}` | 1 day |
 | GET | `/v1/seeker/{wallet}` | 10 min (30 s when the SKR price or the name lookup failed) |
 | GET | `/v1/swap/order?mint&lamports&taker` | none |
@@ -118,9 +118,12 @@ nonce into `used_nonces` (insert-if-absent, so it stays single use); expired row
 `waitUntil` after a vote. The signed message format is unchanged.
 
 Swaps: `requestId` returned by `/swap/order` and `/swap/sell` is Jupiter's id wrapped as
-`<id>.<expiry>.<HMAC(id|taker|expiry)>` (opaque to clients, valid 3 minutes). `/swap/execute` reads the
-taker from the signed transaction's fee payer and answers `400 BAD_REQUEST "Unknown or expired order."`
-for anything else, without calling Jupiter. Buys are capped at 100 SOL, or 1,000,000 SKR when paid with
+`<id>.<expiry>.<HMAC(id|taker|expiry)>` (opaque to clients, valid 3 minutes). `/swap/execute` accepts
+the order when one of the signed transaction's required signers (its first `numRequiredSignatures`
+account keys) is the taker it was built for: on gasless and Jupiter Z (RFQ) routes the fee payer is
+Jupiter or the market maker and the taker signs second. Anything else gets
+`400 BAD_REQUEST "Unknown or expired order."`, without calling Jupiter. `outAmountUi` and
+`minOutAmountUi` are `null` when the output token's decimals are unknown (never the raw amount). Buys are capped at 100 SOL, or 1,000,000 SKR when paid with
 SKR; `/execute` waits up to 55 s.
 
 `fast` makes 2 CoinGecko calls (token with top pools, token info), plus one `/coins/{id}` call
@@ -148,9 +151,15 @@ calls are retried; a refused call degrades like a failed one.
   holding more than 20× it). Sorting by transactions rather than volume keeps wash-traded CLMM pools
   with fictional reserves off the top. If megafilter fails or leaves nothing, `new_pools` is used,
   filtered the same way when anything remains. One item per base token (≤ 20), the first 10 judged.
-  Their levels are kept with the list for 300 s (`badges:discover:{list}`), so a rebuild after the
-  120 s list cache only computes verdicts for tokens new to the list. Cold: 1 list call + 20 verdict
-  calls, about 1.7 s; a rebuild within 300 s: 1 call.
+  Pool lists carry raw `reserve_in_usd` (fake and stale reserves included) and no composition, so one
+  `tokens/multi?include=top_pools&include_composition=true` call reads every item's pool the way the
+  verdict does (`poolView`: at most twice its SOL/USDC side), and a judged item then shows its
+  verdict's `market.liquidityUsd`. `list=new` leaves out tokens with a fake-reserve pool or whose pool
+  was emptied (by composition, or by a verdict with `fake_liquidity` or liquidity under 10% of what the
+  list showed); the next item is judged in its place when the request has subrequests to spare.
+  Levels and pool checks are kept with the list for 300 s (`badges:discover:{list}`, one entry), so a
+  rebuild after the 120 s list cache only looks up tokens new to the list. Cold: 1 list call + 1
+  `tokens/multi` + 20 verdict calls, about 1.7 s; a rebuild within 300 s: 1 call.
 - `/search` takes `search/pools` for Solana and groups pools by base token. Each token is shown with
   its deepest matching pool, and tokens are ordered by the liquidity of their matched pools, so the
   real BONK ranks above look-alikes named "bonk". Every token whose ticker or name matches the query
@@ -170,9 +179,10 @@ calls are retried; a refused call degrades like a failed one.
   It prices every mint with `tokens/multi` (one call per 30) and compares with the snapshot (price,
   total reserve) stored with the mint's last watch verdict (`watch:{mint}`, kept 7 days). A `fast`
   verdict (token + info, 2 calls) is recomputed only when the reserve moved ≥ 20% or the price ≥ 30%
-  since then, the verdict is older than 6 h or was partial, or there is none; at most 10 per request,
-  biggest moves first, then new mints, then the oldest; the rest return their last known level and
-  are picked up by the next check. A check costs ⌈n/30⌉ + 2 × recomputed calls: 1–2 for an unchanged
+  since then, the verdict is older than 1 h (authority, honeypot and LP changes need not move the price)
+  or was partial, or there is none; at most 10 per request, biggest moves first, then new mints, then
+  the oldest; the rest return their last known level (null only when never computed) and are picked up
+  by the next check. A check costs ⌈n/30⌉ + 2 × recomputed calls: 1–2 for an unchanged
   watchlist. Items: `level`, `headline`, `signalIds` (ids of the danger and warn signals), always
   `depth: "fast"`, `asOf` = time of that verdict. Mints CoinGecko does not know get `level: null`.
 - `/name/{address}` returns the wallet's primary `.skr` name (`@solana-mobile/skr-domain`
@@ -222,7 +232,7 @@ All paths are under `/onchain/networks/solana`.
 | `/tokens/{mint}/ohlcv/hour?limit=168` | paid | `drawdown` (full; the cached `/chart?tf=hour` is used when present) | `src/verdict/service.ts` |
 | main API `/coins/{id}` (cached 1 day) | any key | rank and categories for "established" and "issuer-backed"; X handle and Solana mint of look-alike coins | `src/verdict/coins.ts` |
 | main API `/search?query={symbol}` (cached 1 day) | any key | `impersonation` (full; fast only from cache) | `src/verdict/coins.ts` |
-| `/pools/{pool}/ohlcv/{timeframe}` | any | `/chart` | `src/routes/token.ts` |
+| `/pools/{pool}/ohlcv/{timeframe}?token={mint}` | any | `/chart`, in the token's own price; the deepest listed pool when none is sane (USDC), an empty chart for a token without pools | `src/routes/token.ts` |
 | `/pools/{pool}/trades` | any | `/activity` large trades without Analyst | `src/routes/token.ts` |
 | `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | `top_holders_labeled` (context only), `insider_pnl`, `/holders` top list | `src/verdict/signals.ts`, `src/verdict/engine.ts` |
 | `/tokens/{mint}/holders_chart?days=7` | Analyst | `holders_trend`, `/holders` trend | same |
@@ -232,7 +242,7 @@ All paths are under `/onchain/networks/solana`.
 | `/trending_pools?include=base_token`, `/new_pools?include=base_token` | any | `/discover` (new_pools only as the fallback of `list=new`) | `src/lists/items.ts`, `src/lists/discover.ts` |
 | `/onchain/pools/megafilter?networks=solana&...` | paid | `/discover?list=new`; backtest candidate search | `src/lists/discover.ts`, `scripts/backtest.ts` |
 | `/onchain/search/pools?network=solana&include=base_token` | any | `/search` | `src/lists/search.ts` |
-| `/tokens/multi/{addresses}?include=top_pools` | any | `/wallet/{address}/tokens` pricing, `/watch/check` pre-screen | `src/lists/wallet.ts`, `src/lists/watch.ts` |
+| `/tokens/multi/{addresses}?include=top_pools&include_composition=true` | any | `/wallet/{address}/tokens` pricing, `/watch/check` pre-screen, `/discover` item liquidity and the `list=new` fake/emptied-reserve filter | `src/lists/wallet.ts`, `src/lists/watch.ts`, `src/lists/items.ts` |
 
 ## Verdict rules
 
@@ -243,7 +253,7 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `mint_authority` active | — | yes |
 | `freeze_authority` active | yes | — |
 | `honeypot` | — | `is_honeypot = yes` |
-| `liquidity` (main pool reserve) | < $50k | < $10k |
+| `liquidity` (main pool's `liquidityUsd`: reserve, at most 2× its SOL/USDC side; spread total for established tokens) | < $50k | < $10k |
 | `pool_age` (main pool) | < 24 h | < 1 h |
 | `top10_share` (minus the token's pools' live share of supply) | > 30% | > 50% |
 | `top40_share` (top 40 minus pools; full) | > 80% | — |
@@ -253,7 +263,7 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `price_crash` (main pool, 24 h or 6 h, not established) | ≤ −50% | ≤ −80% |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
 | `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established) | yes | same X account |
-| `fdv_liquidity` (FDV / token-side reserve across pools) | > 100 | > 500 |
+| `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims) | > 100 | > 500 |
 | `gt_score` (a fair score is shown only for established tokens) | < 40 | < 15 |
 | `bonding_curve` (still on a launchpad curve; replaces `launchpad`) | info | — |
 | `exit_cost` (price impact of a $1,000 sell) | > 5% | > 20% |
@@ -273,7 +283,7 @@ Combining the signals into a level:
 - Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
 - **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M):
   `top10_share`, `top40_share`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
-  When their liquidity is spread over many pools (total reserve ≥ 2× the main pool's), `liquidity` is graded on the total and the single-pool `exit_cost` estimate is capped at `warn`
+  When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and the single-pool `exit_cost` estimate is capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
 - **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority` and `freeze_authority` at `info`. Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority.
 - Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
@@ -281,7 +291,9 @@ Combining the signals into a level:
 - `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, few sellers, impersonation, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). On a bonding curve the thin-liquidity headline reads "Still on a bonding curve". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
 - `score` is informational and always stays inside its level's band: DANGER 1–30, CAUTION 31–69, NO_RED_FLAGS 70–100.
 
-Main pool: the deepest pool by `reserve_in_usd` whose two sides are not wildly lopsided. A pool with a side ≥ $10k and the other side under 2% of it counts as a fake reserve and is skipped, as with USDC's top pools. Bonding-curve venues are exempt. The previous verdict's main pool is kept unless another pool is at least 1.5× deeper. `market.liquidityUsd` never includes a fake reserve.
+Pool liquidity (`PoolView.liquidityUsd`, `realReserveUsd`): with composition known and outside a bonding curve, the reserve but at most twice the SOL/USDC side, since that side is what pays a seller; a lopsided pool counts twice its smaller side. A pool whose SOL was pulled but still lists $24k of reserve (mostly token) therefore counts ~$0, not $24k.
+
+Main pool: the deepest pool by that liquidity whose two sides are not wildly lopsided. A pool with a side ≥ $10k and the other side under 2% of it counts as a fake reserve and is skipped, as with USDC's top pools. Bonding-curve venues are exempt. The previous verdict's main pool is kept unless another pool is at least 1.5× deeper (it only settles near-ties). `market.liquidityUsd` never includes a fake reserve. Chart and activity fall back to the deepest listed pool when none is sane, so a known token is never `NOT_FOUND` there.
 
 Exit cost: `impact = x / (Q + x)` for a sell worth `x`, where `Q` is the main pool's SOL/USDC side. In a constant-product pool both sides are worth the same, so this is the exact constant-product impact; in the concentrated-liquidity pools common on Solana the sides differ, and only the quote side at and below the price absorbs a sell, so `Q` is what bounds it (the token side misread lopsided pools both ways). Bonding curves price over virtual reserves and keep the token side. Without composition data, half the reserve.
 
