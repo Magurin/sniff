@@ -182,7 +182,11 @@ calls are retried; a refused call degrades like a failed one.
   a verdict. A token the call does not cover keeps the list's reserve. Every token
   whose ticker or name matches the query is judged, up to 10: exact ticker/name matches and
   look-alikes first, then whole-word matches, then substrings (the top results fill up to 5 when
-  fewer match). A judged tile then shows its verdict's liquidity, price, 24 h change and main pool.
+  fewer match). The token asked for goes first: a CoinGecko-listed exact ticker or name match that
+  is no look-alike is judged alone for up to 0.7 s (`HEAD_START_MS`; only with at least 3 s of the
+  deadline left, `HEAD_START_MIN_LEFT_MS`) before the other matches start, so the copies cannot use
+  up the request's subrequests before its token, info and coin-record calls are made.
+  A judged tile then shows its verdict's liquidity, price, 24 h change and main pool.
   `lookalikeOf` (v1.2) names the better established token in the same results that shares the item's
   ticker or name (compared without case, spaces or punctuation, so "$WIF" = "WIF" and "Dog wif hat" =
   "dogwifhat"). Better established: CoinGecko-listed while the item is not (never an unlisted token
@@ -205,13 +209,16 @@ calls are retried; a refused call degrades like a failed one.
   (`SEARCH_POOLS_TIMEOUT_MS`; every other call has 4 s per attempt), so a `502` comes no later than
   that; its answer, reduced to the fields the search reads (`slimPoolList`, about 14 KB of 35), is
   written to `searchpools:{q}` for 300 s before anything is judged. The pre-screen gets what is
-  left (at most 4 s with its retry, skipped with under 0.5 s left), a verdict is started only with at least
-  1 s left, and one that comes back after the deadline is not applied. After a pool search slower
+  left (at most 4 s with its retry, skipped with under 0.5 s left). Judging starts only with at
+  least 1 s left (`GRADE_MIN_MS`, checked once; verdicts run 5 at a time, so the later ones start
+  as slots free up, until the deadline), and a verdict that comes back after the deadline is not
+  applied. After a pool search slower
   than 4 s only the first 5 matches are judged. An answer cut short by the deadline, by the
   subrequest limit (a cold search on the Free plan judges about 8 of 10), by a slow pool search or
-  by a pre-screen that failed is kept 30 s instead of 300 s; the next request skips the pool search
-  and finds the verdicts that did come back still cached. Cold: 1 search call + 1 `tokens/multi`
-  + up to 20 verdict calls.
+  by a pre-screen that failed is kept 30 s instead of 300 s and served as it is meanwhile; the next
+  request after that skips the pool search and finds the verdicts that did come back still cached.
+  Cold: 1 search call + 1 `tokens/multi` + 2 calls per verdict (3 for a listed token that needs
+  its coin record), up to 30.
 - `/wallet/{address}/tokens` reads the wallet's SPL Token and Token-2022 accounts
   (`getTokenAccountsByOwner`, `jsonParsed`), sums them per mint and prices them with
   `tokens/multi` (30 addresses per call, `include=top_pools`, at most 3 calls: mints past 90 are left
@@ -312,6 +319,7 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `sell_pressure`, last hour, at least 20 trades (counts at both depths) | sells > 2× buys | > 4× and price −30% |
 | `few_sellers` (24 h sellers ÷ buyers, ≥ 100 buyers, pool with most buyers, no bonding curve; the warn band is a plain count, "Fewer sellers than buyers", "260 sellers for 1,000 buyers in 24h", the danger band "Few sellers", "1,970 buyers but only 25 sellers in 24h") | < 0.35 | < 0.2 |
 | `price_crash` (main pool, the worst of 24 h, 6 h and 1 h, the shortest window named on a tie; not established; headline "Price -76% in 1 hour" as a warning, quoting the value, "Price down 88% in 1 hour" as a danger) | ≤ −50% | ≤ −80% |
+| `price_spike` (main pool, 24 h rise; not established; headline quotes the value, "Price +2,826% in 24 hours") | ≥ +300% | — |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
 | `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established; left out when `borrowed_name` already warns about that coin) | yes | same X account |
 | `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; look-alike letters, zero-width or combining characters and 0/1/3/4/5/7 digit swaps are folded first; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, issuer-backed tokens, issuers' tokenized assets (gt-verified, listed, CoinGecko category tokenized or real-world assets), or an issuer's own product named with its prefix, e.g. "Jupiter Lend …", when gt-verified, listed and established) | main pool < 30 days or liquidity < $50k, or either unknown (`info` otherwise) | — |
@@ -331,16 +339,16 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 
 Combining the signals into a level:
 
-- Any `danger` gives `DANGER`. Two or more `warn` give `CAUTION`. Anything else gives `NO_RED_FLAGS`. A token with no pools gives `UNKNOWN`. An unknown address returns 404.
+- Any `danger` gives `DANGER`. Two or more `warn` give `CAUTION`. Anything else gives `NO_RED_FLAGS`, except that a token that is not established is at least `CAUTION` while its main pool is younger than 24 hours or its 24 h rise triggers `price_spike` (`youngPoolFloor`). A token with no pools gives `UNKNOWN`. An unknown address returns 404.
 - Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
 - **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M; wrapped SOL, USDC and USDT, the settlement assets other tokens are quoted in, always: the pools listed for them are other tokens' pools):
-  `top10_share`, `top40_share`, `top_holders_labeled`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
+  `top10_share`, `top40_share`, `top_holders_labeled`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `price_spike`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
   When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and `exit_cost` (and `exit`) is priced across the listed pools (v1.4, see Exit cost below) and capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
 - **Issuer-backed** tokens (a coin id **and** `gt_verified` **and** a CoinGecko category for stablecoins, liquid staking, wrapped or bridged assets: USDC, mSOL) have `mint_authority`, `freeze_authority` and `unique_buyers` at `info` (`unique_buyers` then says aggregators and bots route many trades, as for established tokens). Other established tokens with both listings (e.g. SKR) get `mint_authority` as a `warn` explained by the team's control of supply. A coin id alone does not excuse a live mint authority. While the coin record cannot be read (429, 5xx, timeout) for a token with both listings, nobody knows whether it is issuer-backed: `mint_authority` and `freeze_authority` are then at most `info` with a "Could not confirm right now…" `why` (`COIN_MISSING_CAP`, ahead of the project rule), and the verdict is partial until the record is back (USDC and USDT used to read "Mint authority is still active" whenever the record was lost). Without a CoinGecko key the main API never answers, so in local development that cap holds for good.
-- Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `sell_pressure`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool.
-- `partial` (an info or coin call failed; at full depth also a full-depth input that failed for now): never `NO_RED_FLAGS` (at least `CAUTION`, "Some checks could not run right now"), cached 10 s. A verdict raised that way alone shows no level in lists and in the watch check, and as a full verdict it carries no `fastLevel`.
-- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, almost no liquidity (under $1k), few sellers, impersonation, borrowed name, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). A `price_crash` warning also speaks just before few sellers (`headlineBefore`), ahead of the other warnings in that list; its headline quotes the value ("Price -76% in 1 hour"), so a client with its own copy of the order still finds the signal. On a bonding curve the thin-liquidity headline reads "Still on a bonding curve"; a token whose main pool is on a regular DEX is off the curve and reads "Thin liquidity: only $X in the main pool". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
+- Never capped, for any token: `honeypot`, `liquidity_removed`, `dev_share`, `holders_trend`, `large_sells`, `pool_age`, and `liquidity` measured on a single pool. `sell_pressure` of an established token stays a warning only while the main-pool price is falling (−10% or lower in 1 h, or −20% or lower in 6 h; `priceFalling`); otherwise it is `info` (`ESTABLISHED_SELL_CAP`: arbitrage bots sell long-listed tokens all day). For other tokens it is never capped.
+- `partial` (an info or coin call failed; at full depth also a full-depth input that failed for now): never `NO_RED_FLAGS` (at least `CAUTION`, "Some checks could not run right now"), cached 10 s. A fast verdict raised that way alone shows no level in lists and in the watch check. A full verdict raised that way only by a failed full-depth call carries no `fastLevel`; when the info or coin call failed, the fast verdict is itself raised to `CAUTION`, the full verdict is held at that level and carries `fastLevel: "CAUTION"`.
+- `headline`: for `DANGER` and `CAUTION`, the heaviest signal, ties broken by a fixed priority (`HEADLINE_PRIORITY`: fake liquidity, honeypot, liquidity removal, almost no liquidity (under $1k), few sellers, impersonation, borrowed name, mint authority, price crash, liquidity, exit cost, drawdown, concentration, and so on). A `price_crash` warning also speaks just before few sellers (`headlineBefore`): ahead of the few-sellers, impersonation, borrowed-name and mint-authority warnings, behind a liquidity-removal warning; its headline quotes the value ("Price -76% in 1 hour"), so a client with its own copy of the order still finds the signal. On a bonding curve the thin-liquidity headline reads "Still on a bonding curve"; a token whose main pool is on a regular DEX is off the curve and reads "Thin liquidity: only $X in the main pool". For `NO_RED_FLAGS`, a positive count of what was checked: "No red flags in 13 checks", or "No major red flags in 12 checks" when one `warn` is present (that caveat stays in its signal).
 - `score` is informational and always stays inside its level's band: DANGER 1–30, CAUTION 31–69, NO_RED_FLAGS 70–100.
 
 Pool liquidity (`PoolView.liquidityUsd`, `realReserveUsd`): with composition known and outside a bonding curve, the reserve but at most twice the SOL/USDC side, since that side is what pays a seller; a lopsided pool counts twice its smaller side. A pool whose SOL was pulled but still lists $24k of reserve (mostly token) therefore counts ~$0, not $24k.

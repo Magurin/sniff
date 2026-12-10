@@ -14,9 +14,9 @@ Sniff is a native Android app for the Solana Seeker that turns any Solana token 
 **Links:** [README](https://github.com/Magurin/sniff#readme) · [website](https://magurin.github.io/sniff/) · demo video: coming soon
 
 **What's new in 0.5.3**
-- Search no longer shows a fake-reserve copy with the liquidity its pool claims: every result shows what its pool can really pay out (a copy claiming $211M shows $30) and such copies go to the bottom. Searches for short words such as `sol` or `pump` now answer within about 9 seconds instead of failing; badges still missing fill in on the next search.
+- Search no longer shows a fake-reserve copy with the liquidity its pool claims: every result shows what its pool can really pay out (a copy claiming $211M shows $30) and such copies go to the bottom. Searches for short words such as `sol` or `pump` now answer within about 9 seconds instead of failing; badges still missing fill in when the search is repeated half a minute later.
 - Wrapped SOL, USDC and USDT are no longer flagged for the odd pools CoinGecko lists under them, and a verified token is not marked down for its mint authority just because CoinGecko's record of it could not be read for a moment.
-- A crash within the last hour is a red flag ("Price -76% in 1 hour"), even while the token is still up on the day. A token that has left its launchpad for a regular DEX no longer reads "Still on a bonding curve".
+- A crash within the last hour is a red flag ("Price -76% in 1 hour"), even while the token is still up on the day. A token that has left its launchpad for PumpSwap, Raydium, Orca or Meteora DLMM no longer reads "Still on a bonding curve".
 - Checks say what the numbers show: a warning with hundreds of sellers reads "Fewer sellers than buyers" instead of "Few sellers", "Many buys per wallet" replaces "Few distinct buyers", and a holder count that fell by a fifth over the week reads "Holders declining", not "stable".
 - Live check: the first run waits for the risky new token (up to 8 seconds) and shows it first; after a connection, rate-limit or CoinGecko failure, **Try again** checks the same token again.
 - Full report: when the full check does not load, a row under the verdict says so and retries on tap ("Full check didn't load (Can't reach Sniff). Tap to retry").

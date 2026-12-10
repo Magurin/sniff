@@ -165,9 +165,11 @@ solana_mobile_dapp_publisher_portal:
 
     3. On the last step tap "Show me a live check". Sniff makes up a chat message with a real
     token address (a risky one from new Solana pools when it finds one) and runs it through the
-    same pipeline as a real notification. Within a few seconds a heads-up "Danger" or
-    "Caution" alert appears; tap it to see the verdict sheet, or use "Full report" / "Vote".
-    The same demo is on the home screen ("Try a live demo") at any time.
+    same pipeline as a real notification. Within a few seconds (up to about ten on a slow
+    connection) a heads-up "Danger" or "Caution" alert appears; tap it to see the verdict
+    sheet, or use "Full report" / "Vote". If the demo shows a quiet "No red flags" result for
+    WIF instead (no risky new token was known), tap "Next token". The same demo is on the home
+    screen ("Try a live demo") at any time.
 
 
     4. Other paths to try: type BONK in the home field (opens search, which labels look-alike
