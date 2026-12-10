@@ -21,11 +21,15 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-private val Context.historyDataStore: DataStore<Preferences> by preferencesDataStore(name = "history")
+private val Context.historyDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "history",
+    corruptionHandler = StoreSafety.resetOnCorruption("history"),
+)
 
 /**
  * [HistoryStore] on Preferences DataStore: the whole list is one JSON value, newest first,
  * capped at [maxEntries]. Only the address and verdict summary are stored, never source text.
+ * IO errors read as an empty list and are logged and dropped on write ([StoreSafety]).
  */
 class DataStoreHistoryStore(
     private val store: DataStore<Preferences>,
@@ -42,20 +46,26 @@ class DataStoreHistoryStore(
         .map { decode(it[KEY]) }
 
     override suspend fun record(entry: HistoryEntry) {
-        store.edit { prefs ->
-            val rest = decode(prefs[KEY]).filterNot { it.address == entry.address }
-            prefs[KEY] = json.encodeToString(listSerializer, (listOf(entry) + rest).take(maxEntries))
+        StoreSafety.tryWrite(NAME) {
+            store.edit { prefs ->
+                val rest = decode(prefs[KEY]).filterNot { it.address == entry.address }
+                prefs[KEY] = json.encodeToString(listSerializer, (listOf(entry) + rest).take(maxEntries))
+            }
         }
     }
 
     override suspend fun remove(address: String) {
-        store.edit { prefs ->
-            prefs[KEY] = json.encodeToString(listSerializer, decode(prefs[KEY]).filterNot { it.address == address })
+        StoreSafety.tryWrite(NAME) {
+            store.edit { prefs ->
+                prefs[KEY] = json.encodeToString(listSerializer, decode(prefs[KEY]).filterNot { it.address == address })
+            }
         }
     }
 
     override suspend fun clear() {
-        store.edit { it.remove(KEY) }
+        StoreSafety.tryWrite(NAME) {
+            store.edit { it.remove(KEY) }
+        }
     }
 
     private fun decode(raw: String?): List<HistoryEntry> {
@@ -70,6 +80,7 @@ class DataStoreHistoryStore(
     }
 
     private companion object {
+        const val NAME = "history"
         val KEY = stringPreferencesKey("entries_v1")
     }
 }

@@ -20,12 +20,18 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import java.io.IOException
 
-private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings",
+    corruptionHandler = StoreSafety.resetOnCorruption("settings"),
+)
 
 /** App appearance. UI-only preference, kept next to [Settings] but outside the shared model. */
 enum class ThemeMode { DARK, LIGHT, SYSTEM }
 
-/** [SettingsStore] on Preferences DataStore. Missing keys fall back to [Settings] defaults. */
+/**
+ * [SettingsStore] on Preferences DataStore. Missing keys fall back to [Settings] defaults.
+ * Reads fall back to defaults on IO errors; writes log and drop IO errors ([StoreSafety]).
+ */
 class DataStoreSettingsStore(private val store: DataStore<Preferences>) : SettingsStore {
 
     constructor(context: Context) : this(context.applicationContext.settingsDataStore)
@@ -46,27 +52,33 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
     val mutedPackages: Flow<Set<String>> = prefs.map { it[MUTED] ?: emptySet() }.distinctUntilChanged()
 
     override suspend fun update(transform: (Settings) -> Settings) {
-        store.edit { p ->
-            val before = read(p)
-            val after = transform(before)
-            write(p, after)
-            val reallowed = after.allowedPackages - before.allowedPackages
-            val muted = p[MUTED]
-            if (muted != null && reallowed.isNotEmpty()) p[MUTED] = muted - reallowed
+        StoreSafety.tryWrite(NAME) {
+            store.edit { p ->
+                val before = read(p)
+                val after = transform(before)
+                write(p, after)
+                val reallowed = after.allowedPackages - before.allowedPackages
+                val muted = p[MUTED]
+                if (muted != null && reallowed.isNotEmpty()) p[MUTED] = muted - reallowed
+            }
         }
     }
 
     /** Stops reading [pkg]'s notifications: removes it from the allow-list and remembers the mute. */
     suspend fun muteApp(pkg: String) {
-        store.edit { p ->
-            val current = read(p)
-            write(p, current.copy(allowedPackages = current.allowedPackages - pkg))
-            p[MUTED] = (p[MUTED] ?: emptySet()) + pkg
+        StoreSafety.tryWrite(NAME) {
+            store.edit { p ->
+                val current = read(p)
+                write(p, current.copy(allowedPackages = current.allowedPackages - pkg))
+                p[MUTED] = (p[MUTED] ?: emptySet()) + pkg
+            }
         }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        store.edit { it[THEME] = mode.name }
+        StoreSafety.tryWrite(NAME) {
+            store.edit { it[THEME] = mode.name }
+        }
     }
 
     private fun read(p: Preferences): Settings {
@@ -90,6 +102,7 @@ class DataStoreSettingsStore(private val store: DataStore<Preferences>) : Settin
     }
 
     private companion object {
+        const val NAME = "settings"
         val CAPTURE = booleanPreferencesKey("notification_capture_enabled")
         val PACKAGES = stringSetPreferencesKey("allowed_packages")
         val ONBOARDING = booleanPreferencesKey("onboarding_done")
