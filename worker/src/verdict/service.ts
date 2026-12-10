@@ -146,6 +146,9 @@ export function factsOf(snap: Snapshot): Facts {
     trades: null,
     liquidityEvents: null,
     coin: snap.coin,
+    // Without a CoinGecko key (local development) the record never comes (`coin:501`): the same cap then holds for
+    // good, which grades USDC better than "Mint authority is still active" would, though no later check lifts it.
+    coinMissing: snap.missing.some((m) => m.startsWith("coin:")),
   };
 }
 

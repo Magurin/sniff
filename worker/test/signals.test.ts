@@ -154,13 +154,42 @@ describe("fast signals", () => {
   });
 
   it("bonding_curve: info only while on the bonding curve (replaces launchpad)", () => {
-    expect(sevOf(S.bondingCurve(facts({ info: { launchpad_details: { completed: false, graduation_percentage: 42 } } })))).toBe("info");
+    const unfinished = { launchpad_details: { completed: false, graduation_percentage: 42 } };
+    expect(S.bondingCurve(facts({ dex: "pump-fun", info: unfinished }))).toMatchObject({ severity: "info", value: "42%" });
+    // The launchpad's flag alone still counts on a launchpad venue or a DEX the list of regular ones leaves out.
+    expect(sevOf(S.bondingCurve(facts({ dex: "meteora-damm-v2", info: unfinished })))).toBe("info");
+    expect(sevOf(S.bondingCurve(facts({ dex: "some-new-dex", info: unfinished })))).toBe("info");
+    expect(sevOf(S.bondingCurve(facts({ noPools: true, info: unfinished })))).toBe("info");
     expect(S.bondingCurve(facts({ info: { launchpad_details: { completed: true } } }))).toBeNull();
     expect(S.bondingCurve(facts())).toBeNull();
     // Thin liquidity is what a curve is: the headline names the cause.
     const curve = facts({ dex: "pump-fun", pool: { reserve_in_usd: "5000", base_token_liquidity_usd: "4900", quote_token_liquidity_usd: "100" } });
     expect(S.liquidity(curve)).toMatchObject({ severity: "danger", headline: "Still on a bonding curve" });
     expect(headlineOf(computeSignals(curve, "fast"), "DANGER")).toBe("Still on a bonding curve");
+  });
+
+  it("bonding_curve: a main pool on a regular DEX has graduated, whatever the launchpad flag still says", () => {
+    // AU79 and BITPE (PumpSwap), wifout (Raydium): info.launchpad_details.completed stayed false after the migration.
+    const unfinished = { launchpad_details: { completed: false, graduation_percentage: 100 } };
+    const pool = { reserve_in_usd: "2200000", base_token_liquidity_usd: "1100000", quote_token_liquidity_usd: "1100000", transactions: { h1: { buys: 50, sells: 50 }, h24: { buys: 5000, sells: 600, buyers: 2000, sellers: 300 } } };
+    for (const dex of ["pumpswap", "raydium", "raydium-clmm", "raydium-cp-swap", "orca", "meteora"]) {
+      const f = facts({ dex, info: unfinished, pool });
+      expect(S.onBondingCurve(f), dex).toBe(false);
+      const out = computeSignals(f, "fast");
+      expect(out.find((x) => x.id === "bonding_curve"), dex).toBeUndefined();
+      // few_sellers and unique_buyers are evaluated again (both were skipped or mislabelled on a "curve").
+      expect(out.find((x) => x.id === "few_sellers"), dex).toMatchObject({ severity: "danger", value: "300/2,000" });
+      expect(out.find((x) => x.id === "liquidity")!.detail, dex).toBe("The main pool holds $2.2M.");
+    }
+    // The flag on the token record (not info) is read the same way.
+    expect(S.onBondingCurve(facts({ dex: "pumpswap", token: { launchpad_details: { completed: false } } }))).toBe(false);
+    expect(S.onBondingCurve(facts({ dex: "pump-fun", token: { launchpad_details: { completed: false } } }))).toBe(true);
+    // Thin liquidity on a graduated token is thin liquidity, not "Still on a bonding curve".
+    const thin = facts({ dex: "pumpswap", info: unfinished, pool: { reserve_in_usd: "5000", base_token_liquidity_usd: "2500", quote_token_liquidity_usd: "2500" } });
+    expect(S.liquidity(thin)).toMatchObject({ severity: "danger", headline: "Thin liquidity: only $5k in the main pool" });
+    // A main pool that is itself a curve stays one, on any venue.
+    expect(S.onBondingCurve(facts({ dex: "pump-fun", info: { launchpad_details: { completed: true } } }))).toBe(true);
+    expect(S.onBondingCurve(facts({ dex: "pumpswap", info: unfinished, pool: { launchpad_details: { completed: false } } }))).toBe(true);
   });
 
   it("exit cost from pool composition (constant product over the quote side)", () => {
@@ -644,6 +673,41 @@ describe("full-depth signals", () => {
     expect(S.drawdown(facts({ closes: closes([1, 10, 6, 7, 8, 9, 10]) }))!.detail).toBe("The price is at its highest close of the last 7 days.");
     expect(S.drawdown(facts({ closes: closes([1, 10, 9, 8, 7, 6, 5]) }))!.detail).toBe("The price is 50% below its peak of the last 7 days, reached 5 hours earlier.");
   });
+
+  it("drawdown reads only the closes of the last 7 days: a thinly traded token's older candles are not its 7-day peak", () => {
+    // Hourly candles exist only for hours with trades, so 168 of them can reach back weeks (timestamps are unix seconds).
+    const at = (hoursAgo: number, c: number) => [Math.floor((NOW - hoursAgo * H) / 1000), c] as [number, number];
+    // A peak of 100 three weeks ago, then eight closes around 10 within the week: at its 7-day peak, not "-90%".
+    const old = [at(600, 50), at(520, 100), at(500, 90), at(480, 80)];
+    const week = [at(150, 9), at(120, 9.5), at(90, 9), at(60, 9.2), at(30, 9.4), at(12, 9.6), at(5, 9.8), at(1, 10)];
+    expect(S.drawdown(facts({ closes: [...old, ...week] }))).toMatchObject({ severity: "ok", title: "At its 7-day peak", value: "0%" });
+    // Fewer than 6 closes left in the week: no row at all.
+    expect(S.drawdown(facts({ closes: [...old, ...week.slice(-5)] }))).toBeNull();
+    // Exactly 7 days back still counts.
+    expect(S.drawdown(facts({ closes: [at(168, 1), at(100, 10), at(80, 9), at(60, 8), at(40, 7), at(20, 1)] }))).toMatchObject({ severity: "danger", value: "-90%" });
+  });
+
+  it("holders_trend pass: the title follows the change over the span as shown", () => {
+    const chart = (pts: Array<[number, number]>) => ({ data: { id: "x", type: "t", attributes: { token_holders_list: pts.map(([h, c]) => [new Date(NOW - h * H).toISOString(), c] as [string, number]) } } });
+    const trend = (pts: Array<[number, number]>) => S.holdersTrend(facts({ holdersChart: chart(pts) }))!;
+    // -10% over the week (never 2% in a day): not "stable".
+    expect(trend([[168, 1000], [24, 905], [0, 900]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-10%", detail: "Holder count fell 10% over 7 days." });
+    expect(trend([[168, 1000], [24, 985], [0, 980]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-2%" });
+    // A large fall earlier in the span that has flattened still passes on its last 24 hours, but it was not slow.
+    expect(trend([[168, 1000], [24, 811], [0, 810]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-19%" });
+    expect(trend([[168, 1000], [24, 801], [0, 800]])).toMatchObject({ severity: "ok", title: "Holders declining", value: "-20%", detail: "Holder count fell 20% over 7 days." });
+    expect(trend([[168, 1000], [24, 601], [0, 600]])).toMatchObject({ severity: "ok", title: "Holders declining", value: "-40%", detail: "Holder count fell 40% over 7 days." });
+    expect(trend([[168, 1000], [24, 985], [0, 981]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "-1.9%" });
+    expect(trend([[168, 1000], [24, 996], [0, 995]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "-0.5%", detail: "Holder count fell 0.5% over 7 days." });
+    // +0.02% is not "growing".
+    expect(trend([[168, 10000], [24, 10001], [0, 10002]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "+0.02%", detail: "Holder count rose 0.02% over 7 days." });
+    expect(trend([[168, 1000], [24, 1009], [0, 1010]])).toMatchObject({ severity: "ok", title: "Holders growing", value: "+1%" });
+    expect(trend([[168, 1000], [24, 1100], [0, 1120]])).toMatchObject({ severity: "ok", title: "Holders growing", value: "+12%", detail: "Holder count rose 12% over 7 days." });
+    // A change that would print as 0%: "unchanged", with no sign on the value.
+    expect(trend([[168, 100000], [24, 100001], [0, 100003]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "0%", detail: "Holder count was unchanged over 7 days." });
+    expect(trend([[168, 100000], [24, 100001], [0, 99997]])).toMatchObject({ title: "Holders stable", value: "0%", detail: "Holder count was unchanged over 7 days." });
+    expect(trend([[48, 500], [24, 500], [0, 500]])).toMatchObject({ title: "Holders stable", value: "0%", detail: "Holder count was unchanged over 2 days." });
+  });
 });
 
 describe("combination rules", () => {
@@ -789,7 +853,23 @@ describe("combination rules", () => {
       title: "Few sellers",
       value: "143/2,144",
       detail: "2,144 wallets bought in its main pool in 24 hours, only 143 sold.",
+      headline: "2,144 buyers but only 143 sellers in 24h",
+      why: S.WHY.few_sellers,
     });
+    expect(S.fewSellers(facts({ pool: h24(150, 1) }))!.headline).toBe("150 buyers but only 1 seller in 24h");
+    // The warn band (0.2 to 0.35 sellers per buyer) states the counts without "only" or "few", with its own why.
+    expect(S.fewSellers(facts({ pool: h24(1000, 260) }))).toMatchObject({
+      severity: "warn",
+      title: "Fewer sellers than buyers",
+      value: "260/1,000",
+      detail: "1,000 wallets bought in its main pool in 24 hours, 260 sold.",
+      headline: "260 sellers for 1,000 buyers in 24h",
+      why: "Far more wallets buying than selling can mean selling is restricted; it is also common in a token's first hours.",
+    });
+    expect(sevOf(S.fewSellers(facts({ pool: h24(1000, 199) })))).toBe("danger");
+    expect(sevOf(S.fewSellers(facts({ pool: h24(1000, 200) })))).toBe("warn");
+    expect(sevOf(S.fewSellers(facts({ pool: h24(1000, 349) })))).toBe("warn");
+    expect(sevOf(S.fewSellers(facts({ pool: h24(1000, 350) })))).toBe("ok");
     expect(S.fewSellers(facts({ pool: h24(994, 849) }))).toMatchObject({ severity: "ok", value: "849/994", detail: "994 wallets bought and 849 sold in its main pool in 24 hours." });
     // Counted in another pool than the main one: say which.
     const f = facts({ pool: h24(120, 100) });
@@ -832,11 +912,28 @@ describe("combination rules", () => {
     expect(S.sellPressure(h1(1200, 0))).toMatchObject({ value: "no sells", detail: "1,200 buys and no sells in the last hour." });
     expect(S.sellPressure(h1(0, 45))).toMatchObject({ severity: "warn", value: "no buys", headline: "45 sells and no buys in the last hour" });
     // v1.4: the counts come from the main pool, and the value is buys per wallet as a count, not a bare ratio.
+    // From 1,000 buying wallets the text drops "only" and the "handful of wallets" why.
     expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 12500, buyers: 1100 } } } }))).toMatchObject({
+      severity: "warn",
+      title: "Many buys per wallet",
       value: "11/wallet",
-      detail: "In its main pool, 12,500 buys in 24 hours came from only 1,100 wallets, a sign of bot or wash trading.",
+      detail: "In its main pool, 12,500 buys in 24 hours came from 1,100 wallets, a sign of bot or wash trading.",
+      headline: "12,500 buys came from 1,100 wallets",
+      why: "Wallets that each buy many times are usually bots, and their trades can inflate the volume.",
     });
-    expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 27164, buyers: 567 } } } }))!.value).toBe("48/wallet");
+    expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 27164, buyers: 567 } } } }))).toMatchObject({
+      severity: "warn",
+      title: "Many buys per wallet",
+      value: "48/wallet",
+      detail: "In its main pool, 27,164 buys in 24 hours came from only 567 wallets, a sign of bot or wash trading.",
+      headline: "27,164 buys came from only 567 wallets",
+      why: S.WHY.unique_buyers,
+    });
+    expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 500, buyers: 1 } } } }))).toMatchObject({
+      value: "500/wallet",
+      detail: "In its main pool, 500 buys in 24 hours came from only 1 wallet, a sign of bot or wash trading.",
+      headline: "500 buys came from only 1 wallet",
+    });
     expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 120000, buyers: 100 } } } }))!.value).toBe("1,200/wallet");
     // No wallet reported: no number rather than "Infinity/wallet".
     expect(S.uniqueBuyers(facts({ pool: { transactions: { h24: { buys: 500, buyers: 0 } } } }))).toMatchObject({ severity: "warn", value: null });
@@ -879,8 +976,9 @@ describe("combination rules", () => {
   });
 
   it("every signal carries a why without forbidden words", () => {
-    const f = facts({ info: { mint_authority: "yes", launchpad_details: { completed: false, graduation_percentage: 10 } }, pool: { transactions: { h1: { buys: 5, sells: 30 }, h24: { buys: 1000, buyers: 10 } } } });
+    const f = facts({ dex: "pump-fun", info: { mint_authority: "yes", launchpad_details: { completed: false, graduation_percentage: 10 } }, pool: { transactions: { h1: { buys: 5, sells: 30 }, h24: { buys: 1000, buyers: 10 } } } });
     const out = computeSignals(f, "full");
+    expect(out.find((x) => x.id === "bonding_curve")).toBeDefined();
     expect(out.length).toBeGreaterThan(8);
     for (const x of out) {
       expect(x.why, x.id).toMatch(/\w/);

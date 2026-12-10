@@ -108,7 +108,7 @@ describe("verdict levels on recorded CoinGecko data", () => {
     expect(body.market.mainPool.dex).toBe("pump-fun");
     // The creator dumped right after launch (-88% in every window): the crash speaks first.
     expect(sev(body, "price_crash")).toBe("danger");
-    expect(body.verdict.headline).toBe("Price down 88% in 6 hours");
+    expect(body.verdict.headline).toBe("Price down 88% in 1 hour");
   });
 
   it("drained PumpSwap pool: liquidity removal leads the headline", async () => {

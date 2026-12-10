@@ -12,7 +12,7 @@ import type {
 import { ageShort, num, pctShort, ratioShort, usdShort } from "../lib/num";
 import type { CoinMeta } from "./coins";
 import { famousBorrowed, issuerPrefixed } from "./famous";
-import { exitImpactPct, payoutPools, realReserveUsd, saneTotalUsd, sellImpactPct, type PoolView } from "./pools";
+import { exitImpactPct, PAYOUT_MINTS, payoutPools, realReserveUsd, saneTotalUsd, sellImpactPct, type PoolView } from "./pools";
 import type { RichSignal, Severity, SignalId } from "./types";
 
 export type InfoAttrs = TokenInfoResponse["data"]["attributes"];
@@ -34,6 +34,11 @@ export interface Facts {
   liquidityEvents: LiquidityEventsResponse | null;
   /** v1.2: CoinGecko coin (rank, categories) of a listed token, when it had to be looked up. */
   coin?: CoinMeta | null;
+  /**
+   * The coin record was needed but CoinGecko could not answer now (the snapshot's `missing` has `coin:...`), so
+   * `coin` is null without meaning "no categories": whether the token is issuer-backed is not known.
+   */
+  coinMissing?: boolean;
   /** v1.2: well-known coin sharing this token's ticker or name; undefined = not checked, null = none. */
   lookalike?: Lookalike | null;
   /** v1.2: hourly closes of the last 7 days, oldest first (full depth). */
@@ -85,7 +90,7 @@ export const T = {
   poolHolderMatch: { pts: 1, ratio: 0.1 },
   // v1.2. Almost nobody sells: a honeypot or a wallet-limited token (sellers per buyer, main pool, 24 h).
   fewSellers: { minBuyers: 100, warnRatio: 0.35, dangerRatio: 0.2 },
-  // v1.2. Fall of the main pool's price within 24 h (or 6 h), not-established tokens.
+  // v1.2. Fall of the main pool's price within 24 h, 6 h or 1 h, not-established tokens.
   priceCrashPct: { warn: -50, danger: -80 },
   // v1.2. Last hourly close below the highest close of the last 7 days (full depth).
   drawdownPct: { warn: 75, danger: 90 },
@@ -164,9 +169,11 @@ export function isTokenizedAsset(f: Facts): boolean {
 
 /**
  * Contract v1.1/v1.2: CoinGecko-listed or `gtVerified`, with a main pool at least 30 days old or a CoinGecko
- * rank within the top 1000; or a main pool older than 180 days holding at least $1M.
+ * rank within the top 1000; or a main pool older than 180 days holding at least $1M. Wrapped SOL, USDC and USDT (the
+ * settlement assets other tokens are quoted in) always are: the pools listed for them are other tokens' pools.
  */
 export function isEstablished(f: Facts): boolean {
+  if (PAYOUT_MINTS.has(f.mint)) return true;
   const age = mainPoolAgeDays(f);
   if (isListed(f)) {
     if (age !== null && age >= ESTABLISHED_LISTED.minPoolAgeDays) return true;
@@ -177,10 +184,18 @@ export function isEstablished(f: Facts): boolean {
   return !!p && age !== null && age >= ESTABLISHED_POOL.minAgeDays && p.reserveUsd >= ESTABLISHED_POOL.minReserveUsd;
 }
 
-/** Still trading on a launchpad bonding curve (pump.fun and the like). */
+/** Regular DEXes: a token whose main pool trades on one of these has left its launchpad curve. */
+const AMM_DEX = /^(pumpswap|raydium|raydium-clmm|raydium-cp-swap|orca|meteora)$/;
+
+/**
+ * Still trading on a launchpad bonding curve (pump.fun and the like): its main pool is one, or the launchpad says
+ * the curve is not completed. That flag can outlive a graduation (AU79 and BITPE on PumpSwap, wifout on Raydium
+ * still read `completed: false`), so it does not count once the main pool is on a regular DEX.
+ */
 export function onBondingCurve(f: Facts): boolean {
+  if (f.mainPool?.bondingCurve) return true;
   const lp = f.info?.launchpad_details ?? f.token.launchpad_details;
-  return lp?.completed === false || f.mainPool?.bondingCurve === true;
+  return lp?.completed === false && !(f.mainPool && AMM_DEX.test(f.mainPool.dex));
 }
 
 /**
@@ -470,18 +485,28 @@ function basePriceChange(f: Facts, w: "h1" | "h6" | "h24"): number | null {
   return num(p.attrs.price_change_percentage?.[w]);
 }
 
-/** v1.2: a not-established token whose price collapsed within 24 hours (or 6). */
+/**
+ * v1.2: a not-established token whose price collapsed within 24 hours, 6 hours or the last hour (a crash right
+ * after a pump: PQC was -76% in the hour and still +63% on the day). The worst of the three windows is reported,
+ * the shortest of those that tie.
+ */
 export function priceCrash(f: Facts): RichSignal | null {
   if (isEstablished(f)) return null;
-  const changes = [basePriceChange(f, "h24"), basePriceChange(f, "h6")].filter((x): x is number => x !== null);
+  const h6 = basePriceChange(f, "h6");
+  const h1 = basePriceChange(f, "h1");
+  const changes = [basePriceChange(f, "h24"), h6, h1].filter((x): x is number => x !== null);
   if (!changes.length) return null;
   const worst = Math.min(...changes);
   if (worst > T.priceCrashPct.warn) return null;
   const v = `-${pctShort(-worst)}`;
-  const span = worst === basePriceChange(f, "h6") ? "6 hours" : "24 hours";
+  // Windows that tie name the shortest: a pool younger than an hour reports one change in all three.
+  const span = worst === h1 ? "1 hour" : worst === h6 ? "6 hours" : "24 hours";
   const detail = `The price fell ${pctShort(-worst)} in ${span}.`;
   if (worst <= T.priceCrashPct.danger) return sig("price_crash", "danger", "Price crashed", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
-  return sig("price_crash", "warn", "Price falling hard", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
+  // A price that halved says more than who bought and sold: among warnings it speaks before few_sellers. Clients
+  // keep their own copy of the headline order, which does not know that, so this headline quotes the value as it is
+  // ("-76%", as price_spike does): they look for the signal a headline is about by its title or its value first.
+  return { ...sig("price_crash", "warn", "Price falling hard", detail, v, SRC.topPools, `Price ${v} in ${span}`), headlineBefore: "few_sellers" };
 }
 
 /**
@@ -513,13 +538,21 @@ export function fewSellers(f: Facts): RichSignal | null {
       : f.mainPool && pool.dex === f.mainPool.dex
         ? `another ${dexName(pool.dex)} pool, where most wallets buy,`
         : `its most active pool (${dexName(pool.dex)})`;
-  const headline = `${b} buyers but only ${sl} sellers in 24h`;
-  if (ratio < T.fewSellers.warnRatio) {
+  const sellersWord = sellers === 1 ? "seller" : "sellers";
+  if (ratio < T.fewSellers.dangerRatio) {
     const detail = `${b} wallets bought in ${where} in 24 hours, only ${sl} sold.`;
-    return sig("few_sellers", ratio < T.fewSellers.dangerRatio ? "danger" : "warn", "Few sellers", detail, v, SRC.topPools, headline);
+    return sig("few_sellers", "danger", "Few sellers", detail, v, SRC.topPools, `${b} buyers but only ${sl} ${sellersWord} in 24h`);
+  }
+  if (ratio < T.fewSellers.warnRatio) {
+    // The warn band (a seller for every 3 to 5 buyers) is a plain count: hundreds of sellers are not "almost nobody".
+    const detail = `${b} wallets bought in ${where} in 24 hours, ${sl} sold.`;
+    return { ...sig("few_sellers", "warn", "Fewer sellers than buyers", detail, v, SRC.topPools, `${sl} ${sellersWord} for ${b} buyers in 24h`), why: FEW_SELLERS_WARN_WHY };
   }
   return sig("few_sellers", "ok", "Buyers and sellers both active", `${b} wallets bought and ${sl} sold in ${where} in 24 hours.`, v, SRC.topPools);
 }
+
+/** Why of `few_sellers` in its warn band; the danger band keeps `WHY.few_sellers`. */
+const FEW_SELLERS_WARN_WHY = "Far more wallets buying than selling can mean selling is restricted; it is also common in a token's first hours.";
 
 /** v1.2: a pool of this token claims a reserve its other side and its trading cannot back. */
 export function fakeLiquidity(f: Facts): RichSignal | null {
@@ -1066,20 +1099,29 @@ export function uniqueBuyers(f: Facts): RichSignal | null {
   if (ratio >= T.uniqueBuyers.warnRatio) return null;
   // v1.4 wording: buys per wallet as a count ("24/wallet"), not a bare ratio; no number when no wallet is reported.
   const v = buyers > 0 ? `${count(buys / buyers)}/wallet` : null;
+  const wallets = `${count(buyers)} wallet${buyers === 1 ? "" : "s"}`;
   // v1.4: for established and issuer-backed tokens (capped to info) the text is neutral: aggregators and bots route
   // most of their trades, which is not wash trading.
   if (isEstablished(f) || isIssuerBacked(f))
-    return sig("unique_buyers", "warn", "Many buys per wallet", `In its main pool, the ${count(buys)} buys in 24 hours came from ${count(buyers)} wallets; aggregators and bots route many trades.`, v, SRC.topPools, `${count(buys)} buys came from ${count(buyers)} wallets`);
-  return sig(
+    return sig("unique_buyers", "warn", "Many buys per wallet", `In its main pool, the ${count(buys)} buys in 24 hours came from ${wallets}; aggregators and bots route many trades.`, v, SRC.topPools, `${count(buys)} buys came from ${wallets}`);
+  // A thousand wallets or more are not "only" a few, nor a "handful": the same fact in plain words.
+  const many = buyers >= MANY_BUYERS;
+  const from = many ? wallets : `only ${wallets}`;
+  const s = sig(
     "unique_buyers",
     "warn",
-    "Few distinct buyers",
-    `In its main pool, ${count(buys)} buys in 24 hours came from only ${count(buyers)} wallets, a sign of bot or wash trading.`,
+    "Many buys per wallet",
+    `In its main pool, ${count(buys)} buys in 24 hours came from ${from}, a sign of bot or wash trading.`,
     v,
     SRC.topPools,
-    `${count(buys)} buys came from only ${count(buyers)} wallets`,
+    `${count(buys)} buys came from ${from}`,
   );
+  return many ? { ...s, why: MANY_BUYERS_WHY } : s;
 }
+
+/** `unique_buyers`: from this many buying wallets the text drops "only" and the "handful of wallets" why. */
+const MANY_BUYERS = 1_000;
+const MANY_BUYERS_WHY = "Wallets that each buy many times are usually bots, and their trades can inflate the volume.";
 
 // ---------------------------------------------------------------- full-depth signals (Analyst)
 
@@ -1244,7 +1286,10 @@ export function lpUnlocked(f: Facts): RichSignal | null {
 
 /** v1.2 (full depth): last hourly close far below the highest close of the last 7 days. */
 export function drawdown(f: Facts): RichSignal | null {
-  const closes = f.closes;
+  // Candles exist only for hours with trades, so the last 168 of a thinly traded token reach back weeks: keep the
+  // last 7 days (timestamps are unix seconds), and say nothing when too few are left.
+  const since = f.now - DRAWDOWN_SPAN_MS;
+  const closes = f.closes?.filter(([t]) => t * 1000 >= since);
   if (isEstablished(f) || !closes || closes.length < 6) return null;
   // The first candle often opens at a launchpad or migration price; leave it out.
   const body = closes.slice(1).filter(([, c]) => c > 0);
@@ -1269,6 +1314,8 @@ export function drawdown(f: Facts): RichSignal | null {
 /** `drawdown` pass titles: under 20% "near" the peak, 20–50% "below", 50% up to the warn line "well below". */
 const DRAWDOWN_NEAR_PCT = 20;
 const DRAWDOWN_WELL_BELOW_PCT = 50;
+/** `drawdown` looks at the closes of the last 7 days. */
+const DRAWDOWN_SPAN_MS = 7 * 86_400_000;
 
 export function holdersTrend(f: Facts): RichSignal | null {
   const list = f.holdersChart?.data?.attributes?.token_holders_list;
@@ -1302,9 +1349,24 @@ export function holdersTrend(f: Facts): RichSignal | null {
     return sig("holders_trend", "warn", "Holders leaving", `Holder count fell ${pctShort(-ch24)} in 24 hours while the price held.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
   if (ch24 <= T.holdersTrend24hPct.warn)
     return sig("holders_trend", "warn", "Holders leaving", `Holder count fell ${pctShort(-ch24)} in 24 hours.`, signed(ch24), SRC.holdersChart, `Holder count fell ${pctShort(-ch24)} in 24 hours`);
-  const word = ch7 >= 0 ? "rose" : "fell";
-  return sig("holders_trend", "ok", ch7 >= 0 ? "Holders growing" : "Holders stable", `Holder count ${word} ${pctShort(Math.abs(ch7))} over ${spanDays(last[0] - first[0])}.`, signed(ch7), SRC.holdersChart);
+  // The pass title follows the change over the whole span as shown: a 10% fall over a week is not "stable", nor is
+  // +0.02% "growing".
+  const span = spanDays(last[0] - first[0]);
+  const shown = Math.sign(ch7) * shownPct(Math.abs(ch7));
+  if (shown === 0) return sig("holders_trend", "ok", "Holders stable", `Holder count was unchanged over ${span}.`, "0%", SRC.holdersChart);
+  const title =
+    shown >= HOLDERS_GROWING_PCT ? "Holders growing" : shown <= HOLDERS_FALLEN_PCT ? "Holders declining" : shown <= HOLDERS_DECLINING_PCT ? "Holders slowly declining" : "Holders stable";
+  return sig("holders_trend", "ok", title, `Holder count ${ch7 >= 0 ? "rose" : "fell"} ${pctShort(Math.abs(ch7))} over ${span}.`, signed(ch7), SRC.holdersChart);
 }
+
+/**
+ * `holders_trend` pass titles, on the change over the whole span: "growing" from +1%, "slowly declining" from -2%
+ * down, and plain "declining" from -20% down (a token that lost a fifth of its holders earlier in the span and then
+ * flattened passes on its last 24 hours, but that fall was not slow).
+ */
+const HOLDERS_GROWING_PCT = 1;
+const HOLDERS_DECLINING_PCT = -2;
+const HOLDERS_FALLEN_PCT = -20;
 
 function spanDays(ms: number): string {
   const d = Math.max(1, Math.round(ms / 86_400_000));

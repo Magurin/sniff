@@ -86,7 +86,10 @@ export interface VerdictResponse {
     depth: Depth;
     /** v1.2: a core CoinGecko call (token info, coin listing) failed and some checks were skipped. */
     partial: boolean;
-    /** v1.2, full depth only: the level the fast check gives on the same data (never above `level`). */
+    /**
+     * v1.2, full depth only: the level the fast check gives on the same data (never above `level`). Absent when
+     * `level` was raised from NO_RED_FLAGS only because the verdict is partial.
+     */
     fastLevel?: Level;
   };
   signals: Signal[];
