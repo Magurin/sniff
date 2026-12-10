@@ -73,7 +73,8 @@ listRoutes.get("/search", async (c) => {
 
   // As for discover: fetches stop where cache writes do, and the answer's write is held back while it is graded, so
   // `search:{q}` is always saved and the next request for it costs one read.
-  const b = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true }).s;
+  const budget = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true });
+  const b = budget.s;
   const release = holdBack(s, 1);
   let body: { q: string; items: SearchItem[]; attribution: typeof ATTRIBUTION };
   try {
@@ -84,7 +85,9 @@ listRoutes.get("/search", async (c) => {
   } finally {
     release();
   }
-  await s.cache.put(key, body, TTL.search);
+  // Out of subrequests before every match was graded (a cold search on the Free plan): the answer is kept only briefly,
+  // so the next request, which finds most of its verdicts cached (60 s), grades the rest instead of serving it for 5 min.
+  await s.cache.put(key, body, budget.refused() > 0 ? TTL.partial : TTL.search);
   return c.json(body);
 });
 
@@ -100,11 +103,9 @@ listRoutes.post("/watch/check", async (c) => {
     throw new ApiError("BAD_REQUEST", "mints must be an array of base58 Solana addresses.");
   const mints = [...new Set(raw.map((m: string) => m.trim()))];
   if (mints.length < 1 || mints.length > WATCH_MAX) throw new ApiError("BAD_REQUEST", `mints must hold 1 to ${WATCH_MAX} unique addresses.`);
-  // Fetches stop where cache writes do, and the list's one write (its entries, see `watchSetKey`) is held back until
-  // the verdicts are in, so what this check computed is always saved for the next one.
-  const s = c.var.services;
-  const b = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true }).s;
-  const items = await watchCheck(b, mints, { release: holdBack(s, 1) });
+  // Fetches stop where cache writes do; watchCheck holds back the writes of the list's entries (see `watchSetKeys`)
+  // until the verdicts are in, so what this check computed is always saved for the next one.
+  const items = await watchCheck(withBudget(c.var.services, SUBREQUEST_BUDGET, { cacheWrites: true }).s, mints);
   return c.json({ items, attribution: { ...ATTRIBUTION } });
 });
 

@@ -573,14 +573,16 @@ describe("POST /v1/watch/check", () => {
     expect(WATCH_STALE_SEC).toBe(3600);
     const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 12);
-    await check(h, mints); // 10 graded
+    const first = await check(h, mints); // 10 graded
+    const firstTen = first.body.items.filter((i: any) => i.level !== null).map((i: any) => i.mint);
+    expect(firstTen).toHaveLength(10);
     h.clock.now += 20 * 60_000;
-    await check(h, mints); // the last 2
-    h.clock.now += 41 * 60_000; // first 10 are now 61 min old, last 2 are 41 min old
+    await check(h, mints); // the other 2
+    h.clock.now += 41 * 60_000; // the first 10 are now 61 min old, the other 2 are 41 min old
     h.cg.calls.length = 0;
     await check(h, mints);
     const recomputed = tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
-    expect(recomputed.sort()).toEqual(mints.slice(0, 10).sort());
+    expect(recomputed.sort()).toEqual(firstTen.sort());
   });
 
   it("past the per-request cap, a mint returns its last known level (null only when never computed)", async () => {
@@ -622,7 +624,9 @@ describe("POST /v1/watch/check", () => {
   it("tokens/multi down: fresh verdicts are returned as they are, missing ones still computed", async () => {
     const h = watchHarness(undefined, PAID);
     const mints = WATCH_MINTS.slice(0, 12);
-    await check(h, mints); // 10 graded, the last 2 past the per-request cap
+    const first = await check(h, mints); // 10 graded, 2 past the per-request cap
+    const missing = first.body.items.filter((i: any) => i.level === null).map((i: any) => i.mint);
+    expect(missing).toHaveLength(2);
     h.clock.now += 600_000;
     h.cg.fail.tokens_multi = 500;
     h.cg.calls.length = 0;
@@ -630,7 +634,7 @@ describe("POST /v1/watch/check", () => {
     expect(status).toBe(200);
     expect(body.items.every((i: any) => i.level !== null)).toBe(true);
     const recomputed = tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
-    expect(recomputed.sort()).toEqual(mints.slice(10).sort());
+    expect(recomputed.sort()).toEqual(missing.sort());
   });
 
   it("a mint CoinGecko does not know: level null, not looked up again within 1 h", async () => {

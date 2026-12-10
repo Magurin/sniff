@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SUBREQUEST_LIMIT, MemoryEdgeStore, WRITE_RESERVE } from "../src/lib/cache";
-import { WATCH_RECOMPUTE_MAX, watchSetKey } from "../src/lists/watch";
+import { WATCH_RECOMPUTE_MAX, WATCH_SHARDS, watchSetKeys } from "../src/lists/watch";
 import { FIXTURES, harness, TEST_RPC } from "./helpers";
 
 const WATCH_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_WATCH"), "utf8").trim());
@@ -71,10 +71,15 @@ describe("POST /v1/watch/check on the Free plan", () => {
       expect(body.items.map((x: any) => x.mint)).toEqual(mints);
       const at = `check ${i + 1}`;
       expect(h.cg.calls.length + h.rpc.calls.length + ops.length, at).toBeLessThanOrEqual(MAX_PER_REQUEST);
-      // The list's entries: one read, and one write whenever something was recomputed. No per-mint keys.
-      expect(ops.filter((o) => o.key.startsWith("watch")).map((o) => `${o.op} ${o.key}`), at).toEqual(
-        nulls.at(-1) === 0 ? [`match ${watchSetKey(mints)}`] : [`match ${watchSetKey(mints)}`, `put ${watchSetKey(mints)}`],
-      );
+      // The list's entries: one read per shard, and a write for each shard something was recomputed in. No per-mint keys.
+      const keys = [...watchSetKeys(mints).keys()].sort();
+      expect(keys).toHaveLength(WATCH_SHARDS);
+      const watchOps = ops.filter((o) => o.key.startsWith("watch"));
+      expect(watchOps.filter((o) => o.op === "match").map((o) => o.key).sort(), at).toEqual(keys);
+      const puts = watchOps.filter((o) => o.op === "put").map((o) => o.key);
+      expect(puts.every((k) => keys.includes(k)) && new Set(puts).size === puts.length, at).toBe(true);
+      if (nulls.at(-1) === 0) expect(puts, at).toEqual([]);
+      else expect(puts.length, at).toBeGreaterThan(0);
       nulls.push(body.items.filter((x: any) => x.level === null).length);
       clock.now += 5 * 60_000;
     }
@@ -99,12 +104,16 @@ describe("POST /v1/watch/check on the Free plan", () => {
 
   it("the order of the mints does not matter: the same list reads the same entries", async () => {
     const mints = WATCH_MINTS.slice(0, 6);
-    expect(watchSetKey(mints)).toBe(watchSetKey([...mints].reverse()));
-    expect(watchSetKey(mints)).not.toBe(watchSetKey(mints.slice(1)));
+    const keys = (ms: string[]) => [...watchSetKeys(ms).keys()].sort();
+    expect(keys(mints)).toEqual(keys([...mints].reverse()));
+    // Dropping a mint changes the key of its own shard only (or drops it, when it was the shard's only mint).
+    expect(keys(mints).filter((k) => keys(mints.slice(1)).includes(k))).toHaveLength(keys(mints).length - 1);
     const clock = { now: WATCH_NOW };
     const edge = new MemoryEdgeStore(() => clock.now);
-    await isolate(edge, clock.now).post("/v1/watch/check", { mints });
-    clock.now += 60_000;
+    for (let i = 0; i < 2; i++) {
+      await isolate(edge, clock.now).post("/v1/watch/check", { mints });
+      clock.now += 60_000;
+    }
     const h = isolate(edge, clock.now);
     const body = (await (await h.post("/v1/watch/check", { mints: [...mints].reverse() })).json()) as any;
     expect(body.items.every((x: any) => x.level !== null)).toBe(true);
@@ -112,28 +121,65 @@ describe("POST /v1/watch/check on the Free plan", () => {
     expect(h.cg.calls).toHaveLength(1);
   });
 
+  it("adding a token to a filled list resets only its shard: every other token keeps its level", async () => {
+    const mints = WATCH_MINTS.slice(0, 49);
+    const clock = { now: WATCH_NOW };
+    const edge = new MemoryEdgeStore(() => clock.now);
+    for (let i = 0; i < Math.ceil(mints.length / 5) + 1; i++) {
+      await isolate(edge, clock.now).post("/v1/watch/check", { mints });
+      clock.now += 5 * 60_000;
+    }
+    const added = WATCH_MINTS[49]!;
+    const longer = [...mints, added];
+    const shardOf = new Map([...watchSetKeys(longer)].flatMap(([key, ms]) => ms.map((m) => [m, key] as const)));
+    const reset = longer.filter((m) => shardOf.get(m) === shardOf.get(added));
+    expect(reset.length).toBeLessThan(longer.length / 2);
+
+    const h = isolate(edge, clock.now);
+    const body = (await (await h.post("/v1/watch/check", { mints: longer })).json()) as any;
+    // Tokens outside the new token's shard answer from their entries; only that shard's are recomputed (a few per check).
+    expect(body.items.filter((x: any) => x.level === null && shardOf.get(x.mint) !== shardOf.get(added))).toEqual([]);
+    const recomputed = h.cg.calls.filter((u) => /\/tokens\/[^/]+\?/.test(u)).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]);
+    expect(recomputed.length).toBeGreaterThan(0);
+    expect(recomputed.every((m) => reset.includes(m!))).toBe(true);
+  });
+
   it("with room to spare (cached verdicts), up to the per-request cap is recomputed", async () => {
     const mints = WATCH_MINTS.slice(0, 12);
     const clock = { now: WATCH_NOW };
     const edge = new MemoryEdgeStore(() => clock.now);
-    // One warm isolate: the verdicts the first checks computed are still in its memory (60 s).
+    // One warm isolate: these tokens' verdicts were just opened, so they are still in its memory (60 s).
     const h = isolate(edge, clock.now);
-    for (let i = 0; i < 3; i++) await h.post("/v1/watch/check", { mints });
-    // Another list of the same tokens has no entries yet: every mint is due, but its verdict costs no subrequest.
-    const other = mints.slice(1);
+    for (const m of mints) expect((await h.get(`/v1/token/${m}/verdict?depth=fast`)).status).toBe(200);
+    // A watchlist of them has no entries yet: every mint is due, but its verdict costs no subrequest.
     const before = h.cg.calls.length;
-    const body = (await (await h.post("/v1/watch/check", { mints: other })).json()) as any;
+    const body = (await (await h.post("/v1/watch/check", { mints })).json()) as any;
     expect(h.cg.calls.length - before).toBe(1);
     expect(body.items.filter((x: any) => x.level !== null)).toHaveLength(WATCH_RECOMPUTE_MAX);
   });
 });
 
 describe("GET /v1/search on the Free plan", () => {
-  it("a cold search stays within 50 subrequests and saves its answer", async () => {
-    const edge = new MemoryEdgeStore(() => V12_NOW);
-    const ops = recordEdge(edge);
-    const h = harness({ overrides: { edge } });
+  /** `symbol|name -> level` and `symbol|name -> look-alike of` of a search answer. */
+  const levels = (body: any) => Object.fromEntries(body.items.map((x: any) => [`${x.symbol}|${x.name}`, x.level]));
+  const marks = (body: any) => Object.fromEntries(body.items.filter((x: any) => x.lookalikeOf).map((x: any) => [`${x.symbol}|${x.name}`, x.lookalikeOf.symbol]));
+  /** q=wif with room for every verdict (Workers Paid), for comparison. */
+  async function paid() {
+    const h = harness({ env: { SUBREQUEST_LIMIT: "1000" } });
     h.clock.now = V12_NOW;
+    return (await (await h.get("/v1/search?q=wif")).json()) as any;
+  }
+
+  it("a cold search stays within 50 subrequests, grades every look-alike and saves its answer", async () => {
+    const clock = { now: V12_NOW };
+    const edge = new MemoryEdgeStore(() => clock.now);
+    const ops = recordEdge(edge);
+    const at = (now: number) => {
+      const h = harness({ overrides: { edge } });
+      h.clock.now = now;
+      return h;
+    };
+    const h = at(clock.now);
     const r = await h.get("/v1/search?q=wif");
     expect(r.status).toBe(200);
     const body = (await r.json()) as any;
@@ -142,14 +188,40 @@ describe("GET /v1/search on the Free plan", () => {
     // The real token is graded first-hand even on a cold, budget-bound search.
     expect(body.items[0]).toMatchObject({ symbol: "$WIF", lookalikeOf: null });
     expect(body.items[0].level).not.toBeNull();
+    // Exact matches and look-alikes are graded first, so the ones the budget leaves out are never copies of $WIF: the
+    // same look-alikes are marked as with room for every verdict, each with a level ("WIF" wifofwallstreet: DANGER).
+    const full = await paid();
+    expect(marks(body)).toEqual(marks(full));
+    expect(Object.keys(marks(body)).length).toBeGreaterThanOrEqual(6);
+    expect(body.items.filter((x: any) => x.lookalikeOf && x.level === null)).toEqual([]);
+    expect(levels(body)["WIF|wifofwallstreet"]).toBe(levels(full)["WIF|wifofwallstreet"]);
+    expect(levels(body)["PWC|pepe wif cig"]).toBe(levels(full)["PWC|pepe wif cig"]);
+    const ungraded = Object.keys(levels(full)).filter((k) => levels(full)[k] !== null && levels(body)[k] === null);
+    expect(ungraded.length).toBeGreaterThan(0); // what the Free plan's budget left for later: loose matches only
 
     // The next request, in another isolate, is one Cache API read.
-    const h2 = harness({ overrides: { edge } });
-    h2.clock.now = V12_NOW + 60_000;
+    clock.now += 20_000;
+    let h2 = at(clock.now);
     ops.length = 0;
     const again = (await (await h2.get("/v1/search?q=WIF")).json()) as any;
     expect(h2.cg.calls).toHaveLength(0);
     expect(ops).toEqual([{ op: "match", key: "search:wif" }]);
     expect(again.items.map((x: any) => x.mint)).toEqual(body.items.map((x: any) => x.mint));
+
+    // An answer the budget cut short is kept only TTL.partial (30 s): the rebuild after it finds the verdicts graded
+    // so far still cached (60 s), grades the rest, and that complete answer is kept the full TTL.search.
+    clock.now += 15_000;
+    h2 = at(clock.now);
+    ops.length = 0;
+    const rebuilt = (await (await h2.get("/v1/search?q=wif")).json()) as any;
+    expect(h2.cg.calls.length + ops.length).toBeLessThanOrEqual(MAX_PER_REQUEST);
+    expect(levels(rebuilt)).toEqual(levels(full));
+    expect(marks(rebuilt)).toEqual(marks(full));
+    clock.now += 200_000;
+    h2 = at(clock.now);
+    ops.length = 0;
+    await h2.get("/v1/search?q=wif");
+    expect(h2.cg.calls).toHaveLength(0);
+    expect(ops).toEqual([{ op: "match", key: "search:wif" }]);
   });
 });
