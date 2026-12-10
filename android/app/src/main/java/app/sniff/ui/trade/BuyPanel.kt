@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictLevel
-import app.sniff.trade.MintCheck
+import app.sniff.trade.Broadcast
 import app.sniff.trade.TxCheck
 import app.sniff.trade.formatPercent
 import app.sniff.trade.worstCaseOutUi
@@ -173,9 +173,13 @@ private fun BuyForm(
             Text(it.title + ". " + it.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.padding(top = 8.dp))
         }
     } else {
-        val awaiting = state.stage == TxStage.AwaitingWallet
+        val awaiting = state.stage == TxStage.AwaitingWallet || state.stage == TxStage.Sending
         PrimaryButton(
-            text = if (awaiting) "Confirm in your wallet" else "Buy for ${state.lamports?.let(Format::sol) ?: "—"} SOL",
+            text = when (state.stage) {
+                TxStage.AwaitingWallet -> "Confirm in your wallet"
+                TxStage.Sending -> "Sending to Solana…"
+                else -> "Buy for ${state.lamports?.let(Format::sol) ?: "—"} SOL"
+            },
             onClick = onBuy,
             modifier = Modifier.fillMaxWidth().testTag("buyConfirm"),
             enabled = state.canBuy,
@@ -282,15 +286,26 @@ internal fun QuoteFacts(quote: SwapOrderResponse) {
     QuoteRow("Fee", formatPercent(BigDecimal(quote.feeBps).movePointLeft(2).toPlainString()))
 }
 
-/** The pre-sign check result, e.g. "Checked: pays from your wallet, buys BONK". */
+/**
+ * The pre-sign check result: green when Solana's dry run confirmed the balance changes
+ * ("Simulated on Solana: ..."), muted when only the static checks ran. Notes when the wallet sends.
+ */
 @Composable
 internal fun CheckLine(check: TxCheck, symbol: String) {
-    val full = check.feePayerIsWallet && check.mint == MintCheck.SEEN
-    val color = if (full) SniffTheme.colors.noRedFlags else SniffTheme.colors.muted
+    val color = if (check.simulated) SniffTheme.colors.noRedFlags else SniffTheme.colors.muted
     Row(Modifier.fillMaxWidth().padding(top = 10.dp).testTag("preSignCheck"), verticalAlignment = Alignment.Top) {
         Icon(SniffIcons.Check, null, Modifier.size(16.dp).padding(top = 2.dp), tint = color)
         Spacer(Modifier.width(6.dp))
-        Text(check.summary(symbol), style = MaterialTheme.typography.bodySmall, color = color)
+        Column {
+            Text(check.summary(symbol), style = MaterialTheme.typography.bodySmall, color = color)
+            if (check.broadcast == Broadcast.WALLET) {
+                Text(
+                    "Your wallet will send this swap itself (it can't sign without sending).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SniffTheme.colors.muted,
+                )
+            }
+        }
     }
 }
 

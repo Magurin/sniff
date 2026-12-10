@@ -36,7 +36,7 @@ data class WalletUiState(
     /** "AbCd…WxYz" for compact display. */
     val shortAddress: String? get() = session?.address?.let(::shortenAddress)
 
-    /** False means the buy button should show [WalletMessages.CANT_SIGN_SWAPS] instead of trading. */
+    /** False: the wallet can only sign-and-send, so only single-signer routes can be traded (trade/BroadcastPlan). */
     val canSignSwaps: Boolean get() = session?.supportsSignTransactions == true
 }
 

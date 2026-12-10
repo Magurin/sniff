@@ -33,8 +33,11 @@ interface TradeActions {
     /** Preview of a buy: SOL pre-check, Jupiter order, pre-sign check. Needs a connected wallet. */
     suspend fun quote(mint: String, lamports: Long): BuyQuote
 
-    /** Signs the last quote shown for this mint and amount (re-quotes if it expired) → execute. */
-    suspend fun buy(host: ComponentActivity, mint: String, lamports: Long): BuyResult
+    /**
+     * Signs the last quote shown for this mint and amount (re-quotes if it expired) → execute.
+     * [onSigned] runs once the wallet has signed, while the swap is being sent and confirmed.
+     */
+    suspend fun buy(host: ComponentActivity, mint: String, lamports: Long, onSigned: () -> Unit = {}): BuyResult
 
     /** What the connected wallet holds of [mint]. */
     suspend fun holding(mint: String): TokenBalance
@@ -43,7 +46,7 @@ interface TradeActions {
     suspend fun quoteSell(mint: String, amountRaw: BigInteger): SellQuote
 
     /** Signs the last sell quote shown for this mint and amount (re-quotes if it expired) → execute. */
-    suspend fun sell(host: ComponentActivity, mint: String, amountRaw: BigInteger): SellResult
+    suspend fun sell(host: ComponentActivity, mint: String, amountRaw: BigInteger, onSigned: () -> Unit = {}): SellResult
 
     /** Nonce → signed message → /flags. */
     suspend fun vote(host: ComponentActivity, mint: String, vote: Vote): FlagResponse
@@ -65,11 +68,11 @@ class DefaultTradeActions(
     override suspend fun quote(mint: String, lamports: Long): BuyQuote =
         trade.quoteBuy(mint, lamports).also { lastQuote = it }
 
-    override suspend fun buy(host: ComponentActivity, mint: String, lamports: Long): BuyResult {
+    override suspend fun buy(host: ComponentActivity, mint: String, lamports: Long, onSigned: () -> Unit): BuyResult {
         val cached = lastQuote?.takeIf { it.mint == mint && it.lamports == lamports && !it.isStale(clock()) }
         val q = cached ?: trade.quoteBuy(mint, lamports)
         lastQuote = null // A Jupiter order is single-use.
-        return trade.executeBuy(host, q)
+        return trade.executeBuy(host, q, onSigned)
     }
 
     override suspend fun holding(mint: String): TokenBalance = trade.holding(mint)
@@ -77,11 +80,11 @@ class DefaultTradeActions(
     override suspend fun quoteSell(mint: String, amountRaw: BigInteger): SellQuote =
         trade.quoteSell(mint, amountRaw).also { lastSellQuote = it }
 
-    override suspend fun sell(host: ComponentActivity, mint: String, amountRaw: BigInteger): SellResult {
+    override suspend fun sell(host: ComponentActivity, mint: String, amountRaw: BigInteger, onSigned: () -> Unit): SellResult {
         val cached = lastSellQuote?.takeIf { it.mint == mint && it.amountRaw == amountRaw && !it.isStale(clock()) }
         val q = cached ?: trade.quoteSell(mint, amountRaw)
         lastSellQuote = null
-        return trade.executeSell(host, q)
+        return trade.executeSell(host, q, onSigned)
     }
 
     override suspend fun vote(host: ComponentActivity, mint: String, vote: Vote): FlagResponse =

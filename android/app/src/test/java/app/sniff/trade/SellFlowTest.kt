@@ -37,7 +37,7 @@ class SellFlowTest {
     private val amount = BigInteger.valueOf(500_000)
 
     private fun service(tokens: TokenBalanceSource = TokenBalanceSource { _, mint -> TokenBalance(mint, BigInteger.valueOf(1_000_000), 5) }) =
-        TradeService(api, FakeWallet(session()), { 0L }, tokens) { 1_000L }
+        TradeService(api, FakeWallet(session()), { 0L }, tokens, chain = FakeChain()) { 1_000L }
 
     @Test
     fun holdingComesFromRpc() = runTest {
@@ -61,7 +61,7 @@ class SellFlowTest {
         assertEquals("0.052", q.outSolUi)
         assertEquals("0.0515", q.minOutSolUi)
         assertEquals("1.5%", q.priceImpactText)
-        assertEquals("Checked: pays from your wallet, sells BONK", q.check.summary("BONK"))
+        assertEquals("Basic checks passed; simulation unavailable", q.check.summary("BONK"))
     }
 
     @Test

@@ -6,6 +6,7 @@ import app.sniff.core.model.WalletErrorKind
 import app.sniff.core.model.WalletException
 import app.sniff.core.model.WalletGateway
 import app.sniff.core.model.WalletSession
+import app.sniff.trade.TransactionSender
 import com.solanamobile.seekerconnect.DappIdentity
 import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
  * Every [WalletException] it throws carries a user-facing English message (see [WalletMessages]).
  * Owner: stream W.
  */
-class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : WalletGateway {
+class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : WalletGateway, TransactionSender {
 
     /** Render with `SeekerConnectDialogs(dialogs)` once, at the root of the UI. */
     val dialogs = SeekerConnectDialogState()
@@ -78,11 +79,11 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
     }
 
     /**
-     * Fallback for the Jupiter `/build` path only (not used: see PLAN 3.3): the wallet signs AND
+     * For wallets without `solana:signTransactions`, on single-signer routes only (trade/BroadcastPlan): the wallet signs AND
      * broadcasts. Never retry on [WalletErrorKind.SESSION_CLOSED]: the transaction may have landed.
      * Returns the raw signature.
      */
-    suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray {
+    override suspend fun signAndSendTransaction(host: ComponentActivity, transaction: ByteArray): ByteArray {
         currentSession()
         return mapErrors(WalletOperation.SIGN_AND_SEND) {
             seekerConnect.signAndSendTransactions(host, listOf(transaction)).single()

@@ -37,6 +37,9 @@ data class BuyTarget(val mint: String, val symbol: String, val level: VerdictLev
 sealed interface TxStage {
     data object Editing : TxStage
     data object AwaitingWallet : TxStage
+
+    /** The wallet signed; the swap is being sent and confirmed on Solana. */
+    data object Sending : TxStage
     data class Bought(val signature: String, val outAmountUi: String?) : TxStage
 
     /** A sell went through; [outSolUi] is what the quote promised, in SOL. */
@@ -136,7 +139,7 @@ class BuyViewModel(
         _state.update { it.copy(stage = TxStage.AwaitingWallet) }
         viewModelScope.launch {
             val stage = try {
-                val r = actions.buy(host, s.target.mint, lamports)
+                val r = actions.buy(host, s.target.mint, lamports) { _state.update { it.copy(stage = TxStage.Sending) } }
                 runCatching { onBought(s.target) }
                 TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi)
             } catch (e: Throwable) {

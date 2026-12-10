@@ -10,7 +10,7 @@ enum class TradeErrorKind {
     /** No wallet session. Show the connect button. */
     NOT_CONNECTED,
 
-    /** The wallet lacks `solana:signTransactions`; buying is not possible with it. */
+    /** The wallet can't sign this swap: no `solana:signTransactions` and no sign-and-send, or a co-signed route. */
     CANT_SIGN_SWAPS,
 
     /** Not enough SOL for amount + fees. Not an error state: show it as information. */

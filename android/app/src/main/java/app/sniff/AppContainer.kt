@@ -89,7 +89,7 @@ class AppContainer(context: Context) {
 
     val trade: TradeService by lazy {
         val rpc = SolanaRpc(okHttp)
-        TradeService(api, wallet, balances = rpc, tokens = rpc, blockHeights = rpc)
+        TradeService(api, wallet, balances = rpc, tokens = rpc, blockHeights = rpc, chain = rpc, statuses = rpc)
     }
     val notifier: VerdictNotifier by lazy { VerdictNotifier(appContext) }
 
