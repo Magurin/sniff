@@ -1354,13 +1354,19 @@ export function holdersTrend(f: Facts): RichSignal | null {
   const span = spanDays(last[0] - first[0]);
   const shown = Math.sign(ch7) * shownPct(Math.abs(ch7));
   if (shown === 0) return sig("holders_trend", "ok", "Holders stable", `Holder count was unchanged over ${span}.`, "0%", SRC.holdersChart);
-  const title = shown >= HOLDERS_GROWING_PCT ? "Holders growing" : shown <= HOLDERS_DECLINING_PCT ? "Holders slowly declining" : "Holders stable";
+  const title =
+    shown >= HOLDERS_GROWING_PCT ? "Holders growing" : shown <= HOLDERS_FALLEN_PCT ? "Holders declining" : shown <= HOLDERS_DECLINING_PCT ? "Holders slowly declining" : "Holders stable";
   return sig("holders_trend", "ok", title, `Holder count ${ch7 >= 0 ? "rose" : "fell"} ${pctShort(Math.abs(ch7))} over ${span}.`, signed(ch7), SRC.holdersChart);
 }
 
-/** `holders_trend` pass titles, on the change over the whole span: "growing" from +1%, "slowly declining" from -2% down. */
+/**
+ * `holders_trend` pass titles, on the change over the whole span: "growing" from +1%, "slowly declining" from -2%
+ * down, and plain "declining" from -20% down (a token that lost a fifth of its holders earlier in the span and then
+ * flattened passes on its last 24 hours, but that fall was not slow).
+ */
 const HOLDERS_GROWING_PCT = 1;
 const HOLDERS_DECLINING_PCT = -2;
+const HOLDERS_FALLEN_PCT = -20;
 
 function spanDays(ms: number): string {
   const d = Math.max(1, Math.round(ms / 86_400_000));

@@ -693,6 +693,10 @@ describe("full-depth signals", () => {
     // -10% over the week (never 2% in a day): not "stable".
     expect(trend([[168, 1000], [24, 905], [0, 900]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-10%", detail: "Holder count fell 10% over 7 days." });
     expect(trend([[168, 1000], [24, 985], [0, 980]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-2%" });
+    // A large fall earlier in the span that has flattened still passes on its last 24 hours, but it was not slow.
+    expect(trend([[168, 1000], [24, 811], [0, 810]])).toMatchObject({ severity: "ok", title: "Holders slowly declining", value: "-19%" });
+    expect(trend([[168, 1000], [24, 801], [0, 800]])).toMatchObject({ severity: "ok", title: "Holders declining", value: "-20%", detail: "Holder count fell 20% over 7 days." });
+    expect(trend([[168, 1000], [24, 601], [0, 600]])).toMatchObject({ severity: "ok", title: "Holders declining", value: "-40%", detail: "Holder count fell 40% over 7 days." });
     expect(trend([[168, 1000], [24, 985], [0, 981]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "-1.9%" });
     expect(trend([[168, 1000], [24, 996], [0, 995]])).toMatchObject({ severity: "ok", title: "Holders stable", value: "-0.5%", detail: "Holder count fell 0.5% over 7 days." });
     // +0.02% is not "growing".
