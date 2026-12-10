@@ -1,4 +1,3 @@
-import { CoinGeckoClient } from "../coingecko/client";
 import type { Services } from "../services";
 
 /**
@@ -32,5 +31,5 @@ export function withBudget(s: Services, max = SUBREQUEST_BUDGET): Budgeted {
     used++;
     return s.fetch(input, init);
   }) as typeof fetch;
-  return { s: { ...s, cg: new CoinGeckoClient(s.env, { fetch: f }), fetch: f }, used: () => used };
+  return { s: { ...s, cg: s.cg.withFetch(f), fetch: f }, used: () => used };
 }

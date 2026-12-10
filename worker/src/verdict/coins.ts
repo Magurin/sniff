@@ -59,6 +59,8 @@ async function mainGet<T>(s: Services, path: string): Promise<CgResult<T>> {
   const headers: Record<string, string> = { accept: "application/json" };
   headers[mode === "pro" ? "x-cg-pro-api-key" : "x-cg-demo-api-key"] = s.env.COINGECKO_API_KEY!;
   try {
+    // Main-API calls cost credits too: count them in the same daily budget as on-chain calls.
+    s.cg.budget?.take();
     const res = await s.fetch(`${MAIN_HOSTS[mode]}${path}`, { headers, signal: AbortSignal.timeout(4000) });
     if (!res.ok) return { ok: false, status: res.status, message: `HTTP ${res.status}` };
     return { ok: true, data: (await res.json()) as T };

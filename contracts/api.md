@@ -26,7 +26,7 @@ Any non-2xx response has this body:
 
 ## GET /v1/health
 
-`200 { "ok": true, "version": "0.1.0", "analyst": true }` — `analyst` mirrors env flag `CG_ANALYST`.
+`200 { "ok": true, "version": "0.3.0", "analyst": true }` — `analyst` mirrors env flag `CG_ANALYST`.
 
 ## GET /v1/token/{address}/verdict?depth=fast|full
 
@@ -74,7 +74,7 @@ Any non-2xx response has this body:
 
 - `score`: 0–100, higher = fewer red flags. Informational; `level` is authoritative.
 - `signals` sorted by severity (danger, warn, info, ok), then by id.
-- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`, `price_spike` (v1.1). Clients must tolerate unknown ids.
+- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`, `price_spike` (v1.1). Clients must tolerate unknown ids. v1.2 no longer emits `launchpad`: the same fact is now `bonding_curve` (see v1.2 additions).
 - Words "safe"/"guaranteed" never appear in any string.
 
 ## GET /v1/token/{mint}/chart?tf=minute|hour|day
@@ -159,12 +159,12 @@ Solana trending pools (`networks/solana/trending_pools`) or new pools (`networks
 
 ### GET /v1/search?q=
 
-`q`: 2–64 chars (ticker, name, or address). Uses `search/pools?network=solana`, de-duplicated by base token, ≤ 20 items; levels for the top 5.
+`q`: 2–64 chars (ticker, name, or address). Uses `search/pools?network=solana`, de-duplicated by base token, ≤ 20 items; levels for up to 10 items that match the query (at least the top 5).
 `200 { "q": "", "items": [TokenListItem], "attribution": {...} }`. Cache 300 s. `BAD_REQUEST` if `q` is out of range.
 
 ### GET /v1/wallet/{address}/tokens
 
-Fungible SPL / Token-2022 balances of a wallet (Solana RPC `getTokenAccountsByOwner`), priced with CoinGecko `networks/solana/tokens/multi/{addresses}`, sorted by USD value desc, dust (< $0.01 or unpriced and zero) dropped, ≤ 50 items, `fast` verdict levels for the top 20.
+Fungible SPL / Token-2022 balances of a wallet (Solana RPC `getTokenAccountsByOwner`), priced with CoinGecko `networks/solana/tokens/multi/{addresses}`, sorted by USD value desc, dust (< $0.01 or unpriced and zero) dropped, ≤ 50 items, `fast` verdict levels for the 15 most valuable priced tokens.
 `200 { "wallet": "", "items": [ TokenListItem + { "amountUi": "decimal string", "amountRaw": "string", "decimals": 6, "valueUsd": "string|null" } ], "truncated": false, "attribution": {...} }`. Cache 60 s.
 
 ### GET /v1/name/{address}
@@ -179,6 +179,7 @@ Errors: `BAD_REQUEST`, `UPSTREAM`; Jupiter "insufficient balance" maps to `INSUF
 ## Caching (server side)
 
 verdict 60 s, chart 300 s, holders 300 s, activity 60 s, NOT_FOUND 30 s, discover 120 s, search 300 s, wallet tokens 60 s, name 1 day.
+Since v1.2 a response served from cache past its TTL because CoinGecko is unavailable carries a top-level `"stale": true` (see Caching (v1.2)); fresh responses have no `stale` field.
 
 ## v1.2 additions
 
@@ -192,7 +193,7 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 
 - `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s.
 - `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more".
-- New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info).
+- New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info). `bonding_curve` replaces `launchpad`, which is no longer emitted.
 
 ### Search items (v1.2)
 

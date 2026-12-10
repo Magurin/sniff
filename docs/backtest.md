@@ -183,12 +183,14 @@ Full (all signals, Analyst endpoints included):
   and `impersonation` target. The method now requires two-way price movement and a PumpSwap pass with
   lower floors; we did not grade the rejected candidates, so this run does not measure how v1.2 rates
   them.
-- **Established tokens.** 16 of 17 `NO_RED_FLAGS` at both depths. **ORCA** is `CAUTION`: CoinGecko
+- **Established tokens.** 17 of 17 `NO_RED_FLAGS` at both depths. **ORCA** keeps one warning: CoinGecko
   reports its mint authority as active, which v1.1 excused with the stablecoin wording ("issuer-backed
-  tokens such as stablecoins") and v1.2 shows as a warning explained by the team's control of supply,
-  plus 48 sells per buy in the last hour on its main pool. **mSOL**, which flipped between levels run
-  to run, is now `NO_RED_FLAGS` at both depths: its low GeckoTerminal score is `info` for established
-  tokens and its mint authority is issuer-backed (CoinGecko category "Liquid Staking Tokens").
+  tokens such as stablecoins") and v1.2 shows as a warning explained by the team's control of supply.
+  Its 48 sells per buy in an hour on a flat price are a note, not a warning: for established tokens
+  heavy selling counts only while the price falls (arbitrage bots dominate trade counts). **mSOL**,
+  which flipped between levels run to run, is now `NO_RED_FLAGS` at both depths: its low GeckoTerminal
+  score is `info` for established tokens and its mint authority is issuer-backed (CoinGecko category
+  "Liquid Staking Tokens").
 - **Fast and full agree.** Both are graded on one snapshot; full was higher than fast for 3 of 51
   tokens (P=NIS, FUNNY, FOLD: full-only signals) and is never lower by construction.
 - **Samples are not independent, and it is one day.** Many failed tokens reuse names (UBF, USOV, AU79)

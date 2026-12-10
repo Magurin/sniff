@@ -2,17 +2,17 @@
 
 **Check any Solana token address the moment it hits your phone.**
 
-Sniff is a native Android app for the Solana Seeker. A token address that reaches your phone (a chat notification, a shared link or text, a shared screenshot, a text selection, a paste, a QR code) becomes an explainable verdict built on CoinGecko on-chain data. From the verdict you can vote on the token by signing a message with your wallet, buy or sell it through Jupiter, put it on a watchlist that re-checks it in the background, or share the verdict as an image.
+Sniff is a native Android app for the Solana Seeker. A token address that reaches your phone (a chat notification, a shared link or text, a shared screenshot, a text selection, the clipboard, a QR code) becomes an explainable verdict built on CoinGecko on-chain data. From the verdict you can warn your chat with a shareable card, vote on the token by signing a message with your wallet, buy or sell it through Jupiter, or put it on a watchlist that re-checks it in the background.
 
 Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Data**.
 
-| Chat alert with actions | Discover with verdicts | Search catches look-alikes | Shareable verdict card |
+| Heads-up alert over any app | Verdict sheet: red flags and Warn your chat | Search ranks the real token first and flags look-alikes | Shareable verdict card |
 |---|---|---|---|
-| ![Verdict notification from a chat message, with Details, Flag and Mute](docs/screenshots/notification-actions.png) | ![Home: trending and new Solana tokens with verdict badges](docs/screenshots/home-discover.png) | ![Search for bonk: the real Bonk first, an impostor marked DANGER](docs/screenshots/search-bonk.png) | ![Verdict card shared as an image](docs/screenshots/share-card.png) |
+| ![Heads-up alert over any app](docs/screenshots/notification-heads-up.png) | ![Verdict sheet: red flags and Warn your chat](docs/screenshots/sheet-danger-actions.png) | ![Search ranks the real token first and flags look-alikes](docs/screenshots/search-lookalike.png) | ![Shareable verdict card](docs/screenshots/share-card.png) |
 
-More: [shared screenshot → OCR → verdict](docs/screenshots/share-screenshot-ocr.png) · [token screen](docs/screenshots/token-live-jup.png) · [signed vote](docs/screenshots/signed-vote.png) · [watchlist](docs/screenshots/watchlist.png) · [live demo](docs/screenshots/live-demo.png)
+More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [screenshot OCR](docs/screenshots/share-screenshot-ocr.png) (older build)
 
-- **APK:** [`sniff-v0.2.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.2.0/sniff-v0.2.0.apk) from the [latest GitHub Release](https://github.com/Magurin/sniff/releases/latest)
+- **APK:** [`sniff-v0.3.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.3.0/sniff-v0.3.0.apk) from the [v0.3.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.3.0)
 - **Demo video:** coming soon
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
@@ -27,88 +27,98 @@ Memecoin traders who receive token addresses in Telegram, X and Discord all day 
 
 | Path | How |
 |---|---|
-| Chat notification | `NotificationListenerService` scans notifications only from apps on an allow-list (Telegram, X, Discord, WhatsApp, Signal and common browsers by default; editable in Settings) and posts a verdict notification |
+| Chat notification | `NotificationListenerService` reads notifications only from apps on an allow-list (Telegram, X, Discord, WhatsApp, Signal and common browsers by default; editable in Settings). Work is queued and bounded, and an address that was just checked is paused so a re-posted chat does not alert twice |
 | Share text or a link | `ACTION_SEND` `text/plain` → verdict sheet on top of the current app |
 | Share a screenshot | `ACTION_SEND` `image/*` → ML Kit text recognition on the device; an address wrapped over two lines is rejoined |
 | Select text | `ACTION_PROCESS_TEXT` ("Sniff it" in the text-selection menu) |
-| Clipboard tile | Quick Settings tile "Sniff clipboard" |
-| Paste | Address field on the home screen |
+| Clipboard | Quick Settings tile "Sniff clipboard", and a chip on the home screen when text was copied in the last 30 minutes |
+| Type or paste | Home field: an address is checked, a ticker or name opens search |
 | QR code | Scan button on the home screen (CameraX + ML Kit barcode scanning) |
 
 Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/main/java/app/sniff/core/extract/TokenExtractor.kt)) from plain base58 mints and pool addresses, and from links of pump.fun, dexscreener.com, birdeye.so, geckoterminal.com, solscan.io, jup.ag, gmgn.ai, photon-sol.tinyastro.io and raydium.io. Wallet and transaction links, wSOL/USDC/USDT, system programs and your own wallet are ignored.
 
-**Explainable verdict.** One of `DANGER`, `CAUTION`, `NO_RED_FLAGS`, `UNKNOWN`, with a one-line headline and the list of facts (signals) behind it; each signal says why it matters to a buyer and names the CoinGecko endpoint it came from. Sniff never calls a token "safe". The verdict is shown as a notification, as a bottom sheet over the current app, and on a full token screen with price chart, holders and large-trade / liquidity activity. The engine was checked against 42 labelled tokens: [`docs/backtest.md`](docs/backtest.md).
+**Explainable verdict.** One of `DANGER`, `CAUTION`, `NO_RED_FLAGS`, `UNKNOWN`, with a one-line headline and the facts (signals) behind it; each signal says why it matters to a buyer and names the CoinGecko endpoint it came from. Sniff never calls a token "safe". The verdict comes first on every surface: the hero shows the number of red flags (or, without any, how many checks ran) instead of a score. It is shown as a notification, as a bottom sheet over the current app, and on a token screen that continues with cost to sell, community votes, price chart, market data, passed checks, holders and large-trade / liquidity activity. When the full check on the token screen finds more than the quick one, a "Full check found more" pill says so (e.g. "Caution → Danger").
 
-**Alerts you can act on.** A chat alert carries **Details**, **Flag** (opens voting over the chat) and **Mute <app>**. Settings can limit alerts to `DANGER` and `CAUTION`; every check still lands in history.
+**Backtest.** 51 labelled Solana tokens (17 established, 9 young-healthy as a control group, 21 dead, 4 rugged), graded on live CoinGecko data: 50/51 hits at both depths; the one miss is a young token rated `DANGER` for supply concentration. One market day and a small control group: see [`docs/backtest.md`](docs/backtest.md) for the method and limitations.
 
-**Try it without crypto chats.** "Try a live demo" on the home screen makes up a chat message with a real token address and runs it through the same pipeline as a real notification: the alert arrives in seconds.
+**Alerts you can act on.** `DANGER` and `CAUTION` alerts are heads-up notifications (high-importance channels, one long buzz for Danger, two short for Caution) titled like "Danger · $SYM" and grouped in the shade. Tapping one opens the verdict sheet over the chat; the actions are **Full report** (token screen), **Vote** (vote panel over the chat) and **Mute <app>**. `NO_RED_FLAGS` and `UNKNOWN` stay quiet, and Settings can limit alerts to `DANGER` and `CAUTION`; every check still lands in history. The home screen shows whether chat alerts are on and for which apps.
 
-**Discover and search.** The home screen lists trending and new Solana tokens with verdict badges. Search finds tokens by ticker, name or address and ranks real tokens above look-alikes (search "bonk": the real Bonk first, an impostor marked `DANGER`).
+**Try it without crypto chats.** Onboarding ends with a live check, and "Try a live demo" on the home screen does the same: Sniff makes up a chat message with a real token address (a risky one from "New on Solana" when it can find one) and runs it through the same pipeline as a real notification. The alert arrives in seconds.
 
-**Watchlist.** Watch any token from its screen; bought tokens are added automatically. A background job re-checks the list about every 15 minutes and alerts only when a token gets worse (e.g. "WIF got worse: Caution → Danger", or a new red flag such as removed liquidity).
+**Discover and search.** The home screen lists trending tokens and "New on Solana" (pools 1–24 hours old) with verdict badges. Search finds tokens by ticker, name or address, ranks them by the liquidity of their matching pools, and labels a result "Look-alike of $SYM" when it shares the ticker or name of a CoinGecko-listed token or a much deeper, older one in the same results.
 
-**My wallet.** Every token in the connected wallet with a verdict, risky ones first, the wallet's `.skr` name, and "Watch all risky".
+**Watchlist.** Watch any token from its screen; bought tokens are added automatically. A background job re-checks the whole list about once an hour with one batch request and alerts only when a token gets worse (e.g. "Caution → Danger", or a new red flag such as removed liquidity).
+
+**My wallet.** Tokens in the connected wallet with their value, verdicts for the most valuable ones, risky ones first, the wallet's `.skr` name, and "Watch all risky".
 
 **Act from the verdict.**
-- **Vote** "scam" or "legit" by signing a message with your wallet. Free; works with an empty wallet.
+- **On `DANGER`** the primary action is **Warn your chat** (shares the verdict card), then **Vote scam**, then **Buy anyway**.
+- **Vote** "scam" or "legit" by signing a message with your wallet. Free; works with an empty wallet. Votes from Seeker Genesis Token holders are shown first.
 - **Buy** with SOL through Jupiter: 0.01 / 0.05 / 0.1 SOL presets or a custom amount. The quote shows "you get ≈ X, at least Y" (Jupiter's slippage limit), price impact and fee. The app checks the SOL balance first.
 - **Sell** 25 / 50 / 100 % or a custom amount of a token the wallet holds, back to SOL, with the same quote and checks.
-- **Check before signing.** Before the wallet opens, Sniff decodes Jupiter's transaction and refuses it if the connected wallet is not a signer, the mints or amounts differ from the order, or the quote has expired; after signing it checks that the wallet changed nothing but its own signature.
-- **Share** the verdict as an image card ("Checked with Sniff", data attribution included).
+- **Check before signing.** Before the wallet opens, Sniff decodes Jupiter's transaction, checks every instruction against an allowlist and dry-runs it on Solana (see [How Solana Mobile is used](#how-solana-mobile-is-used)); after signing it checks that the wallet changed nothing but its own signature.
+- **Share** the verdict as an image card: level, headline, red-flag count, top signals, liquidity / sell cost / pool age, when it was checked, the full mint, "Checked with Sniff" and the CoinGecko attribution.
 
 ## Install the APK
 
-1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.2.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.2.0/sniff-v0.2.0.apk).
+1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.3.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.3.0/sniff-v0.3.0.apk).
 2. Open it and allow installs from this source when Android asks ("Install unknown apps").
-3. Launch Sniff and go through onboarding:
-   - **Notification access:** tap "Open settings" and enable Sniff, otherwise chat notifications are not checked. Share, text selection, the clipboard tile and paste work without it.
-   - **Wallet (optional):** connect a Mobile Wallet Adapter wallet (Seeker's built-in wallet, Phantom, Solflare, …). Reading verdicts needs no wallet; voting, buying, selling and My wallet do.
-4. No crypto chats on the phone? Tap **Try a live demo** on the home screen and pull down the notification shade.
+3. Launch Sniff and go through the four onboarding steps:
+   - **Welcome** and **what chat alerts do** (what leaves the phone and what does not).
+   - **Turn on chat alerts:** "Open settings" to give Sniff notification access, and "Allow notifications" so verdicts can pop up. Share, text selection, the clipboard and paste work without them.
+   - **Live check:** "Show me a live check" runs the demo; "Skip, go to home" skips it.
+4. The wallet is connected when you first vote, buy, sell or open My wallet (Mobile Wallet Adapter: Seeker's built-in wallet, Phantom, Solflare, …). Reading verdicts needs no wallet.
 
 Sniff runs on **Solana mainnet** only. Voting needs no SOL; buying needs SOL for the amount plus network fees.
 
 ## How Coingecko API is used
 
-All CoinGecko calls are made by the Sniff backend, a Cloudflare Worker ([`worker/`](worker/)); the API key never ships in the APK. Base URL `https://pro-api.coingecko.com/api/v3/onchain`, network `solana` ([`worker/src/coingecko/client.ts`](worker/src/coingecko/client.ts)). One phone request → one Worker request → several parallel CoinGecko calls → one verdict.
+All CoinGecko calls are made by the Sniff backend, a Cloudflare Worker ([`worker/`](worker/)); the API key never ships in the APK. On-chain calls go to `https://pro-api.coingecko.com/api/v3/onchain` ([`worker/src/coingecko/client.ts`](worker/src/coingecko/client.ts)), `/coins/{id}` and `/search` to the main API `https://pro-api.coingecko.com/api/v3` ([`worker/src/verdict/coins.ts`](worker/src/verdict/coins.ts)). One phone request → one Worker request → several parallel CoinGecko calls → one answer.
 
-- **`depth=fast`** (notifications and the bottom sheet) uses only the token and token-info calls, run in parallel. Target: about 1.5 s end to end.
-- **`depth=full`** (token screen) adds the main pool's details and, with `CG_ANALYST=1`, the Analyst-plan endpoints. Without the flag, `full` runs on the any-plan endpoints only.
+- **`depth=fast`** (notifications, the bottom sheet, list badges, the watchlist) uses the token and token-info calls, run in parallel, plus the coin record when the verdict needs it. Target: about 1.5 s.
+- **`depth=full`** (token screen) grades the same cached snapshot and adds the full-depth facts below. Because both depths read one snapshot, the full level is never below the fast one; full responses carry the fast level as `verdict.fastLevel`.
 - An address that is not a token is tried as a pool and resolved to the pool's base token.
-- Each call has a 4 s timeout and one retry on 5xx. If one endpoint fails, its signals are skipped and the verdict is still returned.
-- Responses are cached in Workers KV (plus an in-isolate memory layer): verdict 60 s (30 s when no pools), chart and holders 300 s, activity 60 s, not-found 30 s ([`worker/src/lib/cache.ts`](worker/src/lib/cache.ts)). Community vote counts are always read fresh.
-- The Worker rate-limits clients to 60 requests per minute per IP.
-- The bottom sheet, token screen and Settings show "Data provided by CoinGecko" with a link; verdict notifications carry "Data: CoinGecko".
+- Each on-chain call has a 4 s timeout and one retry on 5xx; main-API calls have a 4 s timeout. If the token call fails the request fails (or a stale copy is served, see caching). If token info or the coin record fails, the verdict is marked `verdict.partial`, is never `NO_RED_FLAGS` and is cached for 10 s only. If a full-depth call fails, its signals are skipped.
+- Short-lived responses are cached with the Workers Cache API (no KV write quota) plus an in-isolate memory layer ([`worker/src/lib/cache.ts`](worker/src/lib/cache.ts)): verdict 60 s (30 s without pools), chart and holders 300 s, activity 60 s, discover 120 s, search 300 s, wallet tokens 60 s, coin records and coin searches one day. KV holds only `.skr` names and token decimals, written once. When CoinGecko fails, a cached answer up to one hour past its TTL is served with `"stale": true`. Community vote counts are always read fresh.
+- CoinGecko calls of the token routes (verdict, chart, holders, activity) count against a daily budget (`CG_DAILY_BUDGET`, default 15,000 a UTC day, shared per data center through the Cache API); once it is used up those routes answer `UPSTREAM` or a stale copy.
+- The Worker rate-limits clients per route class: 60 requests a minute by default; 20 for search, wallet tokens, the watchlist batch and full verdicts; 10 for swap quotes; 5 for swap execution; 5 for vote nonces; 300 for logos. The key is the client IP (IPv6 by its /64) plus the optional `X-Sniff-Install` id the app sends, with per-IP ceilings for clients that send one ([`worker/src/lib/ratelimit.ts`](worker/src/lib/ratelimit.ts)).
+- The bottom sheet, token screen, lists, watchlist, My wallet and Settings show "Data provided by CoinGecko" with a link; verdict notifications carry "Data: CoinGecko".
 
-Paths below are relative to `/onchain/networks/solana`. Code paths are relative to the repo root.
+Endpoint paths are relative to `/api/v3/onchain`, except the two main-API ones (`/api/v3`). Code paths are relative to the repo root.
 
-| CoinGecko endpoint | Plan | What Sniff reads | Signals / feature | Code |
+| CoinGecko endpoint | When | What Sniff reads | Signals / feature | Code |
 |---|---|---|---|---|
-| `/tokens/{mint}?include=top_pools&include_composition=true` | any | price, FDV, total reserve, 24 h volume, top pools with reserves, composition, creation time, transactions | `liquidity`, `pool_age`, `fdv_liquidity`, `sell_pressure`, `exit_cost` (price impact of selling $100 / $1,000), `unique_buyers`; market block; main-pool choice | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/pools.ts`](worker/src/verdict/pools.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
-| `/tokens/{mint}/info` | any | `gt_score`, `gt_verified`, `coingecko_coin_id`, holder count and distribution, `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `launchpad_details` | `mint_authority`, `freeze_authority`, `honeypot`, `top10_share`, `dev_share`, `gt_score`, `launchpad`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/pools/{pool}?include=base_token,quote_token,dex&include_volume_breakdown=true&include_composition=true` | any | base token, 1 h buy/sell volume, transactions and buyers | resolving a pool address to its token; `sell_pressure` and `unique_buyers` at full depth | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts) |
-| `/pools/{pool}/ohlcv/{minute\|hour\|day}?limit=200` | any | OHLCV candles of the main pool | price chart (`/v1/token/{mint}/chart`) | [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/pools/{pool}/trades` | any | large trades in the main pool | activity tab when the Analyst plan is off | [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | Analyst | holder shares, labels, unrealized PnL | `top_holders_labeled`, `insider_pnl`, re-grading `top10_share` without pools and exchanges; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/tokens/{mint}/holders_chart?days=7` | Analyst | holder count over time | `holders_trend`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/tokens/{mint}/top_traders?traders=10` | Analyst | top traders' balances and buy/sell amounts | `early_traders_exited` | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
-| `/tokens/{mint}/trades?trading_period=1d` | Analyst | large trades of the last 24 h across pools | `large_sells`; activity tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
-| `/trending_pools?include=base_token` | any | trending pools and their base tokens | Discover "Trending" (`/v1/discover`) | [`worker/src/routes/lists.ts`](worker/src/routes/lists.ts), [`worker/src/lists/items.ts`](worker/src/lists/items.ts) |
-| `/new_pools?include=base_token` | any | newest pools | Discover "New on Solana" | [`worker/src/routes/lists.ts`](worker/src/routes/lists.ts) |
-| `/onchain/search/pools?query=&network=solana` | any | pools matching a ticker, name or address | Search, ranked by the liquidity of matching pools (`/v1/search`) | [`worker/src/routes/lists.ts`](worker/src/routes/lists.ts) |
-| `/tokens/multi/{addresses}?include=top_pools` | any | prices, names and logos of up to 30 tokens at once | My wallet values (`/v1/wallet/{address}/tokens`) | [`worker/src/lists/wallet.ts`](worker/src/lists/wallet.ts) |
-| `/pools/{pool}/liquidity_events` | Analyst | liquidity adds/removes (PumpSwap and Meteora DAMM v2 pools only) | `liquidity_removed`; activity tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/tokens/{mint}?include=top_pools&include_composition=true` | every verdict | price, FDV, total reserve, 24 h volume, top pools with reserves, composition, transactions, price changes, creation time | `liquidity`, `fake_liquidity`, `pool_age`, `price_spike`, `price_crash`, `few_sellers`, `sell_pressure`, `fdv_liquidity`, `exit_cost` (price impact of selling $100 / $1,000), `unique_buyers`; supply held by the token's own pools (taken out of `top10_share` / `top40_share`); main-pool choice; market block | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/pools.ts`](worker/src/verdict/pools.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
+| `/networks/solana/tokens/{mint}/info` | every verdict; holders tab | `gt_score`, `gt_verified`, `coingecko_coin_id`, holder count and distribution, `mint_authority`, `freeze_authority`, `is_honeypot`, `developer_holding_percentage`, `launchpad_details`, X handle | `mint_authority`, `freeze_authority`, `honeypot`, `top10_share`, `top40_share`, `dev_share`, `gt_score`, `bonding_curve`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/coins/{id}` (main API) | a listed token whose main pool is younger than 30 days or that has an active mint or freeze authority; the coin a token may imitate | market-cap rank, categories, X handle, Solana contract | "established" (rank ≤ 1000), issuer-backed categories, `impersonation` details | [`worker/src/verdict/coins.ts`](worker/src/verdict/coins.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
+| `/search?query={ticker}` (main API) | full depth, tokens that are not established (fast depth reuses a cached answer) | coins with the same ticker or name and their rank | `impersonation` (same ticker or name as a coin ranked ≤ 500; `danger` when it also uses that coin's X account) | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/coins.ts`](worker/src/verdict/coins.ts) |
+| `/networks/solana/pools/{pool}?include=base_token,quote_token,dex&include_volume_breakdown=true&include_composition=true` | an address that is a pool; full depth when the main pool is a constant-product pool younger than 7 days not created by a launchpad | base token, locked liquidity, 1 h buy/sell volume | resolving a pool address to its token; `lp_unlocked`; volume context in `sell_pressure` | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts), [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
+| `/networks/solana/tokens/{mint}/ohlcv/hour?limit=168` | full depth, tokens that are not established (skipped when the hourly chart is cached) | hourly closes of the last 7 days | `drawdown` (fall from the 7-day peak) | [`worker/src/verdict/service.ts`](worker/src/verdict/service.ts) |
+| `/networks/solana/pools/{pool}/ohlcv/{minute\|hour\|day}?limit=200` | token screen | OHLCV candles of the main pool | price chart (`/v1/token/{mint}/chart`) | [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/pools/{pool}/trades` | activity tab with `CG_ANALYST` off | large trades in the main pool | activity tab | [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/tokens/{mint}/top_holders?holders=40&include_pnl_details=true` | full depth and holders tab, `CG_ANALYST=1` | holder shares, labels, unrealized PnL | `top_holders_labeled` (context only), `insider_pnl`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/tokens/{mint}/holders_chart?days=7` | full depth and holders tab, `CG_ANALYST=1` | holder count over time | `holders_trend`; holders tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/tokens/{mint}/top_traders?traders=10` | full depth, `CG_ANALYST=1`, tokens that are not established | top traders' balances and buy/sell amounts | `early_traders_exited` | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts) |
+| `/networks/solana/tokens/{mint}/trades?trading_period=1d` | full depth and activity tab, `CG_ANALYST=1` | large trades of the last 24 h across pools | `large_sells`; activity tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/pools/{pool}/liquidity_events` | full depth and activity tab, `CG_ANALYST=1`, PumpSwap and Meteora DAMM v2 pools only | liquidity adds/removes | `liquidity_removed`; activity tab | [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts), [`worker/src/routes/token.ts`](worker/src/routes/token.ts) |
+| `/networks/solana/trending_pools?include=base_token` | Discover | trending pools and their base tokens | "Trending" (`/v1/discover?list=trending`) | [`worker/src/routes/lists.ts`](worker/src/routes/lists.ts), [`worker/src/lists/items.ts`](worker/src/lists/items.ts) |
+| `/pools/megafilter?networks=solana&pool_created_hour_min=1&pool_created_hour_max=24&reserve_in_usd_min=10000&sort=h24_tx_count_desc` | Discover; the live demo's risky token | Solana pools 1–24 h old holding at least $10k, most transactions first | "New on Solana" (`/v1/discover?list=new`); bonding-curve and fake-reserve pools are dropped | [`worker/src/lists/discover.ts`](worker/src/lists/discover.ts) |
+| `/networks/solana/new_pools?include=base_token` | when megafilter fails or leaves nothing | newest pools | "New on Solana" fallback | [`worker/src/lists/discover.ts`](worker/src/lists/discover.ts) |
+| `/search/pools?query=&network=solana` | Search | pools matching a ticker, name or address | Search ranked by the liquidity of matching pools; `lookalikeOf` marks (`/v1/search`) | [`worker/src/routes/lists.ts`](worker/src/routes/lists.ts), [`worker/src/lists/search.ts`](worker/src/lists/search.ts) |
+| `/networks/solana/tokens/multi/{addresses}?include=top_pools&include_composition=true` | My wallet; watchlist batch | prices, reserves, names and logos of up to 30 tokens per call | My wallet values (`/v1/wallet/{address}/tokens`); watchlist pre-screen (`POST /v1/watch/check`) | [`worker/src/lists/wallet.ts`](worker/src/lists/wallet.ts), [`worker/src/lists/watch.ts`](worker/src/lists/watch.ts) |
 
-All requests go through [`worker/src/coingecko/client.ts`](worker/src/coingecko/client.ts). List items (discover, search, wallet) carry a `fast` verdict level for the top entries, computed with bounded concurrency and the shared verdict cache. Token logos load through the Worker's `/img` proxy (CoinGecko image hosts only, cached a day), because the image CDN is unreachable from some networks.
+List items (discover, search, wallet) carry a `fast` verdict level for the top entries, computed with bounded concurrency and the shared verdict cache, within the Workers Free plan's 50 subrequests per request. The watchlist batch pre-screens every mint with `tokens/multi` and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose last verdict is older than 6 hours, or that have none. Token logos load through the Worker's `/img` proxy (CoinGecko image hosts only, cached a day), because the image CDN is unreachable from some networks.
 
 **How signals become a verdict** ([`worker/src/verdict/engine.ts`](worker/src/verdict/engine.ts); thresholds in `T` in [`worker/src/verdict/signals.ts`](worker/src/verdict/signals.ts)):
-- no trading pools → `UNKNOWN`; any `danger` signal → `DANGER`; two or more `warn` → `CAUTION`; otherwise `NO_RED_FLAGS`. An address that is neither a token nor a pool returns `NOT_FOUND`;
-- established tokens (CoinGecko-listed, GeckoTerminal-verified, or a main pool older than 180 days with at least $1M) are not penalised for holder concentration, FDV/liquidity or unique buyers (exchanges and treasuries hold them); mint and freeze authority are relaxed only for tokens that are both listed and verified (USDC). Honeypot, removed liquidity, dev share, sell pressure, large sells and pool age are never softened;
+- no trading pools → `UNKNOWN`; any `danger` signal → `DANGER`; two or more `warn` → `CAUTION`; otherwise `NO_RED_FLAGS`. An address that is neither a token nor a pool returns `NOT_FOUND`. A full verdict takes the higher of its own level and the fast level; a partial verdict is never `NO_RED_FLAGS`;
+- **established** means CoinGecko-listed or GeckoTerminal-verified with a main pool at least 30 days old or a CoinGecko rank within the top 1,000, or a main pool older than 180 days holding at least $1M. For established tokens holder concentration (`top10_share`, `top40_share`), FDV/liquidity, unique buyers, few sellers and the GeckoTerminal score become `info`; `sell_pressure` is only `info` unless the price is falling (≥ 10 % in an hour or ≥ 20 % in six); `exit_cost` is at most `warn` when liquidity is spread over many pools; price spike, price crash, fake liquidity, impersonation, drawdown and early-trader exits are not graded;
+- mint and freeze authority become `info` only for issuer-backed tokens: GeckoTerminal-verified, CoinGecko-listed and in a stablecoin, liquid-staking, wrapped or bridged category. Other established, listed and verified tokens with a live mint authority get a `warn`. Honeypot, liquidity, liquidity removal, dev share, large sells and pool age are never softened;
 - a token that is not established and whose main pool is younger than 24 hours is at least `CAUTION`; a 24 h rise of 300 % or more on such a token adds a `price_spike` warning;
-- the headline is the most severe signal in one sentence, or for `NO_RED_FLAGS` a summary such as "No red flags in 13 checks"; a 0–100 score stays inside the band of the level.
+- the headline is the most severe signal in one sentence, or for `NO_RED_FLAGS` a summary such as "No red flags in 15 checks"; the API's 0–100 score stays inside the band of the level, and the app shows the red-flag count instead.
 
 ## How Solana Mobile is used
 
-- **Official template.** The app started from the Solana Mobile Kotlin Compose Minimal template and is native Kotlin + Jetpack Compose.
+- **Official template.** The app was started from the Solana Mobile Kotlin Compose Minimal template, created with the Solana Mobile CLI (`npx solana-mobile@latest create`; [`android/package.json`](android/package.json) keeps the template's metadata), and is native Kotlin + Jetpack Compose.
 - **Seeker Connect / Mobile Wallet Adapter.** Connect, session restore after a restart and disconnect use `com.solanamobile:seeker-connect` 0.2.0 (MWA under the hood), chain `solana:mainnet` ([`SeekerConnectWalletGateway.kt`](android/app/src/main/java/app/sniff/wallet/SeekerConnectWalletGateway.kt)).
 - **Signed votes.** A vote is a message signed with `signMessages`:
   ```
@@ -118,45 +128,57 @@ All requests go through [`worker/src/coingecko/client.ts`](worker/src/coingecko/
   nonce: <nonce>
   issued: <ISO-8601>
   ```
-  The Worker issues a single-use nonce (5 min, stored in D1), verifies the ed25519 signature and stores one vote per wallet per token ([`worker/src/routes/flags.ts`](worker/src/routes/flags.ts)).
-- **Seeker Genesis Token.** The Worker checks whether the voting wallet holds a Seeker Genesis Token (`@solana-mobile/skr-genesis-token` over `SOLANA_RPC_URL`). Such votes are keyed by the Genesis Token mint and counted separately as verified: one device, one vote. If the RPC is unreachable, the vote is stored as unverified.
-- **Buying and selling with the wallet.** The Worker requests an order from Jupiter (`/swap/v2/order`; SOL → token to buy, token → SOL to sell), Sniff checks the transaction on the phone ([`PreSignCheck.kt`](android/app/src/main/java/app/sniff/trade/PreSignCheck.kt)), the wallet signs it with `signTransactions` (not sign-and-send), and the Worker submits it to Jupiter `/swap/v2/execute` ([`worker/src/routes/swap.ts`](worker/src/routes/swap.ts), [`TradeService.kt`](android/app/src/main/java/app/sniff/trade/TradeService.kt)). Token balances for selling come from Solana RPC `getTokenAccountsByOwner`.
+  The Worker issues a stateless nonce (an HMAC with `NONCE_SECRET`, valid 5 minutes), verifies it and the ed25519 signature, and only then records the nonce as used in D1, so each nonce counts once. One vote per wallet per token ([`worker/src/routes/flags.ts`](worker/src/routes/flags.ts), [`worker/src/flags/nonce.ts`](worker/src/flags/nonce.ts)).
+- **Seeker Genesis Token.** The Worker checks whether the voting wallet holds a Seeker Genesis Token (`@solana-mobile/skr-genesis-token` over `SOLANA_RPC_URL`). Such votes are keyed by the Genesis Token mint and counted separately as verified: one device, one vote. The app shows Seeker-verified votes first. If the RPC is unreachable, the vote is stored as unverified.
+- **Buying and selling with the wallet.** The Worker requests an order from Jupiter (`/swap/v2/order`; SOL → token to buy, at most 100 SOL; token → SOL to sell). It signs the order's `requestId` with an HMAC bound to the taker wallet and valid for 3 minutes, so `/v1/swap/execute` relays only orders it issued, for the wallet that signs them. Sniff checks the transaction on the phone, the wallet signs it with `signTransactions`, and the Worker submits it to Jupiter `/swap/v2/execute`, waiting up to 55 s ([`worker/src/routes/swap.ts`](worker/src/routes/swap.ts), [`TradeService.kt`](android/app/src/main/java/app/sniff/trade/TradeService.kt)). Token balances for selling come from Solana RPC `getTokenAccountsByOwner`.
+- **Trade safety before the wallet opens** ([`TxGuard.kt`](android/app/src/main/java/app/sniff/trade/TxGuard.kt), [`PreSignCheck.kt`](android/app/src/main/java/app/sniff/trade/PreSignCheck.kt), [`SimulationCheck.kt`](android/app/src/main/java/app/sniff/trade/SimulationCheck.kt)):
+  - the transaction's address lookup tables are read over RPC (`getMultipleAccounts`); without them it is refused;
+  - the wallet must be a signer exactly once, and the order's mints and input amount must be the ones the user picked;
+  - every top-level instruction must call an allowlisted program: System, Compute Budget, Token, Token-2022, Associated Token, Memo, Jupiter v6, the Jupiter Z order engine, DFlow v4 or the OKX router;
+  - Token instructions may not Approve or SetAuthority, CloseAccount must pay the wallet, and the wallet may not transfer or burn tokens directly; System transfers from the wallet may only fund its own wrapped-SOL account; the network fee is capped at 0.01 SOL;
+  - `simulateTransaction` dry-runs it and compares the wallet's balances before and after: a buy may not spend more than the amount plus fees and must deliver at least Jupiter's minimum; a sell may not spend more of the token than chosen and must return at least the minimum SOL; no other balance of the wallet may drop and no token account may change owner, delegate or close authority. When the RPC cannot simulate, the confirm screen says "Basic checks passed; simulation unavailable";
+  - after signing, the message must be byte-identical and only the wallet's signature slot may have changed.
+- **Lost answers and wallets without `signTransactions`.** If `/execute`'s answer is lost, the app watches the signature with `getSignatureStatuses` until it lands, fails or its blockhash expires ([`Landing.kt`](android/app/src/main/java/app/sniff/trade/Landing.kt)). A wallet that can only sign and send gets the transaction to broadcast itself, for single-signer routes where it pays the fee; Jupiter Z (RFQ) and gasless routes need Jupiter's co-signature at `/execute` and are refused for such wallets.
 - **`.skr` names.** My wallet shows the wallet's `.skr` domain via `@solana-mobile/skr-domain` ([`worker/src/solana/names.ts`](worker/src/solana/names.ts)); holdings come from `getTokenAccountsByOwner` for both token programs ([`worker/src/lists/wallet.ts`](worker/src/lists/wallet.ts)).
 - **dApp identity.** The wallet's connect dialog shows Sniff's name and icon from [the project site](https://magurin.github.io/sniff/).
-- **Phone-only by design.** Capturing addresses from notifications, the share sheet and text selection, the verdict sheet drawn over the app you are in, alert actions in the notification shade, background re-checks of a watchlist, on-device text recognition and signing in the phone's wallet only make sense on the phone.
-- **dApp Store readiness.** Release APK for `arm64-v8a` (plus `x86_64`), 512×512 icon and 1200×600 banner in [`docs/brand/`](docs/brand/), public [privacy](https://magurin.github.io/sniff/privacy.html) and [terms](https://magurin.github.io/sniff/terms.html) pages.
+- **Phone-only by design.** Capturing addresses from notifications, the share sheet and text selection, the verdict sheet drawn over the app you are in, heads-up alerts with actions, background re-checks of a watchlist, on-device text recognition and signing in the phone's wallet only make sense on the phone.
+- **dApp Store readiness.** Release APK for `arm64-v8a` (plus `x86_64`), 512×512 icon and 1200×600 banner in [`docs/brand/`](docs/brand/), public [privacy](https://magurin.github.io/sniff/privacy.html) and [terms](https://magurin.github.io/sniff/terms.html) pages, app backups disabled.
 
 ## Status / known limitations
 
-Verified end to end on an Android emulator against the production backend: notification alert from a chat message and its Details / Flag / Mute actions, the live demo, shared screenshot → OCR → verdict sheet, shared dexscreener link → verdict sheet with Details / Flag / Buy, signed vote counted, token screen with chart, discover, search, watchlist, My wallet with a connected (empty) wallet, the shared verdict card, and the "Not enough SOL" pre-check for an empty wallet.
+Run on an Android emulator against the production backend (v0.3.0): onboarding ending in a live check, the live demo's heads-up DANGER alert and its Full report / Vote actions, the verdict sheet over another app with Warn your chat / Vote scam / Buy anyway, the verdict-first token screen, search with look-alike labels, a ticker typed on home opening search, the clipboard chip, discover, the watchlist, My wallet with a connected (empty) wallet, and the shared verdict card; shared screenshot → OCR, signed votes and the "Not enough SOL" pre-check were run on v0.2.0. The trade checks (pre-sign rules, simulation judgement, landing resolution, sign-and-send routing), the watchlist rules and the verdict engine are covered by unit tests on recorded data.
 
 Not verified yet:
-- **A completed Jupiter swap or sell.** The flows up to signing are built and unit-tested (including the pre-sign check against Jupiter's transaction format), but no swap has been executed from a funded wallet.
-- **A background watchlist alert on a real deterioration.** The re-check job and the "got worse" rules are unit-tested and the job runs on the emulator; no watched token happened to get worse during testing.
-- **A vote from a real Seeker.** The Genesis Token check runs in production against a Solana RPC and recognises real holders, but no vote has been signed by a wallet that actually holds a Genesis Token.
+- **A completed Jupiter swap or sell.** The flows up to signing are built and unit-tested against Jupiter's transaction format, but no swap has been executed from a funded wallet, and the sign-and-send fallback has not met a real wallet that lacks `signTransactions`.
+- **A background watchlist alert on a real deterioration.** The hourly job and the "got worse" rules are unit-tested; no watched token happened to get worse during testing.
+- **A vote from a real Seeker.** The Genesis Token check runs in production against a Solana RPC, but no vote has been signed by a wallet that actually holds a Genesis Token.
 - **Clipboard tile** is covered by unit tests only, not exercised on a device.
 - **QR scanner** ([`QrScanActivity.kt`](android/app/src/main/java/app/sniff/capture/QrScanActivity.kt)) opens from the home screen; scanning a real code was not tested on a device.
 - **Real Seeker hardware.** All testing so far was on an emulator.
 
 Other limitations:
 - Solana mainnet only.
-- A verdict summarizes observable data; `NO_RED_FLAGS` is not a guarantee, and it is not investment advice.
+- A verdict summarizes observable data; `NO_RED_FLAGS` is not a guarantee, and it is not investment advice. The backtest is one market day with a nine-token control group.
 - Notification capture needs notification text: muted chats or hidden previews give Sniff nothing to read. Share, text selection and paste always work.
-- Analyst-plan signals need a CoinGecko Analyst key and `CG_ANALYST=1`; without them the app runs on the any-plan signals and the holders tab has no top-holder list or trend.
+- Analyst-plan signals need a CoinGecko Analyst key and `CG_ANALYST=1`; without them the app runs on the other signals and the holders tab has no top-holder list or trend.
+- The look-alike check runs at full depth; a fast verdict includes it only when a full check of a token with that ticker has already cached the search.
 - Liquidity-removal events exist only for PumpSwap and Meteora DAMM v2 pools.
-- Data may be up to a minute old because of caching (charts and holders up to five minutes).
+- The pre-sign simulation and balance checks use the public Solana RPC, which may rate-limit; then only the static checks run and the confirm screen says so.
+- Data may be up to a minute old because of caching (charts and holders up to five minutes), and up to an hour old when served `stale` during a CoinGecko outage.
 
 ## Architecture
 
 ```
-Android app (Kotlin, Compose)                  Cloudflare Worker (TypeScript, Hono)
- capture: notification / share / OCR /           /v1/token/{address}/verdict  ── CoinGecko on-chain API
-   text selection / tile / paste / QR            /v1/token/{mint}/chart|holders|activity
- on-device address extraction      ── address ──▶ /v1/discover, /v1/search
- verdict notification, sheet, token screen       /v1/wallet/{a}/tokens, /v1/name/{a} ── Solana RPC
- watchlist + WorkManager re-checks               /v1/auth/nonce, /v1/flags     ── Solana RPC (Genesis Token)
- pre-sign check of swap transactions             /v1/swap/order|sell|execute   ── Jupiter Swap API v2
- wallet: Seeker Connect (MWA)      ◀─ verdict ── /img logo proxy; KV cache, D1 votes + nonces, rate limit
+Android app (Kotlin, Compose)                   Cloudflare Worker (TypeScript, Hono)
+ capture: notification / share / OCR /            /v1/token/{address}/verdict  ── CoinGecko on-chain + main API
+   text selection / tile / clipboard / QR         /v1/token/{mint}/chart|holders|activity
+ on-device address extraction       ── address ─▶ /v1/discover, /v1/search, /v1/watch/check
+ heads-up alert, sheet, token screen              /v1/wallet/{a}/tokens, /v1/name/{a}  ── Solana RPC
+ watchlist + hourly WorkManager re-check          /v1/auth/nonce, /v1/flags  ── Solana RPC (Genesis Token)
+ pre-sign check: allowlist, lookup tables,        /v1/swap/order|sell|execute  ── Jupiter Swap API v2
+   simulation, landing  ── public Solana RPC      /img logo proxy
+ wallet: Seeker Connect (MWA)       ◀─ verdict ── Cache API + memory cache, KV (names, decimals),
+                                                  D1 (votes, used nonces), rate-limit buckets
 ```
 
 The full app ↔ backend contract is in [`contracts/api.md`](contracts/api.md).
@@ -165,15 +187,18 @@ The full app ↔ backend contract is in [`contracts/api.md`](contracts/api.md).
 
 ### Configuration
 
-[`.env.example`](.env.example) lists every variable, without values:
+[`.env.example`](.env.example) and [`worker/.dev.vars.example`](worker/.dev.vars.example) list the variables, without values; the Worker's non-secret defaults are in [`worker/wrangler.jsonc`](worker/wrangler.jsonc).
 
 | Variable | Where | Purpose |
 |---|---|---|
-| `COINGECKO_API_KEY` | Worker secret | CoinGecko API key (without it the Worker falls back to the public GeckoTerminal API, for local development only) |
+| `COINGECKO_API_KEY` | Worker secret | CoinGecko API key (without it the Worker falls back to the public GeckoTerminal API, for local development only, and skips the main-API lookups) |
 | `CG_PLAN` | Worker var | `pro` (default, `pro-api.coingecko.com`) or `demo` (`api.coingecko.com`) |
 | `CG_ANALYST` | Worker var | `1` enables Analyst-plan endpoints |
+| `CG_DAILY_BUDGET` | Worker var | CoinGecko calls per UTC day before the breaker refuses new ones (default 15000) |
+| `SUBREQUEST_LIMIT` | Worker var | subrequests per invocation: 50 on Workers Free (default), 1000 on Paid |
+| `NONCE_SECRET` | Worker secret, optional | HMAC key for vote nonces and swap order ids; derived from the CoinGecko key when unset |
 | `JUPITER_API_KEY` | Worker secret, optional | Jupiter Swap API key |
-| `SOLANA_RPC_URL` | Worker secret, optional | mainnet RPC for the Genesis Token check; without it votes are unverified |
+| `SOLANA_RPC_URL` | Worker secret, optional | mainnet RPC for the Genesis Token check and wallet holdings; without it votes are unverified and holdings use public RPCs |
 | `API_BASE_URL` | Android build | URL of the Worker; defaults to the deployed one (see below) |
 
 Secrets go only to `wrangler secret put` and the git-ignored `worker/.dev.vars`. Never commit them.
@@ -192,11 +217,14 @@ pnpm dev                          # wrangler dev, http://127.0.0.1:8787
 
 # deploy
 pnpm exec wrangler secret put COINGECKO_API_KEY
+pnpm exec wrangler secret put NONCE_SECRET      # optional
 pnpm exec wrangler secret put SOLANA_RPC_URL    # optional
 pnpm exec wrangler secret put JUPITER_API_KEY   # optional
 pnpm db:migrate:remote
 pnpm run deploy
 ```
+
+`pnpm backtest` re-grades the labelled set in [`docs/backtest.md`](docs/backtest.md) on fresh CoinGecko data.
 
 ### Android app
 
@@ -212,7 +240,7 @@ Both debug and release builds use the deployed Worker by default. `API_BASE_URL`
 
 ## Privacy
 
-Only the extracted token address leaves the phone when you check a token. Notification text and screenshots are processed on the device and are never uploaded or logged. When you vote, your public wallet address, the signed message and the signature are sent to the Sniff backend. When you buy, the app reads your SOL balance from a public Solana RPC, and your wallet address and the signed transaction go to the Sniff backend and Jupiter. Details: [Privacy Policy](https://magurin.github.io/sniff/privacy.html).
+Only the extracted token address leaves the phone when you check a token, together with a random per-install id used only for rate limiting. Notification text and screenshots are processed on the device and are never uploaded or logged. When you vote, your public wallet address, the signed message and the signature are sent to the Sniff backend. When you buy or sell, the app reads your balances from a public Solana RPC and sends it the unsigned transaction to check and simulate; your wallet address and the signed transaction go to the Sniff backend and Jupiter. App data is excluded from Android backups. Details: [Privacy Policy](https://magurin.github.io/sniff/privacy.html).
 
 ## Data attribution
 
