@@ -53,6 +53,7 @@ import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
+import app.sniff.ui.theme.coinGecko
 
 /** How a verdict level reads: label and glyph. Labels describe facts, never promises. */
 data class LevelStyle(val label: String, val icon: ImageVector)
@@ -332,32 +333,32 @@ fun CoinGeckoAttribution(attribution: Attribution?, modifier: Modifier = Modifie
     val url = attribution?.url ?: COINGECKO_URL
     val text = attribution?.text ?: "Data provided by CoinGecko"
     val brand = "CoinGecko"
+    val green = SniffTheme.colors.coinGecko
     val label = buildAnnotatedString {
         val i = text.indexOf(brand)
         if (i < 0) {
             withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(text) }
         } else {
             append(text.substring(0, i))
-            withStyle(SpanStyle(color = CoinGeckoGreen, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) { append(brand) }
+            withStyle(SpanStyle(color = green, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) { append(brand) }
             append(text.substring(i + brand.length))
         }
     }
     Row(
         modifier
             .clip(CircleShape)
-            .clickable { runCatching { uri.openUri(url) } }
+            .clickable(onClickLabel = "Open CoinGecko", role = Role.Button) { runCatching { uri.openUri(url) } }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(CoinGeckoGreen))
+        Box(Modifier.size(8.dp).clip(CircleShape).background(green))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
     }
 }
 
 const val COINGECKO_URL = "https://www.coingecko.com"
-private val CoinGeckoGreen = Color(0xFF8DC63F)
 
 /** Colored percentage for a price change; neutral when unknown. */
 @Composable

@@ -3,7 +3,6 @@ package app.sniff.ui.settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +12,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.BuildConfig
@@ -133,7 +141,7 @@ fun SettingsContent(state: SettingsUiState, actions: SettingsActions) {
     ) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = actions.onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
-            Text("Settings", style = MaterialTheme.typography.headlineSmall)
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             WalletCard(state.wallet, actions)
@@ -209,9 +217,13 @@ private fun CaptureCard(state: SettingsUiState, actions: SettingsActions) {
 
 @Composable
 private fun AccessRow(title: String, granted: Boolean, action: String?, onAction: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Pill(if (granted) "On" else "Off", if (granted) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Title and state are one stop for TalkBack ("Notification access, On"); the button is the next.
+        Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Pill(if (granted) "On" else "Off", if (granted) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown)
+        }
         if (action != null) {
             TextButton(onClick = onAction) { Text(action) }
         }
@@ -220,8 +232,15 @@ private fun AccessRow(title: String, granted: Boolean, action: String?, onAction
 
 @Composable
 private fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, tag: String? = null) {
+    // The whole row is the switch: one TalkBack stop ("title, subtitle, switch, on") and a large
+    // touch target; the Switch itself only draws the state.
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { onChange(!checked) }.padding(vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.small)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -231,7 +250,7 @@ private fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChan
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = null,
             modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -267,7 +286,7 @@ private fun AppearanceCard(theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
         SectionLabel("Appearance")
         Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.fillMaxWidth().clip(CircleShape).background(SniffTheme.colors.high).padding(4.dp),
+            Modifier.fillMaxWidth().clip(CircleShape).background(SniffTheme.colors.high).padding(4.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             listOf(ThemeMode.DARK to "Dark", ThemeMode.LIGHT to "Light", ThemeMode.SYSTEM to "System").forEach { (mode, label) ->
@@ -275,14 +294,21 @@ private fun AppearanceCard(theme: ThemeMode, onTheme: (ThemeMode) -> Unit) {
                 Box(
                     Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(if (on) SniffTheme.colors.raised else Color.Transparent)
-                        .clickable { onTheme(mode) }
-                        .padding(vertical = 10.dp)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { onTheme(mode) })
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
                         .testTag("theme:$label"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted)
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -329,8 +355,9 @@ private fun AboutCard(state: SettingsUiState) {
 
 @Composable
 private fun AboutRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.bodyMedium)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).semantics(mergeDescendants = true) {}) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+        Spacer(Modifier.width(12.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
     }
 }
