@@ -2,6 +2,7 @@ package app.sniff.ui.token
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -38,8 +40,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -97,6 +102,7 @@ import app.sniff.ui.components.StatTile
 import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.UiError
 import app.sniff.ui.components.VerdictActionBar
+import app.sniff.ui.components.VerdictArrivalHaptic
 import app.sniff.ui.components.VerdictHero
 import app.sniff.ui.components.VerdictSummary
 import app.sniff.ui.share.VerdictShareButton
@@ -136,6 +142,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val actions = rememberTradeActions()
     val sellButton = rememberSellButtonState(state.verdict.valueOrNull?.mint, actions, refreshKey = sheet)
+    VerdictArrivalHaptic(state.verdict.valueOrNull?.verdict?.level, address)
 
     TokenScreenContent(
         state = state,
@@ -183,8 +190,8 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
 }
 
 /**
- * Stateless token report, verdict first: header and price, the verdict, red flags, cost to
- * sell, community, then chart, market, passed checks, holders and activity.
+ * Stateless token report, verdict first: header and price, the verdict, red flags, passed
+ * checks, cost to sell, community, then chart, market, holders and activity.
  *
  * @param onFlag opens the vote panel with nothing picked
  * @param onVoteScam opens the vote panel with Scam picked (DANGER's "Vote scam")
@@ -205,6 +212,9 @@ fun TokenScreenContent(
 ) {
     val v = state.verdict.valueOrNull
     val levelColor = SniffTheme.colors.level(v?.verdict?.level)
+    val listState = rememberLazyListState()
+    // The header already names the token: the bar shows it only once the header scrolls away.
+    val headerGone by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
@@ -221,12 +231,13 @@ fun TokenScreenContent(
                 .background(Brush.verticalGradient(0f to levelColor.copy(alpha = 0.16f), 0.35f to Color.Transparent)),
         ) {
             Column(Modifier.fillMaxSize()) {
-                TopBar(state, onBack, onRefresh)
+                TopBar(state, onBack, onRefresh, showTitle = headerGone || state.verdict !is Load.Ready)
                 when (val verdict = state.verdict) {
                     Load.Loading -> TokenSkeleton()
                     is Load.Failed -> ErrorPanel(verdict.error, onRefresh, Modifier.padding(top = 48.dp))
                     is Load.Ready -> LazyColumn(
                         Modifier.fillMaxSize().testTag("tokenList"),
+                        state = listState,
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -240,10 +251,11 @@ fun TokenScreenContent(
 
 /** Back, title, Watch and Share; Refresh and GeckoTerminal sit in the overflow menu. */
 @Composable
-private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Unit) {
+private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Unit, showTitle: Boolean = true) {
     val uri = LocalUriHandler.current
     val v = state.verdict.valueOrNull
     var menu by remember { mutableStateOf(false) }
+    val titleAlpha by animateFloatAsState(if (showTitle) 1f else 0f, label = "tokenTitle")
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -252,7 +264,7 @@ private fun TopBar(state: TokenUiState, onBack: () -> Unit, onRefresh: () -> Uni
         Text(
             v?.token?.symbol?.takeUnless { it.isBlank() || it == "?" } ?: v?.token?.name ?: "Token",
             style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).graphicsLayer { alpha = titleAlpha },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -320,6 +332,10 @@ private fun LazyListScope.report(
     if (flags.isNotEmpty()) {
         item("flags") { RedFlagsCard(flags) }
     }
+    // The rest of the evidence sits right under the verdict it backs, before market data.
+    if (v.signals.any { it.severity == Severity.OK || it.severity == Severity.INFO }) {
+        item("passed") { PassedChecksCard(v) }
+    }
     if (v.exit.impactPct100 != null || v.exit.impactPct1000 != null) {
         item("exit") { ExitCard(v) }
     }
@@ -328,9 +344,6 @@ private fun LazyListScope.report(
         item("chart") { ChartCard(state.chart, state.timeframe, onTimeframe, onRetryDetails) }
     }
     item("market") { MarketCard(v, now) }
-    if (v.signals.any { it.severity == Severity.OK || it.severity == Severity.INFO }) {
-        item("passed") { PassedChecksCard(v) }
-    }
     item("holders") { HoldersCard(state.holders, v, onRetryDetails) }
     item("activity") { ActivityCard(state.activity, onRetryDetails, now) }
     item("attribution") {
@@ -599,6 +612,7 @@ private fun HoldersBody(h: HoldersResponse, v: VerdictResponse) {
             val up = last >= first
             Column(horizontalAlignment = Alignment.End) {
                 Sparkline(h.trend7d.map { it.count.toDouble() }, if (up) colors.up else colors.down, Modifier.width(96.dp).height(30.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     "7d " + (change?.let { Format.signedPercent(String.format(java.util.Locale.US, "%.2f", it)) } ?: Format.DASH),
                     style = MaterialTheme.typography.bodySmall.merge(SniffType.numeric),
@@ -728,6 +742,25 @@ private fun ActivityRow(label: String, color: Color, amount: String, sub: String
 
 @Composable
 private fun CommunityCard(v: VerdictResponse, onFlag: () -> Unit) {
+    if (v.community.scam + v.community.legit <= 0) {
+        // Nobody has voted: one row instead of a card-sized empty state.
+        SniffCard(padding = PaddingValues(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(SniffIcons.Flag, null, Modifier.size(18.dp), tint = SniffTheme.colors.muted)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "No community votes yet",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SniffTheme.colors.muted,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onFlag, modifier = Modifier.testTag("communityVote")) {
+                    Text("Be the first", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+        return
+    }
     SniffCard {
         SectionLabel("Community")
         Spacer(Modifier.height(12.dp))
