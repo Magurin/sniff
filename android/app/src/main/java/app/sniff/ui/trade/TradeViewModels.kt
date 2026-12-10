@@ -11,6 +11,7 @@ import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.Vote
 import app.sniff.core.model.WalletSession
 import app.sniff.trade.BuyQuote
+import app.sniff.trade.BuyResult
 import app.sniff.trade.TokenBalance
 import app.sniff.trade.TxCheck
 import app.sniff.trade.uiToRaw
@@ -72,6 +73,11 @@ data class BuyUiState(
     val wallet: WalletSession? = null,
     /** Null while there is nothing to quote (no wallet or no valid amount). */
     val quote: Load<SwapOrderResponse>? = null,
+    /**
+     * The amount [quote] was asked for. A new amount is quoted after a short pause, and until then
+     * the quote on screen is still the old amount's: [canBuy] holds the button back meanwhile.
+     */
+    val quotedFor: PayAmount? = null,
     val stage: TxStage = TxStage.Editing,
     val connecting: Boolean = false,
     val connectError: UiError? = null,
@@ -118,7 +124,9 @@ data class BuyUiState(
             PayAsset.SKR -> "${skrRaw?.let { skrText(java.math.BigDecimal(it, skrDecimals)) } ?: "—"} SKR"
         }
 
-    val canBuy: Boolean get() = wallet != null && amount != null && stage == TxStage.Editing && quote is Load.Ready
+    /** A wallet, an amount, and a quote that is for exactly that amount. */
+    val canBuy: Boolean
+        get() = wallet != null && amount != null && stage == TxStage.Editing && quote is Load.Ready && quotedFor == amount
 
     companion object {
         val PRESETS = listOf(10_000_000L, 50_000_000L, 100_000_000L)
@@ -186,10 +194,10 @@ class BuyViewModel(
     private fun requote(amount: PayAmount?, address: String?) {
         quoteJob?.cancel()
         if (amount == null || address == null) {
-            _state.update { it.copy(quote = null, check = null) }
+            _state.update { it.copy(quote = null, quotedFor = null, check = null) }
             return
         }
-        _state.update { it.copy(quote = Load.Loading, check = null) }
+        _state.update { it.copy(quote = Load.Loading, quotedFor = null, check = null) }
         quoteJob = viewModelScope.launch {
             val (result, check) = try {
                 val mint = _state.value.target.mint
@@ -203,7 +211,7 @@ class BuyViewModel(
             } catch (e: Throwable) {
                 Load.Failed(e.toTradeUiError()) to null
             }
-            _state.update { it.copy(quote = result, check = check) }
+            _state.update { it.copy(quote = result, quotedFor = amount, check = check) }
         }
     }
 
@@ -240,16 +248,29 @@ class BuyViewModel(
     }
 
     fun buy(host: ComponentActivity) {
+        val mint = _state.value.target.mint
+        buy { amount, onSigned ->
+            when (amount) {
+                is PayAmount.Sol -> actions.buy(host, mint, amount.lamports, onSigned)
+                is PayAmount.InSkr -> actions.buySkr(host, mint, amount.raw, onSigned)
+            }
+        }
+    }
+
+    /**
+     * [buy] with the wallet step passed in as [execute] (tests have no Activity). Does nothing
+     * unless the button could be tapped right now ([BuyUiState.canBuy]): a quote for the amount
+     * on screen.
+     */
+    internal fun buy(execute: suspend (amount: PayAmount, onSigned: () -> Unit) -> BuyResult) {
         val s = _state.value
         val amount = s.amount ?: return
+        if (!s.canBuy) return
         _state.update { it.copy(stage = TxStage.AwaitingWallet) }
         viewModelScope.launch {
             val stage = try {
                 val onSigned = { _state.update { it.copy(stage = TxStage.Sending) } }
-                val r = when (amount) {
-                    is PayAmount.Sol -> actions.buy(host, s.target.mint, amount.lamports, onSigned)
-                    is PayAmount.InSkr -> actions.buySkr(host, s.target.mint, amount.raw, onSigned)
-                }
+                val r = execute(amount, onSigned)
                 val note = try {
                     onBought(s.target)
                 } catch (e: CancellationException) {
@@ -257,7 +278,9 @@ class BuyViewModel(
                 } catch (_: Throwable) {
                     null
                 }
-                TxStage.Bought(r.signature, (s.quote as? Load.Ready)?.value?.outAmountUi, note)
+                // What the executed order promised: the quote on screen may have expired and been
+                // replaced by a fresh one just before signing.
+                TxStage.Bought(r.signature, r.quotedOutAmountUi, note)
             } catch (e: Throwable) {
                 TxStage.Failed(e.toTradeUiError())
             }
@@ -265,7 +288,14 @@ class BuyViewModel(
         }
     }
 
-    fun backToEditing() = _state.update { it.copy(stage = TxStage.Editing) }
+    /**
+     * Back to the amount after a decline or a failure. The quote that was on screen is spent or
+     * old (a Jupiter order is single-use), so a fresh one loads before the button comes back.
+     */
+    fun backToEditing() {
+        _state.update { it.copy(stage = TxStage.Editing) }
+        retryQuote()
+    }
 }
 
 sealed interface VoteStage {
@@ -338,6 +368,8 @@ class VoteViewModel(
 
     fun submit(host: ComponentActivity) {
         val s = _state.value
+        // A second tap while the wallet is open must not start a second sign request.
+        if (s.stage == VoteStage.AwaitingWallet) return
         val vote = s.choice ?: return
         _state.update { it.copy(stage = VoteStage.AwaitingWallet) }
         viewModelScope.launch {

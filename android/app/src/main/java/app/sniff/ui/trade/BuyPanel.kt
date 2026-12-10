@@ -74,7 +74,7 @@ fun BuyPanel(viewModel: BuyViewModel, onBack: () -> Unit, onDone: () -> Unit, mo
         onPreset = viewModel::selectPreset,
         onCustom = viewModel::editCustom,
         onConnect = { host?.let(viewModel::connect) },
-        onBuy = { host?.let(viewModel::buy) },
+        onBuy = { host?.let { viewModel.buy(it) } },
         onRetryQuote = viewModel::retryQuote,
         onEdit = viewModel::backToEditing,
         onBack = onBack,
@@ -115,6 +115,20 @@ fun BuyPanelContent(
         }
     }
 }
+
+/** Under the button while a signed swap is being sent: closing the panel now hides its result. */
+@Composable
+internal fun KeepOpenCaption() {
+    Text(
+        KEEP_OPEN_CAPTION,
+        style = MaterialTheme.typography.bodySmall,
+        color = SniffTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("keepOpenCaption"),
+    )
+}
+
+internal const val KEEP_OPEN_CAPTION = "Keep this open until the swap confirms"
 
 @Composable
 internal fun PanelHeader(title: String, onBack: () -> Unit) {
@@ -191,6 +205,7 @@ private fun BuyForm(
             loading = awaiting,
             icon = SniffIcons.Bolt,
         )
+        if (state.stage == TxStage.Sending) KeepOpenCaption()
     }
     Spacer(Modifier.height(10.dp))
     Text(

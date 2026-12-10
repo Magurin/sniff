@@ -280,7 +280,9 @@ private fun NotifyStep(state: OnboardingUiState, onOpenListenerSettings: () -> U
         title = "Read chat notifications",
         body = "Lets Sniff spot token addresses in new notifications from Telegram, X, Discord, WhatsApp, Signal and " +
             "common browsers (change the list in Settings). Android shows a strong " +
-            "warning here: Sniff only looks for addresses, and the message text stays on your phone.",
+            "warning here: Sniff only looks for addresses, and the message text stays on your phone. " +
+            // Android 13+ blocks this switch for an APK installed from a browser or a file manager.
+            "If the switch is greyed out, open Sniff's App info, tap the three-dot menu and choose Allow restricted settings.",
         granted = state.listenerEnabled,
         action = "Open settings",
         actionIcon = SniffIcons.OpenInNew,

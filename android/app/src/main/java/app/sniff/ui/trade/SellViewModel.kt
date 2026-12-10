@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletSession
 import app.sniff.trade.SellQuote
+import app.sniff.trade.SellResult
 import app.sniff.trade.TokenBalance
 import app.sniff.trade.percentOf
 import app.sniff.trade.uiToRaw
@@ -41,6 +42,11 @@ data class SellUiState(
     val customText: String = "",
     /** Null while there is nothing to quote. */
     val quote: Load<SellQuote>? = null,
+    /**
+     * The raw amount [quote] was asked for. A new amount is quoted after a short pause, and until
+     * then the quote on screen is still the old amount's: [canSell] holds the button back meanwhile.
+     */
+    val quotedForRaw: BigInteger? = null,
     val stage: TxStage = TxStage.Editing,
     val connecting: Boolean = false,
     val connectError: UiError? = null,
@@ -65,7 +71,9 @@ data class SellUiState(
         return percent == null && customRaw?.let { it > h } == true
     }
 
-    val canSell: Boolean get() = wallet != null && amountRaw != null && stage == TxStage.Editing && quote is Load.Ready
+    /** A wallet, an amount within the holding, and a quote that is for exactly that amount. */
+    val canSell: Boolean
+        get() = wallet != null && amountRaw != null && stage == TxStage.Editing && quote is Load.Ready && quotedForRaw == amountRaw
 
     companion object {
         val PERCENTS = listOf(25, 50, 100)
@@ -115,17 +123,17 @@ class SellViewModel(target: SellTarget, private val actions: TradeActions) : Vie
     private fun requote(amount: BigInteger?, address: String?) {
         quoteJob?.cancel()
         if (amount == null || address == null) {
-            _state.update { it.copy(quote = null) }
+            _state.update { it.copy(quote = null, quotedForRaw = null) }
             return
         }
-        _state.update { it.copy(quote = Load.Loading) }
+        _state.update { it.copy(quote = Load.Loading, quotedForRaw = null) }
         quoteJob = viewModelScope.launch {
             val result = try {
                 Load.Ready(actions.quoteSell(_state.value.target.mint, amount))
             } catch (e: Throwable) {
                 Load.Failed(e.toTradeUiError())
             }
-            _state.update { it.copy(quote = result) }
+            _state.update { it.copy(quote = result, quotedForRaw = amount) }
         }
     }
 
@@ -152,13 +160,24 @@ class SellViewModel(target: SellTarget, private val actions: TradeActions) : Vie
 
     /** Signs and executes once. After the wallet returns nothing is retried automatically. */
     fun sell(host: ComponentActivity) {
+        val mint = _state.value.target.mint
+        sell { amount, onSigned -> actions.sell(host, mint, amount, onSigned) }
+    }
+
+    /**
+     * [sell] with the wallet step passed in as [execute] (tests have no Activity). Does nothing
+     * unless the button could be tapped right now ([SellUiState.canSell]).
+     */
+    internal fun sell(execute: suspend (amountRaw: BigInteger, onSigned: () -> Unit) -> SellResult) {
         val s = _state.value
         val amount = s.amountRaw ?: return
         if (!s.canSell) return
         _state.update { it.copy(stage = TxStage.AwaitingWallet) }
         viewModelScope.launch {
             val stage = try {
-                val r = actions.sell(host, s.target.mint, amount)
+                // The wallet signed: the button says the swap is on its way, as on the buy panel.
+                val onSigned = { _state.update { it.copy(stage = TxStage.Sending) } }
+                val r = execute(amount, onSigned)
                 TxStage.Sold(r.signature, r.quotedOutSolUi)
             } catch (e: Throwable) {
                 TxStage.Failed(e.toTradeUiError())
@@ -167,9 +186,16 @@ class SellViewModel(target: SellTarget, private val actions: TradeActions) : Vie
         }
     }
 
-    /** Back to the amount; the holding is read again since a failed or unknown sell may have changed it. */
+    /**
+     * Back to the amount after a decline or a failure. The quote that was on screen is spent or
+     * old, so it goes, and the holding is read again since a failed or unknown sell may have
+     * changed it. While the holding loads there is no amount; once it is back the amount is quoted
+     * like any newly chosen one (one request, for what the wallet holds now), and only then does
+     * the button come back.
+     */
     fun backToEditing() {
-        _state.update { it.copy(stage = TxStage.Editing) }
+        quoteJob?.cancel()
+        _state.update { it.copy(stage = TxStage.Editing, quote = null, quotedForRaw = null) }
         loadHolding()
     }
 }

@@ -183,6 +183,16 @@ class VerdictSummaryTest {
         assertNull(VerdictSummary.levelChange(VerdictLevel.UNKNOWN, VerdictLevel.DANGER))
     }
 
+    @Test fun levelChangeIsNotShownForAPartialVerdict() {
+        // A failed call raised No red flags to Caution: nothing was "found".
+        assertNull(VerdictSummary.levelChange(VerdictLevel.NO_RED_FLAGS, VerdictLevel.CAUTION, partial = true))
+        assertNull(VerdictSummary.levelChange(VerdictLevel.CAUTION, VerdictLevel.DANGER, partial = true))
+        assertEquals(
+            "No red flags → Caution",
+            VerdictSummary.levelChange(VerdictLevel.NO_RED_FLAGS, VerdictLevel.CAUTION, partial = false),
+        )
+    }
+
     @Test fun checkedAtIsUtc() {
         assertEquals("Checked 9 Dec 2026, 11:28 UTC", VerdictSummary.checkedAt("2026-12-09T11:28:00Z"))
         assertNull(VerdictSummary.checkedAt("yesterday"))
@@ -239,6 +249,33 @@ class VerdictSummaryTest {
         assertEquals(VerdictSummary.redFlags(danger.signals), VerdictSummary.redFlagsHeadlineFirst(VerdictLevel.UNKNOWN, "x", danger.signals))
         val partial = danger.copy(signals = danger.signals.filter { it.severity == Severity.OK })
         assertNull(VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Some checks could not run right now", partial.signals))
+    }
+
+    @Test fun headlineQuotesASignedValueWithoutItsSign() {
+        fun flag(id: String, severity: Severity, title: String, value: String?) =
+            Signal(id = id, severity = severity, title = title, detail = "", value = value, source = "pools/{pool}")
+        val signals = listOf(
+            // Ranks before price_crash by priority, so only the quoted value can pick the crash.
+            flag("few_sellers", Severity.WARN, "Fewer sellers than buyers", "210/900"),
+            flag("price_crash", Severity.WARN, "Price falling", "-76%"),
+            flag("pool_age", Severity.WARN, "Young pool", "9h"),
+        )
+        assertEquals("price_crash", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Price down 76% in 1 hour", signals)?.id)
+        assertEquals(
+            listOf("price_crash", "few_sellers", "pool_age"),
+            VerdictSummary.redFlagsHeadlineFirst(VerdictLevel.CAUTION, "Price down 76% in 1 hour", signals).map { it.id },
+        )
+        // The typographic minus the app prints, and a plus sign.
+        val typed = signals.map { if (it.id == "price_crash") it.copy(value = "−76%") else it }
+        assertEquals("price_crash", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Price down 76% in 1 hour", typed)?.id)
+        val up = signals.map { if (it.id == "price_crash") it.copy(id = "price_spike", title = "Price spike", value = "+340%") else it }
+        assertEquals("price_spike", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Price up 340% in 24 hours", up)?.id)
+        // Still a whole token: "-76%" is not quoted by "176%" or "7.76%".
+        assertEquals("few_sellers", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Up 176% today", signals)?.id)
+        assertEquals("few_sellers", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Fee is 7.76% now", signals)?.id)
+        // A bare sign is not a value.
+        val bare = signals.map { if (it.id == "price_crash") it.copy(value = "-") else it }
+        assertEquals("few_sellers", VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Price down - a lot", bare)?.id)
     }
 
     @Test fun staleFlagIsOptionalAndParsed() {

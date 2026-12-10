@@ -71,7 +71,6 @@ import app.sniff.appContainer
 import app.sniff.core.model.ActivityResponse
 import app.sniff.core.model.ChartResponse
 import app.sniff.core.model.ChartTimeframe
-import app.sniff.core.model.Depth
 import app.sniff.core.model.HoldersResponse
 import app.sniff.core.model.LiquidityEventKind
 import app.sniff.core.model.ResolvedFrom
@@ -88,6 +87,7 @@ import app.sniff.ui.components.Format
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.Pill
 import app.sniff.ui.components.PriceChart
+import app.sniff.ui.components.RefreshNotice
 import app.sniff.ui.components.ScopedViewModels
 import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SectionLabel
@@ -317,16 +317,16 @@ private fun LazyListScope.report(
         VerdictHero(
             v,
             footnote = listOfNotNull(
-                when {
-                    state.deepening -> "Quick check · loading the full check…"
-                    v.verdict.depth == Depth.FULL -> "Full check"
-                    else -> "Quick check"
-                },
+                state.depthNote(v),
                 asOf?.let { "updated ${Format.ago(it, now)}" },
             ).joinToString(" · "),
             onRefresh = onRefresh,
             modifier = Modifier.testTag("verdictHero"),
         )
+    }
+    // The full check failed and the screen kept what it had: say so, one tap retries.
+    state.refreshNotice?.let { notice ->
+        item("refreshError") { RefreshNotice(notice, onRefresh, Modifier.testTag("refreshError")) }
     }
     val flags = VerdictSummary.redFlagsHeadlineFirst(v)
     if (flags.isNotEmpty()) {

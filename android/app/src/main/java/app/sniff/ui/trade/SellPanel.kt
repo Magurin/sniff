@@ -50,7 +50,7 @@ fun SellPanel(viewModel: SellViewModel, onBack: () -> Unit, onDone: () -> Unit, 
         onPercent = viewModel::selectPercent,
         onCustom = viewModel::editCustom,
         onConnect = { host?.let(viewModel::connect) },
-        onSell = { host?.let(viewModel::sell) },
+        onSell = { host?.let { viewModel.sell(it) } },
         onRetryQuote = viewModel::retryQuote,
         onRetryHolding = viewModel::loadHolding,
         onEdit = viewModel::backToEditing,
@@ -173,16 +173,17 @@ private fun SellForm(
         val awaiting = state.stage == TxStage.AwaitingWallet || state.stage == TxStage.Sending
         val amountText = state.amountRaw?.let { Format.amountCompact(rawToUi(it, state.decimals)) }
         PrimaryButton(
-            text = when {
-                awaiting -> "Confirm in your wallet"
-                amountText != null -> "Sell $amountText $symbol"
-                else -> "Sell $symbol"
+            text = when (state.stage) {
+                TxStage.AwaitingWallet -> "Confirm in your wallet"
+                TxStage.Sending -> "Sending to Solana…"
+                else -> if (amountText != null) "Sell $amountText $symbol" else "Sell $symbol"
             },
             onClick = onSell,
             modifier = Modifier.fillMaxWidth().testTag("sellConfirm"),
             enabled = state.canSell,
             loading = awaiting,
         )
+        if (state.stage == TxStage.Sending) KeepOpenCaption()
     }
     Spacer(Modifier.height(10.dp))
     Text(

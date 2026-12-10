@@ -21,6 +21,9 @@ class TokenExtractorTest {
         const val POOL = "6nJtok8hyuJFGAC2VYfFuoG5TjZkGdQBwhQwJcgn9T7Q"
         const val LEADING_ONE = "1fVsCQarHbb7eF9UcBXXE5vnNRGZks5aW9QAA3A3KnL"
 
+        /** A valid address whose first two characters read as the percent code of a colon. */
+        const val STARTS_3A = "3ADiwt2r8zEhuoJ1vC3GXiaC1ruUZAYehYxHihn1qSiA"
+
         /** 44 base58 characters that decode to 33 bytes: looks like an address, is not one. */
         const val DECODES_TO_33 = "rtACAXgo8c4MkaacXsr7yc4GDJ3r7ZVc2qz5VMgZfZDm"
         const val TX_SIGNATURE =
@@ -195,6 +198,53 @@ class TokenExtractorTest {
 
     @Test fun linksAndTextMixedOrder() =
         assertEquals(listOf(RAND1, WIF, BONK), x("$RAND1 then https://birdeye.so/token/$WIF and $BONK"))
+
+    // --- Percent-encoded links --------------------------------------------------------------
+
+    @Test fun phantomBrowseDeeplinkCarriesAPumpLink() =
+        assertEquals(
+            listOf(PUMP),
+            x("https://phantom.app/ul/browse/https%3A%2F%2Fpump.fun%2Fcoin%2F$PUMP?ref=https%3A%2F%2Fpump.fun"),
+        )
+
+    @Test fun telegramShareLinkCarriesADexscreenerLink() =
+        assertEquals(listOf(POOL), x("https://t.me/share/url?url=https%3A%2F%2Fdexscreener.com%2Fsolana%2F$POOL&text=ape"))
+
+    @Test fun tweetIntentTextWithEncodedSpace() =
+        // "%20" right before the address: undecoded, the "20" reads as part of the word.
+        assertEquals(listOf(BONK), x("https://x.com/intent/tweet?text=CA%3A%20$BONK"))
+
+    @Test fun encodedSolscanAccountIsStillAWallet() =
+        assertEquals(emptyList<String>(), x("https%3A%2F%2Fsolscan.io%2Faccount%2F$WALLET"))
+
+    @Test fun percentCodesAreCaseInsensitive() =
+        assertEquals(listOf(PUMP), x("https%3a%2f%2fpump.fun%2fcoin%2f$PUMP"))
+
+    @Test fun aPlainPercentSignIsLeftAlone() {
+        assertEquals(listOf(BONK), x("100%$BONK"))
+        assertEquals(listOf(BONK), x("up 300% today: $BONK"))
+        assertEquals("100%$BONK", TokenExtractor.decodePercent("100%$BONK"))
+    }
+
+    @Test fun aPercentageRightBeforeAnAddressThatStartsLikeACode() {
+        // "%3A" and "%3f" here are a percent sign and the first two characters of the address.
+        assertEquals(listOf(STARTS_3A), x("up 300%$STARTS_3A"))
+        assertEquals("up 300%$STARTS_3A", TokenExtractor.decodePercent("up 300%$STARTS_3A"))
+        assertEquals(listOf(WALLET), x("already +100%$WALLET lfg"))
+        // After a number too, a code with more than an address behind it is still a code.
+        assertEquals(listOf(BONK), x("https://x.com/intent/tweet?text=top10%3A$BONK"))
+        assertEquals(listOf(STARTS_3A), x("https://x.com/intent/tweet?text=top10%3A$STARTS_3A"))
+        assertEquals(listOf(STARTS_3A), x("https://x.com/intent/tweet?text=x100%20$STARTS_3A"))
+        // No number before the sign: an encoded colon, as before.
+        assertEquals("CA:${STARTS_3A.drop(2)}", TokenExtractor.decodePercent("CA%$STARTS_3A"))
+    }
+
+    @Test fun decodePercentTouchesOnlyTheListedCodes() {
+        assertEquals("a/b:c?d=e&f#g h i j", TokenExtractor.decodePercent("a%2Fb%3Ac%3Fd%3De%26f%23g%20h%0Ai%0Dj"))
+        // One pass: a doubly encoded code is decoded once by the browser, not here.
+        assertEquals("%253A %41 %", TokenExtractor.decodePercent("%253A %41 %"))
+        assertEquals("no codes", TokenExtractor.decodePercent("no codes"))
+    }
 
     // --- Limits and OCR ---------------------------------------------------------------------
 

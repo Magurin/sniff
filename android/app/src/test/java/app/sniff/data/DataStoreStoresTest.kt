@@ -101,6 +101,34 @@ class DataStoreStoresTest {
     }
 
     @Test
+    fun partialVerdictKeepsTheLevelTheEntryHad() = runBlocking {
+        val history = DataStoreHistoryStore(newStore())
+        history.recordVerdict("X", Fixtures.danger, createAs = CaptureSource.PASTE, now = 1)
+        val partial = Fixtures.caution.copy(
+            mint = Fixtures.danger.mint,
+            token = Fixtures.danger.token.copy(name = "Moon Frog (renamed)"),
+            verdict = Fixtures.caution.verdict.copy(partial = true, headline = "Some checks could not run right now"),
+        )
+        history.recordVerdict("X", partial)
+        val kept = history.entries.first().single()
+        assertEquals("a failed call does not turn Danger into Caution", VerdictLevel.DANGER, kept.level)
+        assertEquals(Fixtures.danger.verdict.headline, kept.headline)
+        assertEquals("the token is still updated", "Moon Frog (renamed)", kept.name)
+
+        // A new entry from a partial verdict names the token and has no level: "Tap to check".
+        history.recordVerdict("Z", partial, createAs = CaptureSource.SHARE_TEXT, now = 2)
+        val created = history.entries.first().first { it.address == "Z" }
+        assertNull(created.level)
+        assertNull(created.headline)
+        assertEquals(partial.mint, created.mint)
+        assertEquals(partial.token.symbol, created.symbol)
+
+        // The next complete verdict fills it in.
+        history.recordVerdict("Z", Fixtures.caution.copy(mint = partial.mint))
+        assertEquals(VerdictLevel.CAUTION, history.entries.first().first { it.address == "Z" }.level)
+    }
+
+    @Test
     fun settingsDefaultsAndUpdates() = runBlocking {
         val settings = DataStoreSettingsStore(newStore())
         assertEquals(Settings(), settings.settings.first())

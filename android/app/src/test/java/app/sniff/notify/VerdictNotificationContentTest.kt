@@ -1,6 +1,10 @@
 package app.sniff.notify
 
 import app.sniff.capture.Fixtures
+import app.sniff.core.model.ExitCost
+import app.sniff.core.model.Severity
+import app.sniff.core.model.Signal
+import app.sniff.core.model.SignalIds
 import app.sniff.core.model.VerdictLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,11 +28,57 @@ class VerdictNotificationContentTest {
             listOf(
                 "Top 10 wallets hold 82% of supply",
                 "Selling \$1k costs ~28%",
-                "• Concentrated supply",
+                // "Concentrated supply" is the flag the headline already states (82%).
                 "• Thin liquidity",
+                "• Brand-new pool",
                 "From Telegram · Data: CoinGecko",
             ),
             c.bigText.lines(),
+        )
+    }
+
+    private fun flag(id: String, severity: Severity, title: String, value: String? = null) =
+        Signal(id = id, severity = severity, title = title, detail = "", value = value, source = "tokens/{mint}")
+
+    private val fewSellers = Fixtures.verdict("danger").let { base ->
+        base.copy(
+            verdict = base.verdict.copy(headline = "1,970 buyers but only 26 sellers in 24h"),
+            signals = listOf(
+                flag(SignalIds.DEV_SHARE, Severity.DANGER, "Creator holds a large stake", "31%"),
+                flag(SignalIds.FEW_SELLERS, Severity.DANGER, "Few sellers", "26/1,970"),
+                flag(SignalIds.GT_SCORE, Severity.WARN, "Low trust score", "38"),
+                flag(SignalIds.POOL_AGE, Severity.WARN, "Young pool", "9h"),
+            ),
+            exit = ExitCost(),
+        )
+    }
+
+    @Test fun bulletsSkipTheFlagTheHeadlineIsAbout() {
+        // Neither the title nor the value of "Few sellers" appears in the headline word for word.
+        val c = VerdictNotificationContent.of(fewSellers, sourceLabel = "Telegram")
+        assertEquals(
+            listOf(
+                "1,970 buyers but only 26 sellers in 24h",
+                "• Creator holds a large stake",
+                "• Low trust score",
+                "From Telegram · Data: CoinGecko",
+            ),
+            c.bigText.lines(),
+        )
+    }
+
+    @Test fun partialVerdictKeepsItsFirstTwoFlags() {
+        val partial = fewSellers.copy(
+            verdict = fewSellers.verdict.copy(partial = true, headline = "Some checks could not run right now"),
+        )
+        assertEquals(
+            listOf(
+                "Some checks could not run right now",
+                "• Creator holds a large stake",
+                "• Few sellers",
+                "Data: CoinGecko",
+            ),
+            VerdictNotificationContent.of(partial).bigText.lines(),
         )
     }
 

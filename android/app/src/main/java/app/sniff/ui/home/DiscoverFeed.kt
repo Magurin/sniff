@@ -152,6 +152,7 @@ class DiscoverFeed(private val api: SniffApi, private val scope: CoroutineScope)
     }
 
     companion object {
-        const val RISKY_WAIT_MS = 4_000L
+        /** The "new" list takes 2 to 2.5 s to rebuild cold; a phone on mobile data needs the margin. */
+        const val RISKY_WAIT_MS = 8_000L
     }
 }
