@@ -9,7 +9,7 @@ Sniff is a native Android app for the Solana Seeker that turns any Solana token 
 3. Within seconds a heads-up **Danger · $SYM** alert pops up for a real risky new Solana token (Caution when it finds less; verdicts follow the market), with **Full report** and **Vote**. If the first alert is a quiet "No red flags · $WIF" (the new-token list was still loading), tap **Next token** until a Danger alert comes up.
 4. Tap **See why**: the verdict sheet shows the top red flags with their values, why the first one matters, and a link to the rest; on Danger the actions are **Vote scam**, **Warn your chat** and **Buy anyway**.
 5. Type `bonk` in the home field: the real Bonk comes first; copies that reuse its ticker or name are labelled **Look-alike of $Bonk**, or **Not the real $Bonk** when their own quick check found no red flags (both in the warning colour).
-6. Optional: tap **Vote scam** (**Vote** on a Caution token or on the alert), tap **Connect wallet** and approve (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet), then tap **Vote scam** again and approve the message. A vote is a signed message: no transaction, no SOL needed.
+6. Optional: tap **Vote scam** (on a Caution token or on the alert the button is **Vote**: pick **Scam** in the panel), tap **Connect wallet** and approve (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet), then tap the red **Vote scam** and approve the message. A vote is a signed message: no transaction, no SOL needed.
 
 **Links:** [README](https://github.com/Magurin/sniff#readme) · [website](https://magurin.github.io/sniff/) · demo video: coming soon
 

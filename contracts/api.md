@@ -170,7 +170,7 @@ A kept badge brings back the verdict's level, liquidity and pool, not a stale pr
 
 `q`: 2–64 chars (ticker, name, or address). Uses `search/pools?network=solana`, de-duplicated by base token, ≤ 20 items; levels for up to 10 items that match the query (at least the top 5).
 `200 { "q": "", "items": [TokenListItem], "attribution": {...} }`. Cache 300 s (30 s when the request ran out of subrequests before every match was graded, or when CoinGecko's pool search was slow and only the first matches were graded). `BAD_REQUEST` if `q` is out of range.
-An item's `liquidityUsd` is the liquidity its verdict would count (the main pool, or the real reserves), not the pool list's raw reserve. Copies whose pool reserve is fake are listed last and are never a `lookalikeOf` target, whether or not they were graded.
+An item's `liquidityUsd` is the liquidity its verdict would count (the main pool, or the real reserves), not the pool list's raw reserve (the list's reserve only for an item without a verdict when the composition pre-screen failed or did not cover the token). Copies whose pool reserve is fake are listed last and are never a `lookalikeOf` target, whether or not they were graded. An unlisted item without a verdict is never a `lookalikeOf` target.
 
 ### GET /v1/wallet/{address}/tokens
 
@@ -215,7 +215,7 @@ Order (v1.4): after grading, CoinGecko-listed items that match the query exactly
 
 Batch re-check for a watchlist. Body `{ "mints": ["base58", ...] }` (1–50 unique mints).
 `200 { "items": [ { "mint": "", "level": "DANGER|CAUTION|NO_RED_FLAGS|UNKNOWN|null", "headline": "string|null", "signalIds": ["ids of danger and warn signals"], "depth": "fast", "asOf": "ISO" } ], "attribution": {...} }`
-The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 1 h (0.4.1; was 6 h), or which have none, at most 10 per request and only while the request has subrequests left (about 5 cold verdicts on the Free plan); the others return their last known verdict. `level` is `null` for a mint not computed yet, including mints whose part of the list was just edited, and for a verdict that was partial only because a call failed (`headline` is then `null` and `signalIds` empty). Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
+The server pre-screens all mints with `tokens/multi` (30 per call) and recomputes a `fast` verdict only for tokens whose reserve or price moved notably, whose cached verdict is older than 1 h (0.4.1; was 6 h), or which have none, at most 10 per request and only while the request has subrequests left (about 5 cold verdicts on the Free plan); the others return their last known verdict. `level` is `null` for a mint not computed yet, including mints whose part of the list was just edited, for a verdict that was partial only because a call failed, and for a mint CoinGecko does not know (`headline` is then `null` and `signalIds` empty). Always `fast` depth so consecutive checks are comparable. Clients should call it at most every 60 minutes in the background.
 
 ### Caching (v1.2)
 

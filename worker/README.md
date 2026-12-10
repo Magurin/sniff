@@ -286,13 +286,13 @@ Thresholds live in `T` in `src/verdict/signals.ts`.
 | `dev_share` | > 10% | > 20% |
 | `sell_pressure`, last hour, at least 20 trades (counts at both depths) | sells > 2× buys | > 4× and price −30% |
 | `few_sellers` (24 h sellers ÷ buyers, ≥ 100 buyers, pool with most buyers, no bonding curve) | < 0.35 | < 0.2 |
-| `price_crash` (main pool, 24 h or 6 h, not established) | ≤ −50% | ≤ −80% |
+| `price_crash` (main pool, 24 h, 6 h or 1 h, not established) | ≤ −50% | ≤ −80% |
 | `fake_liquidity` (token side ≥ $100k with the other side < 2% of it, or ≥ $100M reserve ≥ 90% token trading < 1% a day; not established) | — | yes |
 | `impersonation` (same ticker or name as a CoinGecko top-500 coin, other contract; not established; left out when `borrowed_name` already warns about that coin) | yes | same X account |
 | `borrowed_name` (v1.4, fast, no call: name or ticker uses a famous Solana token's name or ticker as whole words, or equals it without spaces, with another mint; list in `src/verdict/famous.ts`; look-alike letters, zero-width or combining characters and 0/1/3/4/5/7 digit swaps are folded first; silent for a CoinGecko rank ≤ 1000, a main pool > 180 days holding ≥ $1M, issuer-backed tokens, issuers' tokenized assets (gt-verified, listed, CoinGecko category tokenized or real-world assets), or an issuer's own product named with its prefix, e.g. "Jupiter Lend …", when gt-verified, listed and established) | main pool < 30 days or liquidity < $50k, or either unknown (`info` otherwise) | — |
 | `fdv_liquidity` (FDV / liquidity across pools that can be real: total reserve less fake, drained and lopsided claims; ≤ 20 "in line", 20–100 `info` "well above liquidity") | > 100 | > 500 |
 | `gt_score` (other scores are shown only for established tokens: 40–49 `info` "Low", 50–74 "Fair", ≥ 75 "High") | < 40 | < 15 |
-| `bonding_curve` (still on a launchpad curve; replaces `launchpad`) | info | — |
+| `bonding_curve` (still on a launchpad curve; not when the main pool is on a regular DEX: PumpSwap, Raydium, Orca, Meteora; replaces `launchpad`) | info | — |
 | `exit_cost` (price impact of a $1,000 sell; v1.4: across pools for spread established tokens, see below) | > 5% | > 20% |
 | `unique_buyers` (24 h buyers ÷ buys, at least 50 buys) | < 0.2 | — |
 | `holders_trend` (24 h change; v1.4: a fall ≥ 10% is a danger only while the main-pool price is also down ≥ 20% over 24 h or 6 h, or unknown, or the pool barely traded (< 20 trades and < $1k in 24 h), else a warn) | ≤ −2% | ≤ −10% and price falling |
@@ -308,7 +308,7 @@ Combining the signals into a level:
 
 - Any `danger` gives `DANGER`. Two or more `warn` give `CAUTION`. Anything else gives `NO_RED_FLAGS`. A token with no pools gives `UNKNOWN`. An unknown address returns 404.
 - Every signal carries `why`: one plain line on why the fact matters to a buyer (`WHY` in `src/verdict/signals.ts`).
-- **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M):
+- **Established** tokens (v1.2: a CoinGecko coin id or `gt_verified` **and** a main pool ≥ 30 days old or a CoinGecko rank ≤ 1000; or a main pool older than 180 days holding ≥ $1M; wrapped SOL, USDC and USDT, the settlement assets, always):
   `top10_share`, `top40_share`, `top_holders_labeled`, `fdv_liquidity`, `unique_buyers`, `few_sellers` and `gt_score` become `info`, with a `why` about exchanges, treasuries and centralized-exchange trading; `early_traders_exited` is dropped; `price_crash`, `drawdown`, `fake_liquidity` and `impersonation` are not computed.
   When their liquidity is spread over many pools (sane total ≥ 2× the main pool's liquidity), `liquidity` is graded on, and `market.liquidityUsd` shows, that total (CoinGecko's total reserve less what the listed pools claim beyond what they can pay out), and `exit_cost` (and `exit`) is priced across the listed pools (v1.4, see Exit cost below) and capped at `warn`
   (backtest: DRIFT's main pool holds $7k of $117k, the estimate said 37%, a real $1,000 Jupiter sell cost 6.7%).
