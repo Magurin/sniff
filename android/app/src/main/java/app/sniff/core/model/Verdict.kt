@@ -70,6 +70,13 @@ data class Verdict(
     val score: Int,
     val headline: String,
     val depth: Depth,
+    /** v1.2: true when a core CoinGecko call failed and some checks were skipped. Never NO_RED_FLAGS. */
+    val partial: Boolean = false,
+    /**
+     * v1.2: on `depth=full`, the level the fast check gives on the same data. Never higher than
+     * [level]; when lower, the full check found more.
+     */
+    val fastLevel: VerdictLevel? = null,
 )
 
 @Serializable
@@ -130,6 +137,16 @@ object SignalIds {
     const val LARGE_SELLS = "large_sells"
     const val LIQUIDITY_REMOVED = "liquidity_removed"
     const val PRICE_SPIKE = "price_spike"
+
+    // v1.2
+    const val FEW_SELLERS = "few_sellers"
+    const val PRICE_CRASH = "price_crash"
+    const val DRAWDOWN = "drawdown"
+    const val FAKE_LIQUIDITY = "fake_liquidity"
+    const val IMPERSONATION = "impersonation"
+    const val LP_UNLOCKED = "lp_unlocked"
+    const val TOP40_SHARE = "top40_share"
+    const val BONDING_CURVE = "bonding_curve"
 }
 
 @Serializable

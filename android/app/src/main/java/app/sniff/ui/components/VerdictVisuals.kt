@@ -1,7 +1,6 @@
 package app.sniff.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,21 +24,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,18 +50,22 @@ import app.sniff.core.model.Attribution
 import app.sniff.core.model.Severity
 import app.sniff.core.model.Signal
 import app.sniff.core.model.VerdictLevel
+import app.sniff.core.model.VerdictResponse
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 
 /** How a verdict level reads: label and glyph. Labels describe facts, never promises. */
 data class LevelStyle(val label: String, val icon: ImageVector)
 
-fun VerdictLevel?.style(): LevelStyle = when (this) {
-    VerdictLevel.DANGER -> LevelStyle("Danger", SniffIcons.Danger)
-    VerdictLevel.CAUTION -> LevelStyle("Caution", SniffIcons.Warning)
-    VerdictLevel.NO_RED_FLAGS -> LevelStyle("No red flags", SniffIcons.CheckCircle)
-    VerdictLevel.UNKNOWN, null -> LevelStyle("Unknown", SniffIcons.Help)
-}
+fun VerdictLevel?.style(): LevelStyle = LevelStyle(
+    VerdictSummary.levelLabel(this),
+    when (this) {
+        VerdictLevel.DANGER -> SniffIcons.Danger
+        VerdictLevel.CAUTION -> SniffIcons.Warning
+        VerdictLevel.NO_RED_FLAGS -> SniffIcons.CheckCircle
+        VerdictLevel.UNKNOWN, null -> SniffIcons.Help
+    },
+)
 
 fun Severity.icon(): ImageVector = when (this) {
     Severity.DANGER -> SniffIcons.Danger
@@ -73,15 +82,24 @@ fun LevelBadge(level: VerdictLevel?, modifier: Modifier = Modifier, filled: Bool
 }
 
 /**
- * The verdict at a glance: level, headline and score ring, on a card tinted with the level color.
+ * The verdict at a glance: level, headline and a count ("3 red flags", "13 checks passed") on a
+ * card tinted with the level color. The count replaced a 0–100 score ring, which read like a
+ * grade and was easy to misread.
+ *
+ * @param levelChange "Caution → Danger" when the full check found more than the quick one
+ * @param partial some checks could not run (v1.2 `verdict.partial`)
+ * @param onRefresh makes the partial notice a refresh button
  */
 @Composable
 fun VerdictHero(
     level: VerdictLevel,
     headline: String,
-    score: Int,
+    count: VerdictCount?,
     modifier: Modifier = Modifier,
     footnote: String? = null,
+    levelChange: String? = null,
+    partial: Boolean = false,
+    onRefresh: (() -> Unit)? = null,
 ) {
     val color = SniffTheme.colors.level(level)
     val style = level.style()
@@ -96,54 +114,123 @@ fun VerdictHero(
                 Brush.linearGradient(listOf(color.copy(alpha = 0.22f), color.copy(alpha = 0.04f))),
             ),
         ) {
-            Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(style.icon, null, Modifier.size(20.dp), tint = color)
-                        Spacer(Modifier.width(8.dp))
-                        Text(style.label.uppercase(), style = SniffType.overline.copy(fontSize = 13.sp), color = color)
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(style.icon, null, Modifier.size(20.dp), tint = color)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                style.label.uppercase(),
+                                style = SniffType.overline.copy(fontSize = 13.sp),
+                                color = color,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(headline, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(headline, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                    if (footnote != null) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(footnote, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+                    if (count != null) {
+                        Spacer(Modifier.width(14.dp))
+                        CountBadge(count, if (level == VerdictLevel.NO_RED_FLAGS) SniffTheme.colors.noRedFlags else color)
                     }
                 }
-                if (level != VerdictLevel.UNKNOWN) {
-                    Spacer(Modifier.width(14.dp))
-                    ScoreRing(score, color)
+                if (footnote != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(footnote, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+                }
+                if (levelChange != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Pill(
+                        "Full check found more: $levelChange",
+                        color,
+                        Modifier.testTag("levelChange").semantics { liveRegion = LiveRegionMode.Polite },
+                        icon = SniffIcons.Warning,
+                    )
+                }
+                if (partial) {
+                    Spacer(Modifier.height(6.dp))
+                    PartialNotice(onRefresh)
                 }
             }
         }
     }
 }
 
-/** 0–100 ring; informational only (the level is authoritative). */
+/** [VerdictHero] for a whole response: count, fast-level change and partial flag filled in. */
 @Composable
-fun ScoreRing(score: Int, color: Color, modifier: Modifier = Modifier) {
-    val track = SniffTheme.colors.line
-    Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(58.dp)) {
-            val stroke = 5.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(track, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(color, -90f, 360f * score.coerceIn(0, 100) / 100f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$score", style = MaterialTheme.typography.titleMedium.merge(SniffType.numeric), fontWeight = FontWeight.Bold)
-            Text("score", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = SniffType.overline.letterSpacing), color = SniffTheme.colors.muted)
-        }
+fun VerdictHero(
+    v: VerdictResponse,
+    modifier: Modifier = Modifier,
+    footnote: String? = null,
+    onRefresh: (() -> Unit)? = null,
+) {
+    VerdictHero(
+        level = v.verdict.level,
+        headline = v.verdict.headline,
+        count = VerdictSummary.count(v),
+        modifier = modifier,
+        footnote = footnote,
+        levelChange = VerdictSummary.levelChange(v.verdict.fastLevel, v.verdict.level),
+        partial = v.verdict.partial,
+        onRefresh = onRefresh,
+    )
+}
+
+/** "3" over "red flags": the number reads first, the label explains it. */
+@Composable
+private fun CountBadge(count: VerdictCount, color: Color) {
+    Column(
+        Modifier
+            .widthIn(min = 58.dp, max = 96.dp)
+            .clearAndSetSemantics { contentDescription = count.text }
+            .testTag("verdictCount"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "${count.number}",
+            style = MaterialTheme.typography.headlineMedium.merge(SniffType.numeric),
+            fontWeight = FontWeight.Bold,
+            color = color,
+        )
+        Text(
+            count.label,
+            style = MaterialTheme.typography.labelSmall,
+            color = SniffTheme.colors.muted,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
+}
+
+/** v1.2 partial verdict: some checks were skipped. A refresh button when [onRefresh] is set. */
+@Composable
+private fun PartialNotice(onRefresh: (() -> Unit)?) {
+    val color = SniffTheme.colors.caution
+    val text = if (onRefresh != null) "Some checks couldn't run — tap refresh" else "Some checks couldn't run"
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .then(if (onRefresh != null) Modifier.clickable(role = Role.Button, onClick = onRefresh) else Modifier)
+            .heightIn(min = if (onRefresh != null) 48.dp else 0.dp)
+            .padding(vertical = 4.dp)
+            .testTag("partialNotice"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(if (onRefresh != null) SniffIcons.Refresh else SniffIcons.Info, null, Modifier.size(16.dp), tint = color)
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = color)
     }
 }
 
 /**
- * One signal: severity glyph, title, value; [expanded] adds the explanation and the CoinGecko
- * endpoint it came from.
+ * One signal: severity glyph, title, value; [expanded] adds the explanation, why it matters and
+ * the CoinGecko endpoint it came from (lowest emphasis). Collapsed rows clip with an ellipsis.
+ *
+ * @param showWhy show the `why` line (compact lists show it only for the first row)
  */
 @Composable
-fun SignalRow(signal: Signal, modifier: Modifier = Modifier, expanded: Boolean = true) {
+fun SignalRow(signal: Signal, modifier: Modifier = Modifier, expanded: Boolean = true, showWhy: Boolean = true) {
     val color = SniffTheme.colors.severity(signal.severity)
     Row(modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.Top) {
         Box(
@@ -155,27 +242,50 @@ fun SignalRow(signal: Signal, modifier: Modifier = Modifier, expanded: Boolean =
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(signal.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                if (signal.value != null) {
+                Text(
+                    signal.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = if (expanded) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val value = signal.value
+                if (value != null) {
                     Spacer(Modifier.width(8.dp))
-                    Text(signal.value!!, style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric), color = color)
+                    Text(
+                        value,
+                        style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric),
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 120.dp),
+                    )
                 }
             }
             if (expanded) {
                 Spacer(Modifier.height(2.dp))
                 Text(signal.detail, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+            } else {
+                Text(
+                    signal.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SniffTheme.colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val why = signal.why?.trim()?.takeIf { it.isNotEmpty() }
+            if (why != null && showWhy) {
+                Spacer(Modifier.height(if (expanded) 4.dp else 2.dp))
+                SignalWhy(why, maxLines = if (expanded) Int.MAX_VALUE else 2)
+            }
+            if (expanded) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "CoinGecko · " + signal.source,
-                    style = SniffType.mono.copy(fontSize = MaterialTheme.typography.bodySmall.fontSize),
-                    color = SniffTheme.colors.muted.copy(alpha = 0.7f),
+                    style = SniffType.mono.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                    color = SniffTheme.colors.muted.copy(alpha = 0.6f),
                 )
-            } else {
-                Text(signal.detail, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 2)
-            }
-            signal.why?.trim()?.takeIf { it.isNotEmpty() }?.let { why ->
-                Spacer(Modifier.height(if (expanded) 4.dp else 2.dp))
-                SignalWhy(why, maxLines = if (expanded) Int.MAX_VALUE else 2)
             }
         }
     }
@@ -207,6 +317,10 @@ private fun SignalWhy(why: String, maxLines: Int) {
 
 /** Signals worth showing first: the server already sorts by severity (danger, warn, info, ok). */
 fun List<Signal>.topSignals(n: Int = 3): List<Signal> = take(n)
+
+/** Up to [n] red flags (danger, warn); without any, the first [n] signals. For compact lists. */
+fun List<Signal>.headlineSignals(n: Int = 3): List<Signal> =
+    VerdictSummary.redFlags(this).take(n).ifEmpty { take(n) }
 
 /**
  * "Data provided by CoinGecko" with a link, as the CoinGecko attribution guide asks.

@@ -46,6 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -61,10 +65,10 @@ import app.sniff.ui.components.CoinGeckoAttribution
 import app.sniff.ui.components.Format
 import app.sniff.ui.components.LevelBadge
 import app.sniff.ui.components.Pill
+import app.sniff.ui.components.PrimaryButton
 import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SniffCard
 import app.sniff.ui.components.SniffIcons
-import app.sniff.ui.components.Spinner
 import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.style
 import app.sniff.ui.settings.rememberAccessState
@@ -86,11 +90,25 @@ class WatchlistActions(
     val onAllowNotifications: () -> Unit = {},
     val onRunBackgroundNow: (() -> Unit)? = null,
     val onDebugResetBaseline: ((WatchedToken) -> Unit)? = null,
+    /** Empty state: open My wallet, where risky holdings can be watched in one tap. */
+    val onOpenWallet: () -> Unit = {},
+    /** Empty state: back to the trending list. */
+    val onBrowseTrending: () -> Unit = {},
 )
 
-/** Route entry: watched tokens, re-checked in the background (see [WatchScheduler]). */
+/**
+ * Route entry: watched tokens, re-checked in the background (see [WatchScheduler]).
+ *
+ * @param onOpenWallet empty state's "Watch risky tokens in my wallet"
+ * @param onBrowseTrending empty state's "Browse trending"
+ */
 @Composable
-fun WatchlistScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
+fun WatchlistScreen(
+    onBack: () -> Unit,
+    onOpenToken: (String) -> Unit,
+    onOpenWallet: () -> Unit = {},
+    onBrowseTrending: () -> Unit = {},
+) {
     val context = LocalContext.current
     val container = context.appContainer
     val vm: WatchlistViewModel = viewModel { WatchlistViewModel(container.watchlist, container.watchChecker) }
@@ -134,6 +152,8 @@ fun WatchlistScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit) {
             } else {
                 null
             },
+            onOpenWallet = onOpenWallet,
+            onBrowseTrending = onBrowseTrending,
         ),
     )
 }
@@ -157,19 +177,17 @@ fun WatchlistContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = actions.onBack) { Icon(SniffIcons.Back, contentDescription = "Back") }
-                Text("Watchlist", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (!state.items.isNullOrEmpty()) {
-                    if (state.checking) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Spinner(Modifier.size(20.dp)) }
-                    } else {
-                        IconButton(onClick = actions.onCheckNow) { Icon(SniffIcons.Refresh, contentDescription = "Check now") }
-                    }
-                }
+                // One refresh only: the labelled "Check now" button in the card below.
+                Text(
+                    "Watchlist",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
             }
             val items = state.items
             when {
                 items == null -> Unit
-                items.isEmpty() -> EmptyWatchlist(Modifier.fillMaxSize())
+                items.isEmpty() -> EmptyWatchlist(actions, Modifier.fillMaxSize())
                 else -> LazyColumn(
                     Modifier.fillMaxSize().testTag("watchList"),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -203,9 +221,7 @@ private fun CheckCard(state: WatchlistUiState, actions: WatchlistActions) {
     SniffCard {
         val count = state.items.orEmpty().size
         Text(
-            "Sniff re-checks ${if (count == 1) "this token" else "these $count tokens"} about every " +
-                "${WatchScheduler.INTERVAL_MINUTES} minutes and alerts you when one gets worse: a higher risk level " +
-                "or a new red flag such as removed liquidity.",
+            "Re-checked about every ${WatchScheduler.INTERVAL_MINUTES} min; you get an alert if one gets worse.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
         )
@@ -293,6 +309,15 @@ private fun WatchRow(token: WatchedToken, now: Instant, actions: WatchlistAction
             Row(
                 Modifier
                     .fillMaxWidth()
+                    // Swipe has no screen-reader equivalent: offer removal as an action.
+                    .semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Stop watching") {
+                                actions.onRemove(token)
+                                true
+                            },
+                        )
+                    }
                     .combinedClickable(
                         onClick = { actions.onOpen(token) },
                         onLongClick = actions.onDebugResetBaseline?.let { reset -> { reset(token) } },
@@ -348,7 +373,7 @@ private fun ChangeMarker(change: WatchChange) {
 }
 
 @Composable
-private fun EmptyWatchlist(modifier: Modifier = Modifier) {
+private fun EmptyWatchlist(actions: WatchlistActions, modifier: Modifier = Modifier) {
     Column(
         modifier.padding(horizontal = 32.dp).navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -364,20 +389,28 @@ private fun EmptyWatchlist(modifier: Modifier = Modifier) {
         Text("Nothing on your watchlist yet", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Tap the bell on any token to watch it. Sniff re-checks watched tokens in the background about every " +
-                "${WatchScheduler.INTERVAL_MINUTES} minutes with CoinGecko onchain data and alerts you when one gets worse: " +
-                "its risk level rises or a new red flag shows up, like removed liquidity or large sells.",
+            "Tap the bell on any token to watch it. Sniff re-checks watched tokens about every " +
+                "${WatchScheduler.INTERVAL_MINUTES} minutes with CoinGecko onchain data and alerts you when one gets worse.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "From My wallet you can watch every risky token you hold in one tap.",
-            style = MaterialTheme.typography.bodySmall,
-            color = SniffTheme.colors.muted,
-            textAlign = TextAlign.Center,
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(
+            "Watch risky tokens in my wallet",
+            actions.onOpenWallet,
+            Modifier.fillMaxWidth().testTag("emptyOpenWallet"),
+            icon = SniffIcons.Wallet,
         )
+        Spacer(Modifier.height(10.dp))
+        SecondaryButton(
+            "Browse trending",
+            actions.onBrowseTrending,
+            Modifier.fillMaxWidth().testTag("emptyBrowseTrending"),
+            icon = SniffIcons.TrendingUp,
+        )
+        Spacer(Modifier.height(16.dp))
+        CoinGeckoAttribution(null)
     }
 }
 

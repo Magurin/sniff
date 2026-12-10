@@ -27,7 +27,13 @@ data class TokenListItem(
     val volume24hUsd: String? = null,
     val level: VerdictLevel? = null,
     val headline: String? = null,
+    /** v1.2 search: set when the item shares the ticker or name of a better-established token. */
+    val lookalikeOf: LookalikeOf? = null,
 )
+
+/** v1.2: the better-established token a search item looks like. */
+@Serializable
+data class LookalikeOf(val symbol: String, val mint: String)
 
 /** `/v1/discover` (has [list]) and `/v1/search` (has [q]). */
 @Serializable

@@ -4,7 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.core.model.Vote
@@ -68,7 +72,7 @@ fun VotePanelContent(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
-        PanelHeader("Flag ${state.symbol}", onBack)
+        PanelHeader("Scam or legit? \$${state.symbol}", onBack)
         when (val stage = state.stage) {
             is VoteStage.Counted -> CountedView(stage, onDone)
             is VoteStage.Failed -> {
@@ -85,13 +89,13 @@ private fun VoteForm(state: VoteUiState, onChoose: (Vote) -> Unit, onConnect: ()
     val colors = SniffTheme.colors
     Text("Tell other traders what you think of this token.", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
     Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ChoiceCard("Scam", "Rug, honeypot or fake", SniffIcons.ThumbDown, colors.danger, state.choice == Vote.SCAM, Modifier.weight(1f).testTag("voteScam")) { onChoose(Vote.SCAM) }
-        ChoiceCard("Legit", "Real project, fair launch", SniffIcons.ThumbUp, colors.noRedFlags, state.choice == Vote.LEGIT, Modifier.weight(1f).testTag("voteLegit")) { onChoose(Vote.LEGIT) }
+        ChoiceCard("Legit", "Looks like a real project", SniffIcons.ThumbUp, colors.noRedFlags, state.choice == Vote.LEGIT, Modifier.weight(1f).testTag("voteLegit")) { onChoose(Vote.LEGIT) }
     }
     Spacer(Modifier.height(16.dp))
     SniffCard {
-        Text("Community so far", style = MaterialTheme.typography.titleSmall)
+        Text("Community so far", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(10.dp))
         CommunityVotes(state.community)
     }
@@ -118,15 +122,15 @@ private fun VoteForm(state: VoteUiState, onChoose: (Vote) -> Unit, onConnect: ()
         PrimaryButton(
             text = when {
                 awaiting -> "Sign in your wallet"
-                choice == Vote.SCAM -> "Sign scam vote"
-                choice == Vote.LEGIT -> "Sign legit vote"
+                choice == Vote.SCAM -> "Vote scam"
+                choice == Vote.LEGIT -> "Vote legit"
                 else -> "Pick scam or legit"
             },
             onClick = onSubmit,
             modifier = Modifier.fillMaxWidth().testTag("voteSubmit"),
             enabled = choice != null,
             loading = awaiting,
-            icon = SniffIcons.Flag,
+            icon = if (choice == Vote.LEGIT) SniffIcons.ThumbUp else SniffIcons.ThumbDown,
             color = when (choice) {
                 Vote.SCAM -> colors.danger
                 else -> MaterialTheme.colorScheme.primary
@@ -146,7 +150,7 @@ private fun ChoiceCard(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = modifier.clip(MaterialTheme.shapes.large).clickable(onClick = onClick),
+        modifier = modifier.clip(MaterialTheme.shapes.large).selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
         shape = MaterialTheme.shapes.large,
         color = if (selected) color.copy(alpha = 0.14f) else SniffTheme.colors.raised,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) color else SniffTheme.colors.line),

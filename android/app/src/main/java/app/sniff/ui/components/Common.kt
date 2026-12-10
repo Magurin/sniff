@@ -46,6 +46,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +85,7 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier, trailing: @Composa
             text.uppercase(),
             style = SniffType.overline,
             color = SniffTheme.colors.muted,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
         )
         trailing()
     }
@@ -128,7 +130,7 @@ fun Pill(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = fg)
-        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -311,24 +313,5 @@ fun SniffMark(size: Dp, modifier: Modifier = Modifier) {
 fun SheetHandle(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.width(36.dp).height(4.dp).clip(CircleShape).background(SniffTheme.colors.line))
-    }
-}
-
-/**
- * The buy action. On a DANGER verdict it is a secondary "Buy anyway" button, so the screen does
- * not push a token it has just warned about; otherwise the primary button.
- */
-@Composable
-fun BuyActionButton(
-    level: app.sniff.core.model.VerdictLevel,
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    if (level == app.sniff.core.model.VerdictLevel.DANGER) {
-        SecondaryButton("Buy anyway", onClick, modifier, enabled = enabled)
-    } else {
-        PrimaryButton(text, onClick, modifier, enabled = enabled, icon = SniffIcons.Bolt)
     }
 }
