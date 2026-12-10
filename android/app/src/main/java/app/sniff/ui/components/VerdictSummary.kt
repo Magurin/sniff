@@ -64,9 +64,20 @@ object VerdictSummary {
         return flags.filter { it.severity == severity }.minByOrNull { HEADLINE_PRIORITY.indexOf(it.id) }
     }
 
-    /** True when [headline] contains [value] as a whole token ("82%" in "hold 82% of", not in "182%"). */
+    /**
+     * True when [headline] contains [value] as a whole token ("82%" in "hold 82% of", not in
+     * "182%"). A signed value also counts without its sign: "-76%" is quoted by "Price down 76% in
+     * 1 hour", where the words carry the direction.
+     */
     private fun quotes(headline: String, value: String?): Boolean {
-        val v = value?.trim()?.takeIf { it.length >= 2 } ?: return false
+        val v = value?.trim() ?: return false
+        if (quotesWhole(headline, v)) return true
+        val unsigned = v.trimStart('-', '−', '+').trimStart()
+        return unsigned != v && quotesWhole(headline, unsigned)
+    }
+
+    private fun quotesWhole(headline: String, value: String): Boolean {
+        val v = value.takeIf { it.length >= 2 } ?: return false
         var i = headline.indexOf(v, ignoreCase = true)
         while (i >= 0) {
             val before = headline.getOrNull(i - 1)
@@ -288,9 +299,11 @@ object VerdictSummary {
 
     /**
      * "Caution → Danger" when the full check found more than the quick one; null otherwise
-     * (no fast level, the same level, or UNKNOWN on either side).
+     * (no fast level, the same level, or UNKNOWN on either side). Never for a [partial] verdict:
+     * its level may be raised only because a call failed, which is not something the check found.
      */
-    fun levelChange(fastLevel: VerdictLevel?, level: VerdictLevel): String? {
+    fun levelChange(fastLevel: VerdictLevel?, level: VerdictLevel, partial: Boolean = false): String? {
+        if (partial) return null
         if (fastLevel == null || fastLevel == level) return null
         if (fastLevel == VerdictLevel.UNKNOWN || level == VerdictLevel.UNKNOWN) return null
         if (rank(level) <= rank(fastLevel)) return null

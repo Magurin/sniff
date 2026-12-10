@@ -83,7 +83,7 @@ object Format {
         return (if (v.signum() < 0) MINUS else "") + "$" + body
     }
 
-    /** `-12.4` → `−12.4%`, `210.5` → `+210.5%`, `0` → `0%`. */
+    /** `-12.4` → `−12.4%`, `210.5` → `+210.5%`, `0` → `0%`, `411057.3` → `+411,057%`. */
     fun signedPercent(value: String?): String {
         val v = parse(value) ?: return DASH
         val text = percentBody(v.abs())
@@ -101,7 +101,14 @@ object Format {
         return percentBody(v) + "%"
     }
 
+    private val THOUSAND = BigDecimal(1000)
+
+    /**
+     * From 1,000 up: whole percent with grouped thousands, as [count] writes them (a token that
+     * rose 4,110x reads `411,057`, not `411057.3`). Below that the decimals stay.
+     */
     private fun percentBody(v: BigDecimal): String {
+        if (v >= THOUSAND) return DecimalFormat("#,##0", symbols).format(v.setScale(0, RoundingMode.HALF_UP))
         val scale = if (v >= BigDecimal.TEN) 1 else 2
         return v.setScale(scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }

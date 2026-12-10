@@ -94,6 +94,10 @@ class DataStoreHistoryStore(
  *
  * Creates the entry only when [createAs] is given (an in-app capture). An existing entry is
  * rewritten (and so moved to the top) only when its summary actually changed.
+ *
+ * A partial verdict's level only means "not every check ran" (the same rule as the capture path,
+ * capture/TokenCheck): it names the token but leaves the level and headline the entry had, so a
+ * failed call does not turn a DANGER row into CAUTION. A new entry gets neither.
  */
 suspend fun HistoryStore.recordVerdict(
     address: String,
@@ -109,8 +113,8 @@ suspend fun HistoryStore.recordVerdict(
         mint = verdict.mint,
         symbol = verdict.token.symbol,
         name = verdict.token.name,
-        level = verdict.verdict.level,
-        headline = verdict.verdict.headline,
+        level = if (verdict.verdict.partial) base.level else verdict.verdict.level,
+        headline = if (verdict.verdict.partial) base.headline else verdict.verdict.headline,
     )
     if (updated != existing) record(updated)
 }

@@ -4,6 +4,7 @@ import app.sniff.core.model.Severity
 import app.sniff.core.model.SignalIds
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
+import app.sniff.ui.components.VerdictSummary
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -49,10 +50,17 @@ data class VerdictNotificationContent(
             val text = headline ?: tokenLine(response)
 
             val exitCost = exitCostSentence(response.exit.impactPct1000)
-            // The headline usually repeats the first red flag; show the next ones.
+            // The headline is written from one red flag; the bullets show the next ones. A partial
+            // verdict's headline is about the failed checks, not about a flag.
+            val headlineId = if (headline != null && !response.verdict.partial) {
+                VerdictSummary.headlineSignal(level, headline, response.signals)?.id
+            } else {
+                null
+            }
             val flags = response.signals
                 .filter { it.severity == Severity.DANGER || it.severity == Severity.WARN }
                 .filterNot { exitCost != null && it.id == SignalIds.EXIT_COST }
+                .filterNot { it.id == headlineId }
                 .map { it.title.trim() }
                 .filter { it.isNotEmpty() && (headline == null || !headline.contains(it, ignoreCase = true)) }
                 .distinct()

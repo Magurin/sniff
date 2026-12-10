@@ -209,7 +209,7 @@ fun VerdictHero(
         count = VerdictSummary.heroCount(v),
         modifier = modifier,
         footnote = footnote,
-        levelChange = VerdictSummary.levelChange(v.verdict.fastLevel, v.verdict.level),
+        levelChange = VerdictSummary.levelChange(v.verdict.fastLevel, v.verdict.level, v.verdict.partial),
         partial = v.verdict.partial,
         onRefresh = onRefresh,
         stale = v.stale,
@@ -276,15 +276,24 @@ private fun CountBadge(count: VerdictCount, color: Color) {
 /** v1.2 partial verdict: some checks were skipped. A refresh button when [onRefresh] is set. */
 @Composable
 private fun PartialNotice(onRefresh: (() -> Unit)?) {
-    val color = SniffTheme.colors.caution
     val text = if (onRefresh != null) "Some checks couldn't run — tap refresh" else "Some checks couldn't run"
+    RefreshNotice(text, onRefresh, Modifier.testTag("partialNotice"))
+}
+
+/**
+ * One caution-coloured line saying that something did not load; tapping it runs [onRefresh]
+ * (no tap target and an info glyph without one).
+ */
+@Composable
+fun RefreshNotice(text: String, onRefresh: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val color = SniffTheme.colors.caution
     Row(
         Modifier
             .clip(CircleShape)
             .then(if (onRefresh != null) Modifier.clickable(role = Role.Button, onClick = onRefresh) else Modifier)
             .heightIn(min = if (onRefresh != null) 48.dp else 0.dp)
             .padding(vertical = 4.dp)
-            .testTag("partialNotice"),
+            .then(modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(if (onRefresh != null) SniffIcons.Refresh else SniffIcons.Info, null, Modifier.size(16.dp), tint = color)

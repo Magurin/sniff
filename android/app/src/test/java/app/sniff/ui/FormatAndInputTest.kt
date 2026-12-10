@@ -57,6 +57,28 @@ class FormatAndInputTest {
     }
 
     @Test
+    fun hugePercentsAreGroupedWithoutDecimals() {
+        // A token that rose 4,110x: "+411057.3%" was unreadable.
+        assertEquals("+411,057%", Format.signedPercent("411057.3"))
+        assertEquals("+1,000%", Format.signedPercent("1000"))
+        assertEquals("+1,235%", Format.signedPercent("1234.5"))
+        assertEquals("−12,346%", Format.signedPercent("-12345.6"))
+        assertEquals("+1,234,568%", Format.signedPercent("1234567.89"))
+        assertEquals("2,500%", Format.percent("2500.4"))
+        // Below 1,000 nothing changes.
+        assertEquals("+999.9%", Format.signedPercent("999.94"))
+        assertEquals("−999.9%", Format.signedPercent("-999.94"))
+        assertEquals("+999%", Format.signedPercent("999"))
+        assertEquals("999.9%", Format.percent("999.94"))
+        assertEquals("+12.3%", Format.signedPercent("12.34"))
+        assertEquals("+1.23%", Format.signedPercent("1.234"))
+        assertEquals(Format.DASH, Format.signedPercent(null))
+        assertEquals(Format.DASH, Format.signedPercent("n/a"))
+        assertEquals(Format.DASH, Format.signedPercent(""))
+        assertEquals(Format.DASH, Format.percent("garbage"))
+    }
+
+    @Test
     fun solAndLamports() {
         assertEquals("0.01", Format.sol(10_000_000))
         assertEquals("0.1", Format.sol(100_000_000))
