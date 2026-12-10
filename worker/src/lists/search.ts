@@ -3,7 +3,7 @@ import { num } from "../lib/num";
 import type { Services } from "../services";
 import { FAMOUS } from "../verdict/famous";
 import type { VerdictResponse } from "../verdict/types";
-import { addLevels, searchGroups, type SearchGroup, type TokenListItem } from "./items";
+import { addLevels, reserveUnreal, searchGroups, type SearchGroup, type TokenListItem } from "./items";
 
 /** Contract v1.2 search item. */
 export interface SearchItem extends TokenListItem {
@@ -31,10 +31,11 @@ function namesOf(i: TokenListItem): Set<string> {
 /**
  * `a` is better established than `b`: CoinGecko-listed while `b` is not, or ≥10× its liquidity with a track record.
  * Never when `b` is listed and `a` is not (an unlisted copy's fake reserve dwarfs the real token's), nor when `a`'s
- * verdict found its reserve unreal.
+ * verdict found its reserve unreal or found it using another token's name (a copy is never the token copied). The
+ * relation is strict, so look-alike marks never point at each other.
  */
 function moreEstablished(a: SearchGroup, b: SearchGroup, now: number): boolean {
-  if (a.unreal) return false;
+  if (a.unreal || a.borrower) return false;
   if (b.listed && !a.listed) return false;
   if (a.listed && !b.listed) return true;
   const seasoned = a.oldestPoolAt !== null && now - a.oldestPoolAt >= LOOKALIKE_MIN_AGE_MS;
@@ -88,10 +89,9 @@ export function gradeTargets(items: SearchItem[], q: string, cap = SEARCH_LEVELS
   return ranked;
 }
 
-/** A graded search item's fast verdict, and whether it says the item's listed reserve is not real (`applyVerdict`). */
+/** A graded search item's fast verdict. */
 export interface Graded {
   v: VerdictResponse;
-  unreal: boolean;
 }
 
 /** Mints of the famous tokens copycats borrow names from: never a look-alike themselves. */
@@ -99,19 +99,26 @@ const FAMOUS_MINTS = new Set(FAMOUS.map((f) => f.mint));
 /** Fast-verdict signals that say a token uses another token's name. */
 const NAME_SIGNALS = new Set<string>(["borrowed_name", "impersonation"]);
 
+/** The verdict has a name signal (`borrowed_name` or `impersonation`) at any severity but ok. */
+export function borrowsName(v: VerdictResponse): boolean {
+  return v.signals.some((sg) => NAME_SIGNALS.has(sg.id) && sg.severity !== "ok");
+}
+
 /**
  * `lookalikeOf` from item `i`'s fast verdict: a `borrowed_name` or `impersonation` signal (any severity but ok, so
  * notes count too: "Bonk Level Saviour", "BONK2.0"). The token it names is the famous token with that ticker, or else
- * a CoinGecko-listed token with that ticker in the same results whose reserve is real; shown with its ticker as the
- * results show it. Null when there is no such signal or no such token.
+ * a CoinGecko-listed token with that ticker in the same results that is better established than item `i` (so its
+ * reserve is real and its own verdict does not find it borrowing a name either); shown with its ticker as the results
+ * show it. Null when there is no such signal or no such token.
  */
-export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[], groups: SearchGroup[]): SearchItem["lookalikeOf"] {
+export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[], groups: SearchGroup[], now: number): SearchItem["lookalikeOf"] {
   for (const sg of v.signals) {
     if (!NAME_SIGNALS.has(sg.id) || sg.severity === "ok" || !sg.value) continue;
     const sym = normName(sg.value);
     const famous = FAMOUS.find((f) => normName(f.symbol) === sym);
     const mint =
-      famous?.mint ?? groups.find((g, j) => j !== i && g.listed && !g.unreal && normName(items[j]!.symbol) === sym)?.mint;
+      famous?.mint ??
+      groups.find((g, j) => j !== i && g.listed && normName(items[j]!.symbol) === sym && moreEstablished(g, groups[i]!, now))?.mint;
     if (!mint || mint === items[i]!.mint) continue;
     return { symbol: items.find((o) => o.mint === mint)?.symbol ?? famous?.symbol ?? sg.value, mint };
   }
@@ -121,22 +128,28 @@ export function nameLookalike(i: number, v: VerdictResponse, items: SearchItem[]
 /**
  * Search results once graded: look-alike marks and order from what the verdicts found, not from raw reserves, which
  * fake pools inflate (a copy "POPCAT" claiming $210M outranked the real one and made it look like the copy).
- * - Graded groups are compared by their verdict's liquidity; one whose verdict finds its reserve unreal is never the
+ * - Graded groups are compared by their verdict's liquidity. One whose verdict finds its reserve unreal (a
+ *   `fake_liquidity` danger, or its matched pool emptied when that pool is the verdict's main pool: a deep spam pair
+ *   of the real token does not count, see `reserveUnreal`) or finds it borrowing another token's name is never the
  *   better-established token. Look-alikes are marked again on that basis (`markLookalikes`), then from the verdict's
  *   name signals (`nameLookalike`); famous tokens themselves are never marked.
- * - Order: CoinGecko-listed tokens that match the query exactly and are not look-alikes first (the real token for
- *   "bonk", "jup", "render"), then the other graded tokens, then the ungraded ones, then those whose reserve is unreal;
- *   by liquidity within each (the verdict's when graded), then by the original order.
+ * - Order: CoinGecko-listed tokens that match the query exactly, are not look-alikes and borrow no name first (the
+ *   real token for "bonk", "jup", "render"), then the other graded tokens, then the ungraded ones, then those whose
+ *   reserve is unreal; by liquidity within each (the verdict's when graded), then by the original order.
+ * `groups[i].item` is item `i` as the pool list gave it (before its verdict was applied).
  */
 export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded: Map<SearchItem, Graded>, q: string, now: number): SearchItem[] {
-  const sane = groups.map((g, i) => {
+  const sane = groups.map((g, i): SearchGroup => {
     const x = graded.get(items[i]!);
-    return x ? { ...g, totalUsd: x.unreal ? 0 : (num(x.v.market.liquidityUsd) ?? g.totalUsd), unreal: x.unreal } : g;
+    if (!x) return g;
+    const unreal = reserveUnreal(g.item, x.v, { mainPoolOnly: true });
+    const borrower = !FAMOUS_MINTS.has(g.mint) && borrowsName(x.v);
+    return { ...g, totalUsd: unreal ? 0 : (num(x.v.market.liquidityUsd) ?? g.totalUsd), unreal, borrower };
   });
   const marks = markLookalikes(sane, now);
   items.forEach((it, i) => {
     const x = graded.get(it);
-    it.lookalikeOf = FAMOUS_MINTS.has(it.mint) ? null : (marks[i] ?? (x ? nameLookalike(i, x.v, items, sane) : null));
+    it.lookalikeOf = FAMOUS_MINTS.has(it.mint) ? null : (marks[i] ?? (x ? nameLookalike(i, x.v, items, sane, now) : null));
   });
 
   const nq = normName(q);
@@ -145,7 +158,7 @@ export function settleSearch(groups: SearchGroup[], items: SearchItem[], graded:
   const keyed = items.map((it, i) => {
     const x = graded.get(it);
     const g = sane[i]!;
-    const tier = x?.unreal ? 3 : g.listed && !it.lookalikeOf && exact(it) ? 0 : x ? 1 : 2;
+    const tier = g.unreal ? 3 : g.listed && !it.lookalikeOf && !g.borrower && exact(it) ? 0 : x ? 1 : 2;
     return { it, i, tier, liq: g.totalUsd };
   });
   keyed.sort((a, b) => a.tier - b.tier || b.liq - a.liq || a.i - b.i);
@@ -161,6 +174,6 @@ export async function searchItems(s: Services, r: PoolListResponse, q: string, l
   const items: SearchItem[] = groups.map((g, i) => ({ ...g.item, lookalikeOf: marks[i] ?? null }));
   const targets = new Set(gradeTargets(items, q).map((i) => items[i]!));
   const graded = new Map<SearchItem, Graded>();
-  await addLevels(s, items, targets.size, (item) => targets.has(item), (item, v, unreal) => graded.set(item, { v, unreal }));
+  await addLevels(s, items, targets.size, (item) => targets.has(item), (item, v) => graded.set(item, { v }));
   return settleSearch(groups, items, graded, q, now);
 }

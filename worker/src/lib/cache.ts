@@ -29,7 +29,7 @@ export const STALE_SEC = 3600;
 export const DEFAULT_SUBREQUEST_LIMIT = 50;
 /** Cache API reads stop this many subrequests before the limit, writes a little later. */
 const READ_RESERVE = 12;
-const WRITE_RESERVE = 6;
+export const WRITE_RESERVE = 6;
 
 interface Envelope<T> {
   v: T;

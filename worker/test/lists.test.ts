@@ -24,22 +24,33 @@ const SATOSHI = "51zsXE3NGxnEyyTQFpARZ8EEPxpjQdKYKpibTLvk9Yhm";
 
 describe("GET /v1/discover", () => {
   it.each(["trending", "new"] as const)("%s: de-duplicated items, top 10 with fast verdict levels", async (list) => {
-    const h = listHarness();
+    // Room for every verdict of the top 10 (see the next test for the Free plan's 50 subrequests).
+    const h = listHarness({ env: { SUBREQUEST_LIMIT: "1000" } });
     const { status, body } = await getJson(h, `/v1/discover?list=${list}`);
     expect(status).toBe(200);
     expect(shapeErrors("discover", body)).toEqual([]);
     expect(body.list).toBe(list);
-    // A cold build has subrequests for the top 10 only; ungraded items past them are left out (no blank badges).
-    expect(body.items.length).toBe(list === "trending" ? 10 : 9);
+    expect(body.items.length).toBeGreaterThanOrEqual(10);
     const mints = body.items.map((i: any) => i.mint);
     expect(new Set(mints).size).toBe(mints.length);
-    // "new": Kumar's recorded PumpSwap pool was emptied, so its verdict takes it off the list. A cold build on
-    // the Free plan's 50 subrequests has no room to grade the next item (SATOSHI) in its place.
+    // "new": Kumar's recorded PumpSwap pool was emptied, so its verdict takes it off the list (SATOSHI, not recorded,
+    // takes its place without a level). Past the top 10 only items with a level are shown (no blank badges).
     expect(mints).not.toContain(KUMAR);
     for (const i of body.items) if (i.mint !== SATOSHI) expect(i.level, i.symbol).not.toBeNull();
-    // Exactly the top 10 were judged, with the fast depth (token + info only).
-    expect(tokenCalls(h)).toHaveLength(10);
+    // Judged with the fast depth (token + info only).
+    for (const i of body.items.slice(0, 10)) expect(tokenCalls(h).filter((u) => u.includes(i.mint)), i.symbol).toHaveLength(1);
     expect(h.cg.calls.some((u) => /top_holders|holders_chart|trades/.test(u))).toBe(false);
+  });
+
+  it.each(["trending", "new"] as const)("%s on the Free plan: a cold build shows the top 10 and grades what its 50 subrequests allow", async (list) => {
+    const h = listHarness();
+    const { status, body } = await getJson(h, `/v1/discover?list=${list}`);
+    expect(status).toBe(200);
+    // A cold verdict costs ~6 subrequests with its cache reads and writes, and the list's own two writes are kept
+    // free: most of the top 10 get a badge now, the rest on the next rebuild; nothing past them is shown yet.
+    expect(body.items).toHaveLength(10);
+    expect(body.items.filter((i: any) => i.level !== null).length).toBeGreaterThanOrEqual(5);
+    expect(tokenCalls(h).length).toBeLessThanOrEqual(10);
   });
 
   it("trending: items come from the pools, in CoinGecko's order", async () => {

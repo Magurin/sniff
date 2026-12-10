@@ -150,25 +150,45 @@ calls are retried; a refused call degrades like a failed one.
   reserves (a concentrated-liquidity pool holding more than 2× its 24 h volume, or any pool of $1M+
   holding more than 20× it). Sorting by transactions rather than volume keeps wash-traded CLMM pools
   with fictional reserves off the top. If megafilter fails or leaves nothing, `new_pools` is used,
-  filtered the same way when anything remains. One item per base token (≤ 20), the first 10 judged.
-  Pool lists carry raw `reserve_in_usd` (fake and stale reserves included) and no composition, so one
-  `tokens/multi?include=top_pools&include_composition=true` call reads every item's pool the way the
-  verdict does (`poolView`: at most twice its SOL/USDC side), and a judged item then shows its
-  verdict's `market.liquidityUsd`. `list=new` leaves out tokens with a fake-reserve pool or whose pool
-  was emptied (by composition, or by a verdict with `fake_liquidity` or liquidity under 10% of what the
-  list showed); the next item is judged in its place when the request has subrequests to spare.
-  Levels and pool checks are kept with the list for 300 s (`badges:discover:{list}`, one entry), so a
-  rebuild after the 120 s list cache only looks up tokens new to the list. Cold: 1 list call + 1
-  `tokens/multi` + 20 verdict calls, about 1.7 s; a rebuild within 300 s: 1 call.
-- `/search` takes `search/pools` for Solana and groups pools by base token. Each token is shown with
-  its deepest matching pool, and tokens are ordered by the liquidity of their matched pools, so the
-  real BONK ranks above look-alikes named "bonk". Every token whose ticker or name matches the query
-  is judged, up to 10: exact ticker/name matches and look-alikes first, then whole-word matches, then
-  substrings (the top results fill up to 5 when fewer match). `lookalikeOf` (v1.2) names the better
-  established token in the same results that shares the item's ticker or name (compared without
-  case, spaces or punctuation, so "$WIF" = "WIF" and "Dog wif hat" = "dogwifhat"). Better
-  established: CoinGecko-listed while the item is not, or ≥ 10× its liquidity across the matched
-  pools with its oldest pool at least 24 h old. Cold: 1 search call + up to 20 verdict calls.
+  filtered the same way when anything remains. One item per base token (≤ 20); the top 10 are always
+  shown and judged first. Pool lists carry raw `reserve_in_usd` (fake and stale reserves included) and
+  no composition, so one `tokens/multi?include=top_pools&include_composition=true` call reads every
+  item's pool the way the verdict does (`poolView`: at most twice its SOL/USDC side), and a judged item
+  then shows its verdict's liquidity, price, 24 h change and main pool (`dex: null` when CoinGecko does
+  not name it). `list=new` leaves out tokens with a fake-reserve pool or whose pool was emptied (by
+  composition, or by a verdict with `fake_liquidity` or liquidity under 10% of what the list showed);
+  the next item is judged in its place when the request has subrequests to spare.
+  Items past the top 10 are hidden until they have a badge: each build judges up to 4 of them while
+  the request has subrequests to spare, so the list grows towards 20 over rebuilds.
+  Levels, pool checks and the verdict's pool are kept with the list for 300 s (`badges:discover:{list}`,
+  one entry), so a rebuild after the 120 s list cache only looks up tokens new to the list or whose
+  badge aged out. A kept badge never brings back a stale price: price and 24 h change come from the
+  list when its pool is the verdict's main pool, else from the badge only while it is under 120 s old
+  (then the list's price, no change). On the Free plan a build stops its fetches where cache writes
+  stop (`withBudget(..., { cacheWrites: true })`) and holds its two writes back while it judges
+  (`holdBack`), so the list and its badges are always saved: a cold verdict costs ~6 subrequests with
+  its cache reads and writes, so a cold build in a fresh isolate judges about 7 of the top 10 and the
+  next rebuild the rest. Cold: 1 list call + 1 `tokens/multi` + 2 calls per verdict, about 1.7 s; a
+  rebuild within 300 s: 1 call plus the badges that aged out.
+- `/search` takes `search/pools` for Solana and groups pools by base token. Each token is first
+  shown with its deepest matching pool and ordered by the liquidity of its matched pools. Every token
+  whose ticker or name matches the query is judged, up to 10: exact ticker/name matches and
+  look-alikes first, then whole-word matches, then substrings (the top results fill up to 5 when
+  fewer match). A judged tile then shows its verdict's liquidity, price, 24 h change and main pool.
+  `lookalikeOf` (v1.2) names the better established token in the same results that shares the item's
+  ticker or name (compared without case, spaces or punctuation, so "$WIF" = "WIF" and "Dog wif hat" =
+  "dogwifhat"). Better established: CoinGecko-listed while the item is not (never an unlisted token
+  over a listed one), or ≥ 10× its liquidity (the verdict's when judged) with its oldest pool at
+  least 24 h old; never a token whose verdict finds its reserve unreal (`fake_liquidity` danger, or
+  under 10% of its matched pool's reserve when that pool is its main pool, so a deep spam pair of the
+  real token does not count) or flags it with `borrowed_name`/`impersonation`. A judged item with a
+  `borrowed_name`/`impersonation` signal is also marked as a look-alike of the token it names: the
+  famous token, or a better established CoinGecko-listed token with that ticker in the results.
+  Famous tokens are never marked. Order once judged (`settleSearch`): listed exact matches that are
+  neither look-alikes nor name borrowers, then the other judged tokens, then the unjudged ones, then
+  those whose reserve is unreal; by liquidity within each (the verdict's when judged), so the real
+  BONK, POPCAT or RENDER leads and a fake-reserve copy goes last. Cold: 1 search call + up to 20
+  verdict calls.
 - `/wallet/{address}/tokens` reads the wallet's SPL Token and Token-2022 accounts
   (`getTokenAccountsByOwner`, `jsonParsed`), sums them per mint and prices them with
   `tokens/multi` (30 addresses per call, `include=top_pools`, at most 3 calls: mints past 90 are left

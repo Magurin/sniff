@@ -1,6 +1,7 @@
 import { MULTI_MAX } from "../coingecko/client";
 import { idToAddress, isPool, isToken, type PoolListResponse, type PoolResource, type TokenAttributes } from "../coingecko/types";
 import { fixed, num, sig } from "../lib/num";
+import { TTL, WRITE_RESERVE } from "../lib/cache";
 import type { Services } from "../services";
 import { mainPoolOf, poolView, saneTotalUsd, STALE_RESERVE_RATIO } from "../verdict/pools";
 import { getCachedVerdict } from "../verdict/service";
@@ -59,6 +60,8 @@ export interface SearchGroup {
   oldestPoolAt: number | null;
   /** Its fast verdict found its listed reserve unreal (set once graded, see `settleSearch`). */
   unreal?: boolean;
+  /** Its fast verdict says it uses another token's name: a `borrowed_name` or `impersonation` signal (see `settleSearch`). */
+  borrower?: boolean;
 }
 
 /**
@@ -128,7 +131,7 @@ export function itemFromToken(t: TokenAttributes, pools: PoolResource[]): TokenL
     symbol: t.symbol ?? "?",
     imageUrl: imageUrlOf(t.image_url),
     poolAddress: main?.address ?? null,
-    dex: main?.dex ?? null,
+    dex: dexOf(main?.dex),
     poolCreatedAt: main?.createdAt ?? null,
     priceUsd: sig(num(t.price_usd)),
     priceChangeH24: change,
@@ -158,6 +161,11 @@ export function isPartial(v: VerdictResponse): boolean {
   return (v.verdict as { partial?: boolean }).partial === true;
 }
 
+/** A pool's DEX id for a list tile: null when CoinGecko did not say (`poolView` reads that as "unknown"). */
+export function dexOf(dex: string | null | undefined): string | null {
+  return dex && dex !== "unknown" ? dex : null;
+}
+
 /** What a list tile shows of a token's market, taken from its verdict when it has one (see `applyVerdict`). */
 type Market = Pick<TokenListItem, "priceUsd" | "priceChangeH24" | "liquidityUsd" | "poolAddress" | "dex" | "poolCreatedAt">;
 
@@ -167,29 +175,41 @@ function marketOf(item: TokenListItem): Market {
 }
 
 /**
+ * Whether token `v`'s verdict says the reserve `shown` (an item as the pool list gave it) is not real: a
+ * `fake_liquidity` danger signal, or the verdict's liquidity under STALE_RESERVE_RATIO of what the item showed (its
+ * pool was emptied). With `mainPoolOnly`, that ratio counts only when the item's pool is the verdict's main pool: a
+ * search item shows its deepest matched pool, and a spam pair ("POPCAT / TOPCAT") can claim many times what the real
+ * token's verdict counts without the real token's reserve being any less real.
+ */
+export function reserveUnreal(shown: Pick<TokenListItem, "liquidityUsd" | "poolAddress">, v: VerdictResponse, opts: { mainPoolOnly?: boolean } = {}): boolean {
+  if (v.signals.some((x) => x.id === "fake_liquidity" && x.severity === "danger")) return true;
+  const listed = num(shown.liquidityUsd);
+  const real = num(v.market.liquidityUsd);
+  const emptied = real !== null && listed !== null && listed > 0 && real < STALE_RESERVE_RATIO * listed;
+  if (!emptied) return false;
+  return !opts.mainPoolOnly || (!!v.market.mainPool && v.market.mainPool.address === shown.poolAddress);
+}
+
+/**
  * The item's market, level and headline from its `fast` verdict, so a list tile shows what the token screen shows:
  * liquidity with fake, drained and lopsided reserves left out, and the price, 24 h change and pool of the verdict's
  * main pool (null change when the verdict has none), not those of whichever pool the list found (a dead copy's pool
- * can read +364% while the token is down 100%). Returns whether that verdict says the item's listed reserve is not
- * real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the item showed (its main pool was
- * emptied).
+ * can read +364% while the token is down 100%). Returns `reserveUnreal` for the item as it was.
  */
 export function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
-  const shown = num(item.liquidityUsd);
-  const real = num(v.market.liquidityUsd);
+  const unreal = reserveUnreal(item, v);
   item.level = v.verdict.level;
   item.headline = v.verdict.headline;
-  if (real !== null) item.liquidityUsd = v.market.liquidityUsd;
+  if (num(v.market.liquidityUsd) !== null) item.liquidityUsd = v.market.liquidityUsd;
   if (v.market.priceUsd !== null) item.priceUsd = v.market.priceUsd;
   item.priceChangeH24 = v.market.priceChange?.h24 ?? null;
   const main = v.market.mainPool;
   if (main) {
     item.poolAddress = main.address;
-    item.dex = main.dex;
+    item.dex = dexOf(main.dex);
     item.poolCreatedAt = main.createdAt;
   }
-  const fake = v.signals.some((x) => x.id === "fake_liquidity" && x.severity === "danger");
-  return fake || (real !== null && shown !== null && shown > 0 && real < STALE_RESERVE_RATIO * shown);
+  return unreal;
 }
 
 /**
@@ -221,7 +241,10 @@ interface Badge {
   level: Level;
   headline: string;
   liquidityUsd?: string | null;
-  /** The item's market as its verdict gave it (see `applyVerdict`); absent in badges kept by older builds. */
+  /**
+   * The item's market as its verdict gave it (see `applyVerdict`); absent in badges kept by older builds. Its pool and
+   * liquidity are reused; its price and 24 h change only while the list's own are not usable (see `addLevelsReusing`).
+   */
   market?: Market;
   /** The verdict says the item's listed reserve is not real (see `applyVerdict`). */
   unreal?: boolean;
@@ -301,6 +324,10 @@ export class ListMemo {
  * `addLevels` for a list that is rebuilt every few minutes (discover): levels are kept in `memo` and reused
  * for its `reuseSec`, so a list cache miss only computes verdicts for tokens that are new to the list or whose
  * badge has aged out. Partial verdicts are shown but not kept.
+ * A kept badge brings back the verdict's pool and liquidity, not its price: the price and 24 h change come fresh from
+ * the list whenever the list item's pool is the badge's main pool. When the pools differ, the badge's price and change
+ * are shown while the badge is younger than a list rebuild (TTL.discover), and after that the list's price with no
+ * 24 h change (the list's pool may be a dead copy's).
  * With `dropUnreal`, items whose verdict finds a fake or emptied reserve are left out of the result, and the
  * next items are graded in their place.
  * Past the first `count` (and those refills), items are graded lazily so the list carries no blank badges: an item
@@ -322,7 +349,16 @@ export async function addLevelsReusing<T extends TokenListItem>(
     item.level = b.level;
     item.headline = b.headline;
     if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
-    if (b.market) Object.assign(item, b.market);
+    if (b.market) {
+      const { priceUsd, priceChangeH24, ...pool } = b.market;
+      if (pool.poolAddress && pool.poolAddress !== item.poolAddress) {
+        if (memo.now - b.at < TTL.discover * 1000) {
+          if (priceUsd !== null) item.priceUsd = priceUsd;
+          item.priceChangeH24 = priceChangeH24;
+        } else item.priceChangeH24 = null;
+      }
+      Object.assign(item, pool, { dex: dexOf(pool.dex) });
+    }
     if (b.unreal) unreal.add(item.mint);
     return true;
   };
@@ -339,8 +375,10 @@ export async function addLevelsReusing<T extends TokenListItem>(
     }
   };
   await mapLimit(items.slice(0, count), LEVEL_CONCURRENCY, grade);
-  // Cold verdicts the request still has subrequests for (~10 each).
-  const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
+  // Cold verdicts (~10 subrequests each) that fit before Cache API writes stop (limit - WRITE_RESERVE). A caller that
+  // writes once the list is graded holds those writes back from the limit first (discover: `holdBack`).
+  const room = () =>
+    s.scope ? Math.max(0, Math.floor((s.scope.limit - WRITE_RESERVE - s.scope.used) / VERDICT_SUBREQUESTS)) : DROP_REFILL_MAX;
   let at = Math.min(count, items.length);
   if (opts.dropUnreal) {
     // Items left out make room: the next ones are graded so the list still opens with `count` badges, at most
