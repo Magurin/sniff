@@ -21,7 +21,8 @@ export type SignalId =
   | "insider_pnl"
   | "early_traders_exited"
   | "large_sells"
-  | "liquidity_removed";
+  | "liquidity_removed"
+  | "price_spike";
 
 export interface Signal {
   id: SignalId;

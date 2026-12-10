@@ -20,6 +20,7 @@ const HEADLINE_PRIORITY: SignalId[] = [
   "top_holders_labeled",
   "dev_share",
   "pool_age",
+  "price_spike",
   "sell_pressure",
   "holders_trend",
   "large_sells",
@@ -126,6 +127,16 @@ export function levelOf(signals: Signal[], hasPools: boolean): Level {
   return "NO_RED_FLAGS";
 }
 
+/**
+ * v1.1: a token that is not established and whose main pool is younger than a day has no track
+ * record, so it never gets NO_RED_FLAGS even when only one warning (the pool age) fired.
+ */
+export function youngPoolFloor(level: Level, signals: Signal[], f: Facts): Level {
+  if (level !== "NO_RED_FLAGS" || isEstablished(f)) return level;
+  const young = signals.some((s) => s.id === "pool_age" && (s.severity === "warn" || s.severity === "danger"));
+  return young ? "CAUTION" : level;
+}
+
 /** 0–100, higher = fewer red flags; kept inside the band of the level so it never contradicts it. */
 export function scoreOf(signals: Signal[], level: Level): number {
   if (level === "UNKNOWN") return 0;
@@ -186,7 +197,7 @@ export function buildVerdict({ facts: f, depth, resolvedFrom, asOf }: BuildInput
       headline: "No trading pools found for this token",
     });
   }
-  const level = levelOf(rich, hasPools);
+  const level = youngPoolFloor(levelOf(rich, hasPools), rich, f);
   const sorted = sortSignals(rich);
   const p = f.mainPool;
   const pc = p?.attrs.price_change_percentage;

@@ -13,10 +13,11 @@
   for the withdrawal itself. `liquidity_events` exists only for PumpSwap and Meteora DAMM v2 pools.
 - **No healthy-but-young control group.** The set has established tokens and failed ones, nothing in
   between, so it does not measure how often a fresh legitimate launch is called `CAUTION`/`DANGER`, or
-  how often a fresh token that later fails is called `NO_RED_FLAGS`. One example from the live
-  `/discover` list on 2026-12-09: an 11-hour-old pump.fun token up 2,788% in 24 h was
-  `NO_RED_FLAGS` ("No major red flags in 10 checks"), its only warning being the young pool. One warning
-  is allowed at that level by design; this backtest neither supports nor refutes that rule.
+  how often a fresh token that later fails is called `NO_RED_FLAGS`. The live `/discover` list showed
+  why this matters: an 11-hour-old pump.fun token up 2,788% in 24 h was `NO_RED_FLAGS` with the young
+  pool as its only warning. Since then (contract v1.1) a token that is not established and whose main
+  pool is younger than 24 hours is at least `CAUTION`, and a 24 h rise of 300% or more on such a token
+  adds a `price_spike` warning. These rules come from that example, not from this labelled set.
 - **Samples are not independent.** Many failed tokens reuse names (UBF, ACR, USOV, AU79) and probably
   come from a few deployers; the set keeps one token per symbol and label, which limits but does not
   remove this. Everything was labelled and graded within one day, on one market regime.

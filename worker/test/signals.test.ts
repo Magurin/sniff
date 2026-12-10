@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PoolAttributes, TokenAttributes } from "../src/coingecko/types";
-import { buildVerdict, computeSignals, headlineOf, levelOf, scoreOf, sortSignals } from "../src/verdict/engine";
+import { buildVerdict, computeSignals, headlineOf, levelOf, scoreOf, sortSignals, youngPoolFloor } from "../src/verdict/engine";
 import { mainPoolOf, poolView, sellImpactPct } from "../src/verdict/pools";
 import * as S from "../src/verdict/signals";
 import type { Facts, InfoAttrs } from "../src/verdict/signals";
@@ -333,5 +333,38 @@ describe("main pool selection on real data", () => {
     const t = fixture("bonk", "token");
     const pools = t.included.filter((p: any) => p.type === "pool").map((p: any) => poolView(p, MINTS.bonk));
     expect(mainPoolOf(pools)!.dex).toBe("meteora");
+  });
+});
+
+describe("v1.1 young tokens", () => {
+  const s = (id: string, severity: Severity) => ({ id, severity, title: id, detail: id, value: null, source: "x", headline: `${id} headline` }) as RichSignal;
+  const young = facts({ pool: { pool_created_at: new Date(NOW - 10 * H).toISOString() } });
+
+  it("a young pool of a not-established token is never NO_RED_FLAGS", () => {
+    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "warn"), s("gt_score", "ok")], young)).toBe("CAUTION");
+  });
+  it("an old pool keeps NO_RED_FLAGS", () => {
+    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "ok")], young)).toBe("NO_RED_FLAGS");
+  });
+  it("established tokens keep NO_RED_FLAGS", () => {
+    const listed = facts({ info: { coingecko_coin_id: "x", gt_verified: true }, pool: { pool_created_at: new Date(NOW - 10 * H).toISOString() } });
+    expect(youngPoolFloor("NO_RED_FLAGS", [s("pool_age", "warn")], listed)).toBe("NO_RED_FLAGS");
+  });
+  it("never lowers DANGER", () => {
+    expect(youngPoolFloor("DANGER", [s("pool_age", "warn")], young)).toBe("DANGER");
+  });
+
+  it("price spike: warns from +300% in 24h on not-established tokens", () => {
+    const spike = (h24: string, info: Partial<InfoAttrs> | null = null) =>
+      sevOf(S.priceSpike(facts({ info, pool: { price_change_percentage: { m5: "0", h1: "0", h6: "0", h24 } as any } })));
+    expect(spike("2359.68")).toBe("warn");
+    expect(spike("299")).toBeNull();
+    expect(spike("-80")).toBeNull();
+    expect(spike("2359.68", { coingecko_coin_id: "x", gt_verified: true })).toBeNull();
+  });
+  it("price spike carries a why", () => {
+    const sig = S.priceSpike(facts({ pool: { price_change_percentage: { m5: "0", h1: "0", h6: "0", h24: "500" } as any } }));
+    expect(sig?.title).toBe("Price spike");
+    expect(S.WHY.price_spike).toMatch(/late buyers/);
   });
 });

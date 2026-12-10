@@ -35,6 +35,8 @@ export interface Facts {
 export const T = {
   liquidityUsd: { warn: 50_000, danger: 10_000 },
   poolAgeHours: { warn: 24, danger: 1 },
+  // 24h price change of a not-established token; pumps this steep on young pools usually reverse.
+  priceSpikeH24Pct: { warn: 300 },
   top10Pct: { warn: 30, danger: 50 },
   devPct: { warn: 10, danger: 20 },
   sellPressure: { warnRatio: 2, dangerRatio: 4, dangerPriceChangeH1: -30, minTxH1: 20, minVolumeUsdH1: 1_000 },
@@ -115,6 +117,7 @@ export const WHY: Record<SignalId, string> = {
   honeypot: "A honeypot lets you buy but blocks or heavily taxes selling, so the money cannot come back out.",
   liquidity: "Liquidity is the money you sell into; a thin pool means a big loss on exit and is easy to drain.",
   pool_age: "Most rug pulls happen within hours of a pool being created, before a track record exists.",
+  price_spike: "A price that multiplied in a day is mostly early buyers' profit; late buyers carry the risk when it reverses.",
   top10_share: "When a few wallets hold most of the supply, any one of them can crash the price by selling.",
   dev_share: "A creator holding a large stake can sell it into buyers at any moment.",
   sell_pressure: "When sells far outnumber buys, holders, often insiders, are heading for the exit.",
@@ -214,6 +217,15 @@ export function poolAge(f: Facts): RichSignal | null {
   if (hours < T.poolAgeHours.danger) return sig("pool_age", "danger", "Brand-new pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Brand-new pool: created ${human} ago`);
   if (hours < T.poolAgeHours.warn) return sig("pool_age", "warn", "Young pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Young pool: created ${human} ago`);
   return sig("pool_age", "ok", "Established pool", `The main pool was created ${human} ago.`, v, SRC.topPools);
+}
+
+/** v1.1: a not-established token whose price multiplied within 24 hours. */
+export function priceSpike(f: Facts): RichSignal | null {
+  if (isEstablished(f)) return null;
+  const ch = num(f.mainPool?.attrs.price_change_percentage?.h24);
+  if (ch == null || ch < T.priceSpikeH24Pct.warn) return null;
+  const v = `+${Math.round(ch).toLocaleString("en-US")}%`;
+  return sig("price_spike", "warn", "Price spike", `The price rose ${v} in 24 hours.`, v, SRC.topPools, `Price up ${v} in 24 hours`);
 }
 
 function humanAge(ms: number): string {
@@ -497,6 +509,7 @@ export const FAST_SIGNALS = [
   honeypot,
   liquidity,
   poolAge,
+  priceSpike,
   top10Share,
   devShare,
   sellPressure,

@@ -32,7 +32,7 @@ export const arr = (item: Check): Check => (v, p, e) => {
 export const SIGNAL_IDS = [
   "mint_authority", "freeze_authority", "honeypot", "liquidity", "pool_age", "top10_share", "dev_share",
   "sell_pressure", "fdv_liquidity", "gt_score", "launchpad", "exit_cost", "unique_buyers", "holders_trend",
-  "top_holders_labeled", "insider_pnl", "early_traders_exited", "large_sells", "liquidity_removed",
+  "top_holders_labeled", "insider_pnl", "early_traders_exited", "large_sells", "liquidity_removed", "price_spike",
 ];
 
 const verdict = obj({

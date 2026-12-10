@@ -74,7 +74,7 @@ Any non-2xx response has this body:
 
 - `score`: 0–100, higher = fewer red flags. Informational; `level` is authoritative.
 - `signals` sorted by severity (danger, warn, info, ok), then by id.
-- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`. Clients must tolerate unknown ids.
+- Signal ids: `mint_authority`, `freeze_authority`, `honeypot`, `liquidity`, `pool_age`, `top10_share`, `dev_share`, `sell_pressure`, `fdv_liquidity`, `gt_score`, `launchpad`, `exit_cost`, `unique_buyers`, `holders_trend`, `top_holders_labeled`, `insider_pnl`, `early_traders_exited`, `large_sells`, `liquidity_removed`, `price_spike` (v1.1). Clients must tolerate unknown ids.
 - Words "safe"/"guaranteed" never appear in any string.
 
 ## GET /v1/token/{mint}/chart?tf=minute|hour|day
@@ -135,6 +135,8 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 - `NO_RED_FLAGS` headlines are positive summaries of what was checked (e.g. "No red flags in 9 checks"), never a warning; the most notable caveat goes into a signal instead.
 - Each signal may carry `why` (see verdict schema).
 - Established tokens (CoinGecko-listed `coingeckoCoinId != null`, or `gtVerified`, or main pool older than 180 days with liquidity ≥ $1M) are not penalised for holder concentration and FDV/liquidity ratio: those signals become `info` with a `why` explaining exchanges/treasuries.
+- A token that is not established and whose main pool is younger than 24 hours is never `NO_RED_FLAGS` (at least `CAUTION`): it has no track record yet.
+- `price_spike` (`warn`): not-established token whose main-pool price rose ≥ 300% in 24 hours.
 
 ### Token list item (shared shape)
 

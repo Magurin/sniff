@@ -129,6 +129,7 @@ object SignalIds {
     const val EARLY_TRADERS_EXITED = "early_traders_exited"
     const val LARGE_SELLS = "large_sells"
     const val LIQUIDITY_REMOVED = "liquidity_removed"
+    const val PRICE_SPIKE = "price_spike"
 }
 
 @Serializable
