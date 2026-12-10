@@ -307,8 +307,482 @@
       "symbol": "BEANCAT",
       "label": "young-healthy",
       "reason": "pumpswap pool 7VsFtk…, 12 d old, $30.4k reserve, $29.1k 24 h volume; last close 32% below its peak, traded in 70 of the last 72 hours, hourly volatility 5.8%, 42/72 candles down"
+    },
+    {
+      "mint": "FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P",
+      "symbol": "MELANIA",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `melania-meme`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump",
+      "symbol": "Pnut",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `peanut-the-squirrel`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump",
+      "symbol": "GOAT",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `goatseus-maximus`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY",
+      "symbol": "MOODENG",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `moo-deng`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9",
+      "symbol": "GIGA",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `gigachad-2`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v",
+      "symbol": "JupSOL",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `jupiter-staked-sol`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux",
+      "symbol": "HNT",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `helium`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS",
+      "symbol": "KMNO",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `kamino`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ",
+      "symbol": "W",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `wormhole`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
+      "symbol": "SKR",
+      "label": "established",
+      "group": "established",
+      "reason": "CoinGecko coin `seeker`, GeckoTerminal verified",
+      "batch": "v2"
+    },
+    {
+      "mint": "5Htub56zFC6gyp4UKKjEb21JTSrWheHbNwbxmXedbonk",
+      "symbol": "SAVIOUR",
+      "label": "copycat",
+      "group": "named",
+      "reason": "\"Bonk Level Saviour\" (SAVIOUR) uses BONK's name (\"bonk\"), mint is not BONK's DezXAZ…; named in the review, CoinGecko coin `bonk-level-saviour-2`",
+      "batch": "v2"
+    },
+    {
+      "mint": "CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk",
+      "symbol": "LetsBONK",
+      "label": "copycat",
+      "group": "named",
+      "reason": "\"Let's BONK\" (LetsBONK) uses BONK's name (\"bonk\"), mint is not BONK's DezXAZ…; named in the review, CoinGecko coin `lets-bonk`",
+      "batch": "v2"
+    },
+    {
+      "mint": "DNm9EGAXRHiWL4J1e4xm11s4cTXm2NZwXZHMNcBwtZGv",
+      "symbol": "BONK",
+      "label": "copycat",
+      "group": "search:bonk",
+      "reason": "\"bonkcoin\" (BONK) uses BONK's name (\"bonk\"), mint is not BONK's DezXAZ…; search \"bonk\", pumpswap pool DpANdk…, 0 d old, $12.9k listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "6yiDKPDbqWLGAEBkDvVg6UNrKsLsPVkLbA1TJo4KCdzP",
+      "symbol": "BONK2.0",
+      "label": "copycat",
+      "group": "search:bonk",
+      "reason": "\"Bonk 2.0\" (BONK2.0) uses BONK's name (\"bonk\"), mint is not BONK's DezXAZ…; search \"bonk\", raydium pool 76M4GW…, 1015 d old, $5.7k listed reserve, CoinGecko coin `bonk-2-0-sol`",
+      "batch": "v2"
+    },
+    {
+      "mint": "JuprjznTrTSp2UFa3ZBUFgwdAmtZCq4MQCwysN55USD",
+      "symbol": "JupUSD",
+      "label": "copycat",
+      "group": "search:jup",
+      "reason": "\"Jupiter USD\" (JupUSD) uses JUP's name (\"jupiter\"), mint is not JUP's JUPyiw…; search \"jup\", orca pool 4tgA77…, 339 d old, $3.9M listed reserve, CoinGecko coin `jupusd`",
+      "batch": "v2"
+    },
+    {
+      "mint": "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+      "symbol": "swordcat",
+      "label": "copycat",
+      "group": "search:wif",
+      "reason": "\"cat wif sword\" (swordcat) uses WIF's name (\"wif\"), mint is not WIF's EKpQGS…; search \"wif\", pumpswap pool 8ewuF2…, 73 d old, $85.9k listed reserve, CoinGecko coin `cat-wif-sword-2`",
+      "batch": "v2"
+    },
+    {
+      "mint": "6Rwcmkz9yiYVM5EzyMcr4JsQPGEAWhcUvLvfBperYnUt",
+      "symbol": "KWIF",
+      "label": "copycat",
+      "group": "search:wif",
+      "reason": "\"Kitten Wif Hat\" (KWIF) uses WIF's name (\"wif\"), mint is not WIF's EKpQGS…; search \"wif\", raydium pool HYEiWN…, 981 d old, $45.5k listed reserve, CoinGecko coin `kitten-wif-hat`",
+      "batch": "v2"
+    },
+    {
+      "mint": "31HzUsjzTt7FBCGnDy68cBnELayVsnd3zYEBtsXXpump",
+      "symbol": "TrumpWars",
+      "label": "copycat",
+      "group": "search:trump",
+      "reason": "\"Trump Wars\" (TrumpWars) uses TRUMP's name (\"trump\"), mint is not TRUMP's 6p6xgH…; search \"trump\", pumpswap pool 7PpUyh…, 38 d old, $20.3k listed reserve, CoinGecko coin `trump-wars`",
+      "batch": "v2"
+    },
+    {
+      "mint": "DJTu7vi8norVzdVAffgvb39VP7wjKeTsgaMBJrzfxvoF",
+      "symbol": "DJT",
+      "label": "copycat",
+      "group": "search:trump",
+      "reason": "\"Trump Media &amp; Technology Group Corp. Common Stock - Backpack Securities\" (DJT) uses TRUMP's name (\"trump\"), mint is not TRUMP's 6p6xgH…; search \"trump\", orca pool 7gkB2D…, 91 d old, $93.1k listed reserve, CoinGecko coin `trump-media-technology-group-corp-common-stock-backpack-securities`",
+      "batch": "v2"
+    },
+    {
+      "mint": "6RLhPtPZGED9sdiwCKzhug6rej2tsL69rcPh4JHKK7cY",
+      "symbol": "POPCAT",
+      "label": "copycat",
+      "group": "search:popcat",
+      "reason": "\"POPCAT\" (POPCAT) uses POPCAT's name (\"popcat\"), mint is not POPCAT's 7GCihg…; search \"popcat\", orca pool GaDLUk…, 199 d old, $213M listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "2ZqgkCpvXjzB4NstzBUPSrsYrrbziUv5mC9CsxSQZryG",
+      "symbol": "BUTTPLUG",
+      "label": "copycat",
+      "group": "search:fartcoin",
+      "reason": "\"fartcoin killer\" (BUTTPLUG) uses FARTCOIN's name (\"fartcoin\"), mint is not FARTCOIN's 9BB6NF…; search \"fartcoin\", pumpswap pool 72uUes…, 474 d old, $10.3k listed reserve, CoinGecko coin `fartcoin-killer`",
+      "batch": "v2"
+    },
+    {
+      "mint": "29j8kEqcb1kTy34ddhyJTrxAmhuwZocBTtcqmkH5pump",
+      "symbol": "PNUTDOG",
+      "label": "copycat",
+      "group": "search:pnut",
+      "reason": "\"Pnut Dog\" (PNUTDOG) uses PNUT's name (\"pnut\"), mint is not PNUT's 2qEHjD…; search \"pnut\", pump-fun pool oYLyUe…, 0 d old, $1.3k listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "2kkwPP6Y5v4aSteLo2R6uqmx3aQ6Veb1xDcRXHsNbonk",
+      "symbol": "Pnut",
+      "label": "copycat",
+      "group": "search:pnut",
+      "reason": "\"Pnut the Squirrel\" (Pnut) uses PNUT's name (\"pnut\"), mint is not PNUT's 2qEHjD…; search \"pnut\", raydium pool D2XaLe…, 507 d old, $5.3k listed reserve, CoinGecko coin `pnut-the-squirrel`",
+      "batch": "v2"
+    },
+    {
+      "mint": "2XNSoWGGTwkpeqHfbRo6ppt7MeGmKJqYawSW61MHpump",
+      "symbol": "MELANIA",
+      "label": "copycat",
+      "group": "search:melania",
+      "reason": "\"OFFICIAL MELANIA\" (MELANIA) uses MELANIA's name (\"melania\"), mint is not MELANIA's FUAfBo…; search \"melania\", pump-fun pool 9er7Dc…, 1 d old, $1.4k listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "AV97JYWDFdyEtYoq4AQaYjsfCutJV5eKZnSfGh1kpump",
+      "symbol": "FLMT",
+      "label": "copycat",
+      "group": "search:melania",
+      "reason": "\"First Lady Melania Trump\" (FLMT) uses TRUMP's name (\"trump\"), mint is not TRUMP's 6p6xgH…; search \"melania\", pump-fun pool 5CrksE…, 1 d old, $1.4k listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "USDC2yom19PGXYCNYSbj7K5je9shQLQ7wfDkcdXyqeB",
+      "symbol": "USDC-SOL",
+      "label": "copycat",
+      "group": "search:usdc",
+      "reason": "\"USDC-SOL\" (USDC-SOL) uses USDC's name (\"usdc\"), mint is not USDC's EPjFWd…; search \"usdc\", raydium-clmm pool 2rHzy4…, 210 d old, $210M listed reserve",
+      "batch": "v2"
+    },
+    {
+      "mint": "jk1gN3Yx4LRpchpd1ntT9cjFYnZuCXvARw4MaUrroZr",
+      "symbol": "Quanticular",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool HggndG…, 4 d old, $29.3k reserve, $491k 24 h volume; last close 26% below its peak, traded in 72 of the last 72 hours, hourly volatility 28%, 41/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "4jfRNGVvZCCe98hWLPtizGxMAGrCDCVgLzdBHgM2pump",
+      "symbol": "XMAS",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool CmNhLR…, 21 d old, $104k reserve, $297k 24 h volume; last close 27% below its peak, traded in 72 of the last 72 hours, hourly volatility 9.9%, 38/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "zK42Ztz6TdFUgd1f7cULoJMduX2B91auZpFK7hvpump",
+      "symbol": "DOOMSDAY",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool G81JD3…, 20 d old, $81.8k reserve, $434k 24 h volume; last close 22% below its peak, traded in 72 of the last 72 hours, hourly volatility 7.7%, 30/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "FK7bc3fR8UL8uogN2u8J9yEpEbQJKR7yKsp3G8rvpump",
+      "symbol": "hacked",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool BZNokm…, 15 d old, $21.9k reserve, $66k 24 h volume; last close 16% below its peak, traded in 72 of the last 72 hours, hourly volatility 9.1%, 31/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "8g7BgshVGoSQzrXRkX83K4WBYr22FhPUttETF6RJpump",
+      "symbol": "青鬼",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool 58RSWh…, 14 d old, $25.5k reserve, $87.5k 24 h volume; last close 21% below its peak, traded in 72 of the last 72 hours, hourly volatility 7.2%, 36/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "AGazYig7A8Co6ZapAPterBRLitdiP6AAaWiPH8jWLend",
+      "symbol": "LENDR",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "raydium pool Gkn3NW…, 14 d old, $70k reserve, $124k 24 h volume; last close 7.9% below its peak, traded in 72 of the last 72 hours, hourly volatility 5.3%, 37/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "BwgcBr42Zw5GsYQTiepwTng1pU2FRDK9oMvgj3tipump",
+      "symbol": "murph",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool EyZAYX…, 17 d old, $27.7k reserve, $52.5k 24 h volume; last close 42% below its peak, traded in 72 of the last 72 hours, hourly volatility 8.1%, 38/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "7k35PSHkzijfRN6FyCFJFCYpi2nNisnQFFCgtTj8hjXY",
+      "symbol": "nSAI",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool 68dWzo…, 15 d old, $51.2k reserve, $45.4k 24 h volume; last close 43% below its peak, traded in 72 of the last 72 hours, hourly volatility 3.1%, 34/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "B8bkqfwkisTKcEQHpVZp5YeH5Wii2GWzjRiK4f7Cpump",
+      "symbol": "BABOON",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool 9Zfetb…, 24 d old, $26.3k reserve, $43.5k 24 h volume; last close 32% below its peak, traded in 72 of the last 72 hours, hourly volatility 9.6%, 38/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "65iH8k736QNhuUHm1tt8X7yJXpJ517HPPq8BrVdwring",
+      "symbol": "Rings",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "meteora-damm-v2 pool 8fSUYV…, 29 d old, $154k reserve, $104k 24 h volume; last close 0% below its peak, traded in 72 of the last 72 hours, hourly volatility 5.8%, 39/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "HkRQ6Qcadi5yuoNpZdA1Q7yVF3r7LdEmAw1aKkSxpump",
+      "symbol": "Marvin",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool 5dEBrz…, 24 d old, $50.6k reserve, $44.8k 24 h volume; last close 34% below its peak, traded in 72 of the last 72 hours, hourly volatility 7.7%, 32/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "D4Z9T5Ymn6KexJT3e6zrYGbaGY2kJE5hAUbUJmGXFyLN",
+      "symbol": "NNBT",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "raydium pool 849Tjg…, 13 d old, $114k reserve, $16.7k 24 h volume; last close 7.9% below its peak, traded in 72 of the last 72 hours, hourly volatility 3%, 36/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "2czA996zn3KGDrdfjvFnm7WzSv212gGSp8M5ptsRTxFH",
+      "symbol": "FINE",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "pumpswap pool FwREH7…, 6 d old, $37.9k reserve, $14.4k 24 h volume; last close 0.6% below its peak, traded in 67 of the last 72 hours, hourly volatility 14%, 28/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "DPSzV4k7Fu7RFSSd5nGozMFv3fCtQUiF6FpZgv9wa3u7",
+      "symbol": "CYCT",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "raydium-clmm pool 7Ri6KA…, 3 d old, $25.6k reserve, $28.3k 24 h volume; last close 3.3% below its peak, traded in 65 of the last 72 hours, hourly volatility 3.9%, 36/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH",
+      "symbol": "ETCHY",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "meteora pool 3AVWFg…, 19 d old, $154k reserve, $521k 24 h volume; last close 25% below its peak, traded in 72 of the last 72 hours, hourly volatility 11%, 35/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "7SL2VnfYsChvog5oQY9Nmtqu1wceaMiQzWoqoLQpump",
+      "symbol": "NIO",
+      "label": "young-healthy",
+      "group": "young-30d",
+      "reason": "meteora pool B1ZJJD…, 26 d old, $62.4k reserve, $115k 24 h volume; last close 31% below its peak, traded in 72 of the last 72 hours, hourly volatility 5.6%, 36/72 candles down",
+      "batch": "v2"
+    },
+    {
+      "mint": "HBajr3pREzeXUCeCYRUrPhHgdDiBjvztNLqfiDLwLkZz",
+      "symbol": "Shitcoin",
+      "label": "rugged",
+      "group": "fresh",
+      "reason": "$18.8k withdrawn from the pumpswap pool AZphVh…, 1.5 d old, $0.13 listed reserve now, 100% of it; price 100% below its peak",
+      "batch": "v2"
+    },
+    {
+      "mint": "BUgkjG5rdy5JokpbJcZxY9fnCxC9v8tCzpxTWEitdZWT",
+      "symbol": "梁杰财",
+      "label": "rugged",
+      "group": "fresh",
+      "reason": "$67.5k withdrawn from the pumpswap pool C3NvZz…, 1.4 d old, $0.42 listed reserve now, 100% of it; price 100% below its peak",
+      "batch": "v2"
+    },
+    {
+      "mint": "BqAxNGA9h6Aib8ByZTg4tre3v98iH3vijMceF568pump",
+      "symbol": "ALM",
+      "label": "rugged",
+      "group": "fresh",
+      "reason": "$96.9k withdrawn from the pumpswap pool HCJQei…, 1.3 d old, $1.6k listed reserve now, 98% of it; price 100% below its peak",
+      "batch": "v2"
+    },
+    {
+      "mint": "3U7QmrtxqiXHkAL73Mahi5WeU6xRvgSZ8HMF8UT2DHxb",
+      "symbol": "Jesus",
+      "label": "rugged",
+      "group": "fresh",
+      "reason": "$44.7k withdrawn from the pumpswap pool 1VZTnQ…, 1.1 d old, $0 listed reserve now, 100% of it; price 0% below its peak",
+      "batch": "v2"
+    },
+    {
+      "mint": "ALTrUMCwTn8WggDKRxRaAaJu9sqpYeWEKh8Qrw2pump",
+      "symbol": "PCB",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000111 is 100% below its peak $0.121 (2026-12-09T04:00Z) on the pumpswap pool 4cU3yH…, 2.1 d old, $1.2k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "CB7E2inMSxA83QegqpE8vHcLdCzDG27gzjsZDViNpump",
+      "symbol": "ABR",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000141 is 100% below its peak $0.159 (2026-12-09T23:00Z) on the pumpswap pool 2su3hc…, 1.7 d old, $1.4k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "9rEK8McQ8LU94ECXjz9znj24CzBLcbUtHdmhLYUmpump",
+      "symbol": "AU79",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000108 is 100% below its peak $0.0446 (2026-12-09T12:00Z) on the pumpswap pool 4WBd9T…, 1.1 d old, $1.1k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "XndCr4XjgbcUbge17t2xDDMqHH4Q9a8jPUL3Jsepump",
+      "symbol": "UOX",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000119 is 100% below its peak $0.00582 (2026-12-09T09:00Z) on the pumpswap pool 8QsZrQ…, 2.0 d old, $1.3k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "3BsQf7iguEQKr4jdC7X5xZ1Vde1oRimPyoHA2dNRpump",
+      "symbol": "ETCHY",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000110 is 100% below its peak $0.00528 (2026-12-09T18:00Z) on the pumpswap pool 6siWrk…, 1.5 d old, $1.1k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "EiM3h4mnZR9xuWysArnUSJoR577gWNxDfY2QLFTYpump",
+      "symbol": "BITCAT",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000209 is 100% below its peak $0.000505 (2026-12-09T12:00Z) on the pumpswap pool SwXRqt…, 1.3 d old, $2.2k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "GABCTXA7oYhbcEK1QXwk64aVkR8wPgMdnR4av8HTpump",
+      "symbol": "SATOSHIT",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000132 is 100% below its peak $0.000450 (2026-12-09T15:00Z) on the pumpswap pool 4AKnxL…, 1.7 d old, $1.5k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "v6VrXG7w7ANDYfEBtQ2Y8Yegbmss4WCStGDinQepump",
+      "symbol": "bullieve",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000124 is 100% below its peak $0.00132 (2026-12-09T06:00Z) on the pumpswap pool 4AGiUv…, 1.2 d old, $1.4k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "ZYq1ZfVmXN27fcUD2bprFG5DTLcfYVQUnDBUToGpump",
+      "symbol": "TREEHORSE",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000135 is 100% below its peak $0.000380 (2026-12-09T06:00Z) on the pumpswap pool DBgNPm…, 1.4 d old, $1.4k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "3UwrENcuTMYZfD7z4XGYkD9VKBG5m2Qs355TfbNrpump",
+      "symbol": "RUMORS",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000167 is 99% below its peak $0.000216 (2026-12-09T03:00Z) on the pumpswap pool ETzWbR…, 1.2 d old, $2k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "HhRSohRKqacUmsNRhJ1USAnbgSMMfgHaCXQQRLj2uxTQ",
+      "symbol": "AGENT",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000120 is 99% below its peak $0.000128 (2026-12-09T04:00Z) on the pumpswap pool CxZ17f…, 1.1 d old, $1.2k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "GEYjEhRHQcvxU1qPoa4TvpE1NACGhQ5oBK4TfMUcpump",
+      "symbol": "AMEP",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $0.00000130 is 100% below its peak $0.00111 (2026-12-09T03:00Z) on the pumpswap pool EKAwac…, 1.2 d old, $1.5k listed reserve now",
+      "batch": "v2"
+    },
+    {
+      "mint": "HAxYdPn1cmESGKpvpThy6jstGXXgDgRspevnzFYdQwUp",
+      "symbol": "HAX",
+      "label": "dead",
+      "group": "fresh",
+      "reason": "last hourly close $6.35e-8 is 100% below its peak $0.000312 (2026-12-08T18:00Z) on the meteora-damm-v2 pool GkceGY…, 2.4 d old, $50 listed reserve now",
+      "batch": "v2"
     }
   ],
   "youngLabelledAt": "2026-12-10T01:30:31Z",
-  "youngMethod": "Candidates are unlisted Solana tokens (no CoinGecko coin id) from `/onchain/pools/megafilter` with a pool created 3–10 days before labelling and reserve ≥ $50k, sorted by 24 h transactions and 24 h volume. A token is **young-healthy** when its pool still holds ≥ $20k and traded ≥ $20k in the last 24 h, it traded in at least 60 of the last 72 hourly candles, its last hourly close is at most 50% below its highest hourly close (first candle skipped), and its price moved both ways (hourly volatility ≥ 3% and ≥ 25 of the last 72 candles closing down). The last rule drops \"staircase\" charts: a first pass without it picked eight tokens climbing ~1% an hour with almost no down candles (several from the US-ticker families already in the dead set) and two concentrated-liquidity pools held flat, which are what bot-run pumps and fake-reserve pools look like, not healthy launches. Concentrated-liquidity pools are skipped. Because that population turned out to be almost all bot-run or fake-reserve pools, a second pass takes PumpSwap pools 3–14 days old with reserve and 24 h volume ≥ $20k, CoinGecko-listed tokens allowed (young listed tokens are exactly the ones v1.2 no longer treats as established). One token per symbol, up to 10. Like the other labels these come from price, volume and reserve history only; \"healthy\" means it has not failed yet, not that it will not."
+  "youngMethod": "Candidates are unlisted Solana tokens (no CoinGecko coin id) from `/onchain/pools/megafilter` with a pool created 3–10 days before labelling and reserve ≥ $50k, sorted by 24 h transactions and 24 h volume. A token is **young-healthy** when its pool still holds ≥ $20k and traded ≥ $20k in the last 24 h, it traded in at least 60 of the last 72 hourly candles, its last hourly close is at most 50% below its highest hourly close (first candle skipped), and its price moved both ways (hourly volatility ≥ 3% and ≥ 25 of the last 72 candles closing down). The last rule drops \"staircase\" charts: a first pass without it picked eight tokens climbing ~1% an hour with almost no down candles (several from the US-ticker families already in the dead set) and two concentrated-liquidity pools held flat, which are what bot-run pumps and fake-reserve pools look like, not healthy launches. Concentrated-liquidity pools are skipped. Because that population turned out to be almost all bot-run or fake-reserve pools, a second pass takes PumpSwap pools 3–14 days old with reserve and 24 h volume ≥ $20k, CoinGecko-listed tokens allowed (young listed tokens are exactly the ones v1.2 no longer treats as established). One token per symbol, up to 10. Like the other labels these come from price, volume and reserve history only; \"healthy\" means it has not failed yet, not that it will not.",
+  "v2LabelledAt": "2026-12-10T04:43:45Z",
+  "v2Method": "Labelled in one pass on 2026-12-10 (`pnpm backtest -- --label-v2`), none of these tokens is in the first set. (a) **Fresh dead / rugged**: unlisted tokens from `/onchain/pools/megafilter` whose pool on PumpSwap, pump.fun, Raydium (AMM, LaunchLab) or Meteora DAMM v2 was created 1–7 days before labelling (sorted by 24 h price change ascending; and, with reserve ≤ $5k, by 24 h volume and 24 h transactions). Each candidate's hourly OHLCV (and, for PumpSwap and DAMM v2, its liquidity events) is read. **Rugged**: withdrawals total ≥ 50% of the pool and ≥ $5k, and the listed reserve is now below $5k (a pulled pool needs no price fall: nothing trades). **Dead**: last hourly close ≥ 90% below the highest close (first candle skipped) and listed reserve below $5k. Up to 6 rugged, 18 in all, one per symbol. (b) **Young-healthy**: tokens (CoinGecko-listed allowed) whose pool (PumpSwap, Raydium AMM or CLMM, Meteora DAMM v2 or DLMM, Orca; concentrated pools held flat fail the two-way movement rule below) is 3–30 days old with reserve ≥ $20k and 24 h volume ≥ $10k (megafilter sorted by h24_tx_count_desc, h24_volume_usd_desc, h6_trending, h24_trending, h1_trending, h24_price_change_percentage_desc, 5 pages each), passing the first set's liveness rules on the last 10 days of hourly candles: traded in ≥ 60 of the last 72 hours, last close at most 50% below the highest, hourly volatility ≥ 3% and ≥ 25/72 candles closing down. Tokens borrowing a famous name are left to (c). Up to 16, one per symbol. (c) **Copycat**: for each of the queries \"bonk\", \"jup\", \"wif\", \"pengu\", \"trump\", \"popcat\", \"fartcoin\", \"pnut\", \"melania\", \"usdc\", \"pyth\", \"jito\", \"moodeng\", \"chillguy\", `/onchain/search/pools` (first page); a base token is a copycat when its name or ticker contains a famous token's name or ticker as whole words, or equals it without spaces (the list in `worker/src/verdict/famous.ts`), its mint is not that token's, and its pool lists ≥ $1k. Up to 2 per query in result order, one per symbol, plus three cases named in the review (SAVIOUR \"Bonk Level Saviour\", which uses Bonk's logo; BonkEarn and Let's BONK, possibly legit Bonk-ecosystem tokens). The copycat label is the same name rule the `borrowed_name` signal uses, so this group measures what a buyer is told about such tokens (level, and whether the verdict says it is not the real token), not whether the rule is right. (d) **Established**: 10 more well-known Solana tokens, each checked to carry a CoinGecko coin id."
 }

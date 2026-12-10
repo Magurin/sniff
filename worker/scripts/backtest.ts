@@ -15,6 +15,7 @@ import { idToAddress, isToken, type PoolListResponse, type TokenAttributes } fro
 import type { Env } from "../src/env";
 import { num, pctShort, usdShort } from "../src/lib/num";
 import { makeServices, type Services } from "../src/services";
+import { famousBorrowed } from "../src/verdict/famous";
 import { computeVerdicts } from "../src/verdict/service";
 import type { Level, VerdictResponse } from "../src/verdict/types";
 
@@ -25,7 +26,7 @@ const DOC_FILE = join(ROOT, "..", "docs", "backtest.md");
 
 // ---------------------------------------------------------------- set
 
-type Label = "established" | "dead" | "rugged" | "young-healthy";
+type Label = "established" | "dead" | "rugged" | "young-healthy" | "copycat";
 
 interface Entry {
   mint: string;
@@ -33,6 +34,10 @@ interface Entry {
   label: Label;
   /** How the label was decided (evidence, at labelling time). */
   reason: string;
+  /** Labelling batch: absent for the first set (2026-12-09/10), "v2" for the set added on 2026-12-10 (see `--label-v2`). */
+  batch?: "v2";
+  /** v2: which rule picked it (fresh launch, young, copycat of X, named case, established). */
+  group?: string;
 }
 
 interface BacktestSet {
@@ -41,6 +46,9 @@ interface BacktestSet {
   /** When and how the young-healthy control group was added (v1.2). */
   youngLabelledAt?: string;
   youngMethod?: string;
+  /** When and how the v2 batch (fresh dead/rugged launches, young tokens up to 30 days, copycats, more established) was added. */
+  v2LabelledAt?: string;
+  v2Method?: string;
   entries: Entry[];
 }
 
@@ -176,12 +184,23 @@ const liveFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 /**
  * With BACKTEST_NOW (ISO), the engine's clock is fixed there: re-grading answers replayed from BACKTEST_CACHE at
- * the moment they were graded first keeps time-windowed signals (24 h events, pool age) as they were.
+ * the moment they were graded first keeps time-windowed signals (24 h events, pool age) as they were. Batches graded
+ * at another time get their own clock: `BACKTEST_NOW="2026-12-10T01:43:06Z;v2=2026-12-10T06:00:00Z"`.
  */
-const FIXED_NOW = process.env.BACKTEST_NOW ? Date.parse(process.env.BACKTEST_NOW) : null;
+const CLOCKS: Map<string, number> = (() => {
+  const m = new Map<string, number>();
+  for (const part of (process.env.BACKTEST_NOW ?? "").split(";").map((x) => x.trim()).filter(Boolean)) {
+    const eq = part.indexOf("=");
+    const [batch, iso] = eq > 0 ? [part.slice(0, eq), part.slice(eq + 1)] : ["", part];
+    const t = Date.parse(iso);
+    if (Number.isFinite(t)) m.set(batch, t);
+  }
+  return m;
+})();
 
-function services(env: Env): Services {
-  return makeServices(env, { fetch: throttledFetch, sgt: null, ...(FIXED_NOW !== null && Number.isFinite(FIXED_NOW) ? { now: () => FIXED_NOW } : {}) });
+function services(env: Env, batch = ""): Services {
+  const fixed = CLOCKS.get(batch);
+  return makeServices(env, { fetch: throttledFetch, sgt: null, ...(fixed !== undefined ? { now: () => fixed } : {}) });
 }
 
 // ---------------------------------------------------------------- labelling
@@ -361,37 +380,54 @@ function flagged(v: Result["fast"]): string {
     .join(", ");
 }
 
+/** Signals that tell a buyer the token is not the famous one it is named after. */
+const COPYCAT_SIGNALS = new Set(["borrowed_name", "impersonation"]);
+
+/** The verdict says the token is not the famous token whose name it uses (any severity but ok). */
+function namesCopycat(v: Result["fast"]): boolean {
+  return !("error" in v) && v.signals.some((x) => COPYCAT_SIGNALS.has(x.id) && x.severity !== "ok");
+}
+
 /**
  * A result is a hit when established and young-healthy tokens are not DANGER and dead/rugged ones are DANGER or
- * CAUTION. (CAUTION on a young-healthy token is a hit but not a clean one; the tables show how many.)
+ * CAUTION. (CAUTION on a young-healthy token is a hit but not a clean one; the tables show how many.) A copycat is a
+ * hit when the verdict is not NO_RED_FLAGS or says it is not the famous token (`borrowed_name`, `impersonation`).
  */
-function hit(label: Label, level: Level | "ERROR"): boolean {
+function hit(label: Label, v: Result["fast"]): boolean {
+  const level = levelOf(v);
   if (label === "established" || label === "young-healthy") return level === "NO_RED_FLAGS" || level === "CAUTION";
+  if (label === "copycat") return level === "DANGER" || level === "CAUTION" || namesCopycat(v);
   return level === "DANGER" || level === "CAUTION";
 }
 
+const ROWS: Label[] = ["established", "young-healthy", "copycat", "dead", "rugged"];
+
 function confusion(results: Result[], depth: "fast" | "full"): string {
-  const rows: Label[] = ["established", "young-healthy", "dead", "rugged"];
   const used = LEVELS.filter((l) => results.some((r) => levelOf(r[depth]) === l));
   const lines = [`| label \\ level | ${used.join(" | ")} | hit rate |`, `|---|${used.map(() => "---:").join("|")}|---:|`];
-  for (const label of rows) {
+  for (const label of ROWS) {
     const rs = results.filter((r) => r.entry.label === label);
     if (!rs.length) continue;
-    const hits = rs.filter((r) => hit(label, levelOf(r[depth]))).length;
+    const hits = rs.filter((r) => hit(label, r[depth])).length;
     lines.push(`| ${label} (${rs.length}) | ${used.map((l) => rs.filter((r) => levelOf(r[depth]) === l).length).join(" | ")} | ${hits}/${rs.length} |`);
   }
   return lines.join("\n");
 }
 
 /** Token names too offensive to print in the docs, as they are shown there instead. */
-const MASKED: Array<[RegExp, string]> = [[/P=NIS/gi, "P\\*\\*S"]];
+const MASKED: Array<[RegExp, string]> = [
+  [/P=NIS/gi, "P\\*\\*S"],
+  [/Shitcoin/gi, "Sh\\*tcoin"],
+  [/BUTTPLUG/gi, "BUTT\\*\\*\\*\\*"],
+  [/SATOSHIT/gi, "SATOSH\\*T"],
+];
 
 function mask(s: string): string {
   return MASKED.reduce((out, [re, to]) => out.replace(re, to), s);
 }
 
 function md(s: string): string {
-  return mask(s).replace(/\|/g, "\\|");
+  return mask(s).replace(/&amp;/g, "&").replace(/\|/g, "\\|");
 }
 
 /** "a/b (x%)" of results at `depth` that are DANGER, among those with one of `labels`. */
@@ -409,9 +445,16 @@ function dangerCount(results: Result[], id: string): number {
 async function run(env: Env): Promise<void> {
   if (!existsSync(SET_FILE)) throw new Error("No scripts/backtest-set.json: run `pnpm backtest -- --label` first");
   const set = JSON.parse(readFileSync(SET_FILE, "utf8")) as BacktestSet;
-  const s = services(env);
+  // One engine per batch: each batch is replayed at the clock it was first graded at (BACKTEST_NOW).
+  const perBatch = new Map<string, Services>();
+  // BACKTEST_ONLY=v2 (or "first") grades one batch, e.g. to record its answers; the doc is only written for all.
+  const only = process.env.BACKTEST_ONLY;
   const results: Result[] = [];
   for (const entry of set.entries) {
+    const batch = entry.batch ?? "";
+    if (only && (only === "first" ? batch !== "" : batch !== only)) continue;
+    if (!perBatch.has(batch)) perBatch.set(batch, services(env, batch));
+    const s = perBatch.get(batch)!;
     let fast: Result["fast"];
     let full: Result["full"];
     try {
@@ -426,65 +469,78 @@ async function run(env: Env): Promise<void> {
     console.log(`${entry.label.padEnd(13)} ${mask(entry.symbol).padEnd(12)} fast ${levelOf(fast).padEnd(12)} full ${levelOf(full).padEnd(12)} ${headlineOf(full)}`);
   }
   const ranAt = process.env.BACKTEST_RAN_AT ?? new Date().toISOString().replace(/\.\d+Z$/, "Z");
-  writeFileSync(DOC_FILE, render(set, results, ranAt));
+  if (!only) writeFileSync(DOC_FILE, render(set, results, ranAt));
   if (process.env.BACKTEST_OUT) writeFileSync(process.env.BACKTEST_OUT, JSON.stringify(results, null, 1));
-  console.log(`wrote docs/backtest.md; ${calls} API calls, ${replayed} replayed from BACKTEST_CACHE`);
+  console.log(`${only ? "graded" : "wrote docs/backtest.md"}; ${calls} API calls, ${replayed} replayed from BACKTEST_CACHE`);
+}
+
+const batchName = (r: Result) => (r.entry.batch ? `·${r.entry.batch}` : "");
+
+function exitOf(v: Result["fast"]): string {
+  return "error" in v || v.exit.impactPct1000 === null ? "" : `${v.exit.impactPct1000}%`;
 }
 
 function render(set: BacktestSet, results: Result[], ranAt: string): string {
-  const misses = results.filter((r) => !hit(r.entry.label, levelOf(r.full)) || !hit(r.entry.label, levelOf(r.fast)));
+  const misses = results.filter((r) => !hit(r.entry.label, r.full) || !hit(r.entry.label, r.fast));
   const notes = existsSync(NOTES_FILE) ? readFileSync(NOTES_FILE, "utf8").trim() : "";
   const count = (label: Label) => results.filter((r) => r.entry.label === label).length;
-  const hits = (depth: "fast" | "full") => results.filter((r) => hit(r.entry.label, levelOf(r[depth]))).length;
+  const hits = (rs: Result[], depth: "fast" | "full") => rs.filter((r) => hit(r.entry.label, r[depth])).length;
+  const first = results.filter((r) => !r.entry.batch);
+  const v2 = results.filter((r) => r.entry.batch === "v2");
+  const copy = results.filter((r) => r.entry.label === "copycat");
+  const clocks = process.env.BACKTEST_NOW ? `, engine clock fixed per batch (\`BACKTEST_NOW=${process.env.BACKTEST_NOW}\`)` : "";
   const data =
     replayed > 0
-      ? `CoinGecko Pro (Analyst) answers recorded live and replayed from \`BACKTEST_CACHE\` (${replayed} replayed, ${calls} fetched now)${FIXED_NOW !== null ? `, engine clock fixed at ${process.env.BACKTEST_NOW}` : ""}`
+      ? `CoinGecko Pro (Analyst) answers recorded live and replayed from \`BACKTEST_CACHE\` (${replayed} replayed, ${calls} fetched now)${clocks}`
       : "live CoinGecko Pro (Analyst) data";
+  const healthy: Label[] = ["established", "young-healthy"];
+  const bad: Label[] = ["dead", "rugged"];
+  const rates = (rs: Result[]) =>
+    `established + young-healthy fast ${dangerRate(rs, healthy, "fast")}, full ${dangerRate(rs, healthy, "full")}; dead + rugged fast ${dangerRate(rs, bad, "fast")}, full ${dangerRate(rs, bad, "full")}`;
+  const tables = (title: string, rs: Result[]) =>
+    rs.length
+      ? `### ${title} (${rs.length} tokens)\n\nFast (token + info, what lists and the first screen show):\n\n${confusion(rs, "fast")}\n\nFull (all signals, Analyst endpoints included):\n\n${confusion(rs, "full")}\n`
+      : "";
   return `# Verdict backtest
 
-Generated by \`worker/scripts/backtest.ts\` (\`pnpm backtest\`). Labelled ${set.labelledAt}, engine run ${ranAt}, ${data}.
-${count("established")} established tokens, ${count("young-healthy")} young-healthy ones, ${count("dead")} dead and ${count("rugged")} rugged ones. Hits: fast ${hits("fast")}/${results.length}, full ${hits("full")}/${results.length}.
+Generated by \`worker/scripts/backtest.ts\` (\`pnpm backtest\`). First set labelled ${set.labelledAt}${set.v2LabelledAt ? `, v2 batch labelled ${set.v2LabelledAt}` : ""}; engine run ${ranAt}, ${data}.
+${count("established")} established tokens, ${count("young-healthy")} young-healthy ones, ${count("copycat")} copycats, ${count("dead")} dead and ${count("rugged")} rugged ones (${first.length} in the first set, ${v2.length} in the v2 batch). Hits: fast ${hits(results, "fast")}/${results.length}, full ${hits(results, "full")}/${results.length} (first set: fast ${hits(first, "fast")}, full ${hits(first, "full")} of ${first.length}; v2: fast ${hits(v2, "fast")}, full ${hits(v2, "full")} of ${v2.length}).
 
-A **hit** is an established or young-healthy token that is not \`DANGER\`, or a dead/rugged token that is \`DANGER\` or \`CAUTION\`.
-\`NO_RED_FLAGS\` on a dead/rugged token, or \`DANGER\` on an established or young-healthy one, is a miss.
+A **hit** is an established or young-healthy token that is not \`DANGER\`, a dead/rugged token that is \`DANGER\` or \`CAUTION\`, or a copycat whose verdict is not \`NO_RED_FLAGS\` or says it is not the famous token (\`borrowed_name\` or \`impersonation\`, any severity but ok).
+\`NO_RED_FLAGS\` on a dead/rugged token, \`DANGER\` on an established or young-healthy one, or a silent \`NO_RED_FLAGS\` on a copycat is a miss.
 Full is never below fast (contract v1.2): full was higher than fast for ${results.filter((r) => levelOf(r.full) !== levelOf(r.fast)).length} of ${results.length} tokens.
-\`DANGER\` rate: established + young-healthy fast ${dangerRate(results, ["established", "young-healthy"], "fast")}, full ${dangerRate(results, ["established", "young-healthy"], "full")}; dead + rugged fast ${dangerRate(results, ["dead", "rugged"], "fast")}, full ${dangerRate(results, ["dead", "rugged"], "full")}.
-On the ${count("dead") + count("rugged")} dead and rugged tokens at full depth, \`drawdown\` is danger on ${dangerCount(results, "drawdown")} and \`price_crash\` on ${dangerCount(results, "price_crash")}.
+\`DANGER\` rate, all: ${rates(results)}. First set: ${rates(first)}. v2: ${rates(v2)}.
+${copy.length ? `Copycats: the verdict names the famous token on ${copy.filter((r) => namesCopycat(r.fast)).length}/${copy.length} at fast depth and ${copy.filter((r) => namesCopycat(r.full)).length}/${copy.length} at full depth.\n` : ""}On the ${count("dead") + count("rugged")} dead and rugged tokens at full depth, \`drawdown\` is danger on ${dangerCount(results, "drawdown")} and \`price_crash\` on ${dangerCount(results, "price_crash")}.
 
 ## Method
 
 - **Established**: well-known Solana tokens; each mint was checked against \`tokens/{mint}/info\` (its CoinGecko coin id must match).
 - **Dead / rugged**: ${set.method}
-${set.youngMethod ? `- **Young-healthy** (control group, labelled ${set.youngLabelledAt}): ${set.youngMethod}\n` : ""}- The engine is the production code (\`computeVerdicts\`): one snapshot of each token (token + info, plus the coin record when needed) graded at \`depth=fast\`, then the full-depth facts added and graded at \`depth=full\`, with \`CG_ANALYST=1\` — exactly what the API serves for a full check and the fast check cached with it.
+${set.youngMethod ? `- **Young-healthy** (control group, labelled ${set.youngLabelledAt}): ${set.youngMethod}\n` : ""}${set.v2Method ? `- **v2 batch** (labelled ${set.v2LabelledAt}, marked ·v2 below): ${set.v2Method}\n` : ""}- The engine is the production code (\`computeVerdicts\`): one snapshot of each token (token + info, plus the coin record when needed) graded at \`depth=fast\`, then the full-depth facts added and graded at \`depth=full\`, with \`CG_ANALYST=1\` — exactly what the API serves for a full check and the fast check cached with it.
 - The labelled set is frozen in \`worker/scripts/backtest-set.json\`; re-running \`pnpm backtest\` re-grades the same tokens on fresh data, \`pnpm backtest -- --label\` draws a new set.
 
 ## Confusion
 
-Fast (token + info, what lists and the first screen show):
-
-${confusion(results, "fast")}
-
-Full (all signals, Analyst endpoints included):
-
-${confusion(results, "full")}
-
+${tables("All", results)}
+${tables("First set", first)}
+${tables("v2 batch", v2)}
 ## Results
 
-| token | label | fast | full | full headline | warn / danger(!) signals (full) |
-|---|---|---|---|---|---|
+| token | label | fast | full | full headline | exit $1k | warn / danger(!) signals (full) |
+|---|---|---|---|---|---:|---|
 ${results
-  .map((r) => `| ${md(r.entry.symbol)} \`${r.entry.mint.slice(0, 6)}…\` | ${r.entry.label} | ${levelOf(r.fast)} | ${levelOf(r.full)} | ${md(headlineOf(r.full))} | ${flagged(r.full)} |`)
+  .map((r) => `| ${md(r.entry.symbol)} \`${r.entry.mint.slice(0, 6)}…\` | ${r.entry.label}${batchName(r)} | ${levelOf(r.fast)} | ${levelOf(r.full)} | ${md(headlineOf(r.full))} | ${exitOf(r.full)} | ${flagged(r.full)} |`)
   .join("\n")}
 
 ## Labelled set
 
 | mint | symbol | label | reason |
 |---|---|---|---|
-${set.entries.map((e) => `| \`${e.mint}\` | ${md(e.symbol)} | ${e.label} | ${md(e.reason)} |`).join("\n")}
+${set.entries.map((e) => `| \`${e.mint}\` | ${md(e.symbol)} | ${e.label}${e.batch ? `·${e.batch}` : ""} | ${md(e.reason)} |`).join("\n")}
 
 ## Misses (${misses.length})
 
-${misses.length ? misses.map((r) => `- **${md(r.entry.symbol)}** (${r.entry.label}): fast ${levelOf(r.fast)}, full ${levelOf(r.full)}. ${md(headlineOf(r.full))}. Flagged: ${flagged(r.full) || "nothing"}.`).join("\n") : "None."}
+${misses.length ? misses.map((r) => `- **${md(r.entry.symbol)}** (${r.entry.label}${batchName(r)}): fast ${levelOf(r.fast)}, full ${levelOf(r.full)}. ${md(headlineOf(r.full))}. Flagged: ${flagged(r.full) || "nothing"}.`).join("\n") : "None."}
 ${notes ? `\n${mask(notes)}\n` : ""}`;
 }
 
@@ -552,7 +608,217 @@ async function labelYoung(env: Env): Promise<void> {
   console.log(`added ${picked.length} young-healthy tokens; ${calls} API calls`);
 }
 
+// ---------------------------------------------------------------- v2 batch (2026-12-10)
+
+/** Rules of the v2 batch. Like the first set, labels come from price, reserve and name history, not from signals. */
+const V2 = {
+  /** (a) fresh launches that died or were pulled: pool created 1–7 days before labelling. */
+  fresh: {
+    minAgeHours: 24,
+    maxAgeHours: 168,
+    dexes: "pumpswap,pump-fun,raydium,raydium-launchlab,meteora-damm-v2",
+    /** dead: last hourly close at least this far below the highest close (first candle skipped)... */
+    deadDrawdownPct: 90,
+    /** ...and liquidity gone: the pool's listed reserve below this. */
+    goneReserveUsd: 5_000,
+    /** rugged: withdrawals >= 50% of the pool and >= $5k (liquidity_events), reserve below goneReserveUsd. */
+    ruggedRemovedPct: 50,
+    ruggedMinUsd: 5_000,
+    maxHistoryChecks: 110,
+    maxRugged: 6,
+    target: 18,
+  },
+  /** (b) young tokens still alive: pool 3–30 days old (same liveness rules as the first young-healthy group). */
+  young: {
+    minAgeHours: 72,
+    maxAgeHours: 720,
+    /** Constant-product pools first, then concentrated ones (held-flat pools fail the two-way movement rule). */
+    dexes: ["pumpswap,raydium,meteora-damm-v2", "raydium-clmm,meteora,orca"],
+    minReserveUsd: 20_000,
+    minVolume24hUsd: 10_000,
+    sorts: ["h24_tx_count_desc", "h24_volume_usd_desc", "h6_trending", "h24_trending", "h1_trending", "h24_price_change_percentage_desc"],
+    maxHistoryChecks: 150,
+    target: 16,
+  },
+  /** (c) tokens using a famous token's name or ticker (`src/verdict/famous.ts`) with another mint. */
+  copycat: {
+    queries: ["bonk", "jup", "wif", "pengu", "trump", "popcat", "fartcoin", "pnut", "melania", "usdc", "pyth", "jito", "moodeng", "chillguy"],
+    perQuery: 2,
+    /** Listed pool reserve at least this: a token a buyer can actually find and buy. */
+    minReserveUsd: 1_000,
+    target: 16,
+  },
+} as const;
+
+/** Copycat cases named in the review of 2026-12-10: SAVIOUR (Bonk's name and logo), BonkEarn and Let's BONK (possibly legit). */
+const V2_NAMED_COPYCATS = ["5Htub56zFC6gyp4UKKjEb21JTSrWheHbNwbxmXedbonk", "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo", "CDBdbNqmrLu1PcgjrFG52yxg71QnFhBZcUE6PSFdbonk"];
+
+/** (d) more established tokens: [mint, expected CoinGecko coin id or null = any coin id]. */
+const V2_ESTABLISHED: Array<[string, string | null]> = [
+  ["FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P", null], // MELANIA
+  ["2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump", null], // PNUT
+  ["CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump", null], // GOAT
+  ["ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY", null], // MOODENG
+  ["63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9", null], // GIGA
+  ["jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", null], // JupSOL
+  ["hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux", null], // HNT
+  ["KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS", null], // KMNO
+  ["85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ", null], // W
+  ["SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3", null], // SKR
+];
+
+const V2_METHOD = `Labelled in one pass on 2026-12-10 (\`pnpm backtest -- --label-v2\`), none of these tokens is in the first set. (a) **Fresh dead / rugged**: unlisted tokens from \`/onchain/pools/megafilter\` whose pool on PumpSwap, pump.fun, Raydium (AMM, LaunchLab) or Meteora DAMM v2 was created ${V2.fresh.minAgeHours / 24}–${V2.fresh.maxAgeHours / 24} days before labelling (sorted by 24 h price change ascending; and, with reserve ≤ ${usdShort(V2.fresh.goneReserveUsd)}, by 24 h volume and 24 h transactions). Each candidate's hourly OHLCV (and, for PumpSwap and DAMM v2, its liquidity events) is read. **Rugged**: withdrawals total ≥ ${V2.fresh.ruggedRemovedPct}% of the pool and ≥ ${usdShort(V2.fresh.ruggedMinUsd)}, and the listed reserve is now below ${usdShort(V2.fresh.goneReserveUsd)} (a pulled pool needs no price fall: nothing trades). **Dead**: last hourly close ≥ ${V2.fresh.deadDrawdownPct}% below the highest close (first candle skipped) and listed reserve below ${usdShort(V2.fresh.goneReserveUsd)}. Up to ${V2.fresh.maxRugged} rugged, ${V2.fresh.target} in all, one per symbol. (b) **Young-healthy**: tokens (CoinGecko-listed allowed) whose pool (PumpSwap, Raydium AMM or CLMM, Meteora DAMM v2 or DLMM, Orca; concentrated pools held flat fail the two-way movement rule below) is ${V2.young.minAgeHours / 24}–${V2.young.maxAgeHours / 24} days old with reserve ≥ ${usdShort(V2.young.minReserveUsd)} and 24 h volume ≥ ${usdShort(V2.young.minVolume24hUsd)} (megafilter sorted by ${V2.young.sorts.join(", ")}, 5 pages each), passing the first set's liveness rules on the last 10 days of hourly candles: traded in ≥ ${YOUNG.minActiveHours72} of the last 72 hours, last close at most ${YOUNG.maxDrawdownPct}% below the highest, hourly volatility ≥ ${YOUNG.minHourlyVolPct}% and ≥ ${YOUNG.minDownCandles72}/72 candles closing down. Tokens borrowing a famous name are left to (c). Up to ${V2.young.target}, one per symbol. (c) **Copycat**: for each of the queries ${V2.copycat.queries.map((q) => `"${q}"`).join(", ")}, \`/onchain/search/pools\` (first page); a base token is a copycat when its name or ticker contains a famous token's name or ticker as whole words, or equals it without spaces (the list in \`worker/src/verdict/famous.ts\`), its mint is not that token's, and its pool lists ≥ ${usdShort(V2.copycat.minReserveUsd)}. Up to ${V2.copycat.perQuery} per query in result order, one per symbol, plus three cases named in the review (SAVIOUR "Bonk Level Saviour", which uses Bonk's logo; BonkEarn and Let's BONK, possibly legit Bonk-ecosystem tokens). The copycat label is the same name rule the \`borrowed_name\` signal uses, so this group measures what a buyer is told about such tokens (level, and whether the verdict says it is not the real token), not whether the rule is right. (d) **Established**: ${V2_ESTABLISHED.length} more well-known Solana tokens, each checked to carry a CoinGecko coin id.`;
+
+async function labelV2(env: Env): Promise<void> {
+  const set = JSON.parse(readFileSync(SET_FILE, "utf8")) as BacktestSet;
+  const s = services(env);
+  const first = set.entries.filter((e) => e.batch !== "v2");
+  const have = new Set(first.map((e) => e.mint));
+  const symbols = new Set(first.map((e) => `${e.label}:${e.symbol.toLowerCase()}`));
+  const out: Entry[] = [];
+  const add = (e: Entry): boolean => {
+    const key = `${e.label}:${e.symbol.toLowerCase()}`;
+    if (have.has(e.mint) || symbols.has(key)) return false;
+    have.add(e.mint);
+    symbols.add(key);
+    out.push({ ...e, batch: "v2" });
+    console.log(`  ${e.label.padEnd(13)} ${e.symbol.padEnd(12)} ${e.reason}`);
+    return true;
+  };
+
+  // (d) established
+  console.log("established");
+  for (const [mint, coinId] of V2_ESTABLISHED) {
+    const r = await s.cg.tokenInfo(mint);
+    const a = r.ok ? r.data.data.attributes : null;
+    const id = a?.coingecko_coin_id;
+    if (!a || !id || (coinId && id !== coinId)) {
+      console.warn(`  skip ${mint}: coin id ${id ?? (r.ok ? "none" : r.status)}`);
+      continue;
+    }
+    add({ mint, symbol: a.symbol ?? "?", label: "established", group: "established", reason: `CoinGecko coin \`${id}\`${a.gt_verified ? ", GeckoTerminal verified" : ""}` });
+  }
+
+  // (c) copycats
+  console.log("copycats");
+  const copy = (mint: string, name: string, symbol: string, why: string, group: string) => {
+    const b = famousBorrowed(mint, name, symbol);
+    if (!b) return false;
+    return add({ mint, symbol, label: "copycat", group, reason: `"${name}" (${symbol}) uses ${b.famous.symbol}'s name ("${b.term}"), mint is not ${b.famous.symbol}'s ${b.famous.mint.slice(0, 6)}…; ${why}` });
+  };
+  for (const mint of V2_NAMED_COPYCATS) {
+    const r = await s.cg.tokenInfo(mint);
+    const a = r.ok ? r.data.data.attributes : null;
+    if (!a) continue;
+    copy(mint, a.name ?? "", a.symbol ?? "?", `named in the review${a.coingecko_coin_id ? `, CoinGecko coin \`${a.coingecko_coin_id}\`` : ""}`, "named");
+  }
+  for (const q of V2.copycat.queries) {
+    const r = await s.cg.searchPools(q);
+    if (!r.ok) continue;
+    const tokens = new Map<string, TokenAttributes>();
+    for (const inc of r.data.included ?? []) if (isToken(inc)) tokens.set(inc.attributes.address, inc.attributes);
+    let taken = 0;
+    for (const p of r.data.data) {
+      if (taken >= V2.copycat.perQuery || out.filter((e) => e.label === "copycat").length >= V2.copycat.target) break;
+      const mint = idToAddress(p.relationships?.base_token?.data?.id);
+      const t = mint ? tokens.get(mint) : undefined;
+      const reserve = num(p.attributes.reserve_in_usd) ?? 0;
+      if (!mint || !t || reserve < V2.copycat.minReserveUsd) continue;
+      const age = p.attributes.pool_created_at ? Math.round((Date.now() - Date.parse(p.attributes.pool_created_at)) / 86_400_000) : null;
+      const why = `search "${q}", ${p.relationships?.dex?.data?.id ?? "?"} pool ${p.attributes.address.slice(0, 6)}…, ${age ?? "?"} d old, ${usdShort(reserve)} listed reserve${t.coingecko_coin_id ? `, CoinGecko coin \`${t.coingecko_coin_id}\`` : ""}`;
+      if (copy(mint, t.name ?? "", t.symbol ?? "?", why, `search:${q}`)) taken++;
+    }
+  }
+
+  // (b) young tokens up to 30 days
+  console.log("young");
+  const youngSeen = new Map<string, Candidate>();
+  for (const dexes of V2.young.dexes) {
+    const ybase = { pool_created_hour_min: V2.young.minAgeHours, pool_created_hour_max: V2.young.maxAgeHours, reserve_in_usd_min: V2.young.minReserveUsd, dexes };
+    for (const sort of V2.young.sorts)
+      for (const page of [1, 2, 3, 4, 5]) for (const c of await megafilter(s, { ...ybase, sort, page }, true)) if (!youngSeen.has(c.mint) && !have.has(c.mint)) youngSeen.set(c.mint, c);
+  }
+  console.log(`  ${youngSeen.size} young candidates`);
+  let checked = 0;
+  for (const c of youngSeen.values()) {
+    if (out.filter((e) => e.label === "young-healthy").length >= V2.young.target || checked >= V2.young.maxHistoryChecks) break;
+    if (c.reserveUsd < V2.young.minReserveUsd || (c.volume24hUsd ?? 0) < V2.young.minVolume24hUsd) continue;
+    if (symbols.has(`young-healthy:${c.symbol.toLowerCase()}`)) continue;
+    if (famousBorrowed(c.mint, null, c.symbol)) continue;
+    checked++;
+    const o = await s.cg.ohlcv(c.pool, "hour", 240);
+    if (!o.ok) continue;
+    const list = [...(o.data.data?.attributes?.ohlcv_list ?? [])].sort((a, b) => a[0] - b[0]);
+    if (list.length < V2.young.minAgeHours / 2) continue;
+    const closes = list.slice(1).map((r) => r[4]);
+    const peak = Math.max(...closes);
+    const last = closes[closes.length - 1]!;
+    const drawdown = peak > 0 ? 100 * (1 - last / peak) : 100;
+    const since = list[list.length - 1]![0] - 72 * 3600;
+    const last72 = list.filter((r) => r[0] > since);
+    const active = last72.filter((r) => r[5] > 0).length;
+    const down = last72.filter((r) => r[4] < r[1]).length;
+    const rets = last72.slice(1).map((r, i) => Math.log(r[4] / last72[i]![4])).filter(Number.isFinite);
+    const volPct = rets.length ? 100 * Math.sqrt(rets.reduce((a, x) => a + x * x, 0) / rets.length) : 0;
+    const ageDays = Math.round((Date.now() - Date.parse(c.createdAt)) / 86_400_000);
+    if (drawdown > YOUNG.maxDrawdownPct || active < YOUNG.minActiveHours72 || volPct < YOUNG.minHourlyVolPct || down < YOUNG.minDownCandles72) {
+      console.log(`  skip    ${c.symbol.padEnd(12)} ${ageDays} d, drawdown ${pctShort(drawdown)}, ${active}/72 active hours, hourly vol ${pctShort(volPct)}, ${down}/72 down`);
+      continue;
+    }
+    add({
+      mint: c.mint,
+      symbol: c.symbol,
+      label: "young-healthy",
+      group: "young-30d",
+      reason: `${c.dex} pool ${c.pool.slice(0, 6)}…, ${ageDays} d old, ${usdShort(c.reserveUsd)} reserve, ${usdShort(c.volume24hUsd ?? 0)} 24 h volume; last close ${pctShort(drawdown)} below its peak, traded in ${active} of the last 72 hours, hourly volatility ${pctShort(volPct)}, ${down}/72 candles down`,
+    });
+  }
+
+  // (a) fresh dead / rugged launches
+  console.log("fresh dead / rugged");
+  const fresh = new Map<string, Candidate>();
+  const fbase = { pool_created_hour_min: V2.fresh.minAgeHours, pool_created_hour_max: V2.fresh.maxAgeHours, dexes: V2.fresh.dexes };
+  const fq: Array<Record<string, string | number>> = [];
+  for (const page of [1, 2, 3]) fq.push({ ...fbase, sort: "h24_price_change_percentage_asc", page });
+  for (const sort of ["h24_volume_usd_desc", "h24_tx_count_desc"]) for (const page of [1, 2]) fq.push({ ...fbase, sort, page, reserve_in_usd_max: V2.fresh.goneReserveUsd });
+  for (const q of fq) for (const c of await megafilter(s, q)) if (!fresh.has(c.mint) && !have.has(c.mint)) fresh.set(c.mint, c);
+  console.log(`  ${fresh.size} fresh candidates`);
+  const bad: Entry[] = [];
+  const badSyms = new Set<string>();
+  checked = 0;
+  for (const c of fresh.values()) {
+    if (checked >= V2.fresh.maxHistoryChecks) break;
+    if (c.reserveUsd >= V2.fresh.goneReserveUsd || badSyms.has(c.symbol.toLowerCase())) continue;
+    checked++;
+    const h = await history(s, c);
+    if (!h) continue;
+    const ageDays = ((Date.now() - Date.parse(c.createdAt)) / 86_400_000).toFixed(1);
+    const where = `${c.dex} pool ${c.pool.slice(0, 6)}…, ${ageDays} d old, ${usdShort(c.reserveUsd)} listed reserve now`;
+    let e: Entry | null = null;
+    if (h.removedPct !== null && h.removedPct >= V2.fresh.ruggedRemovedPct && (h.removedUsd ?? 0) >= V2.fresh.ruggedMinUsd)
+      e = { mint: c.mint, symbol: c.symbol, label: "rugged", group: "fresh", reason: `${usdShort(h.removedUsd!)} withdrawn from the ${where}, ${pctShort(h.removedPct)} of it; price ${pctShort(h.drawdownPct)} below its peak` };
+    else if (h.drawdownPct >= V2.fresh.deadDrawdownPct)
+      e = { mint: c.mint, symbol: c.symbol, label: "dead", group: "fresh", reason: `last hourly close ${priceShort(h.lastClose)} is ${pctShort(h.drawdownPct)} below its peak ${priceShort(h.peakClose)} (${h.peakAt}) on the ${where}` };
+    else console.log(`  alive?  ${c.symbol.padEnd(12)} drawdown ${pctShort(h.drawdownPct)}, removed ${h.removedPct === null ? "n/a" : pctShort(h.removedPct)}`);
+    if (e) {
+      bad.push(e);
+      badSyms.add(c.symbol.toLowerCase());
+    }
+  }
+  bad.filter((b) => b.label === "rugged").slice(0, V2.fresh.maxRugged).forEach(add);
+  for (const b of bad.filter((x) => x.label === "dead")) {
+    if (out.filter((e) => e.group === "fresh").length >= V2.fresh.target) break;
+    add(b);
+  }
+
+  const next: BacktestSet = { ...set, v2LabelledAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"), v2Method: V2_METHOD, entries: [...set.entries.filter((e) => e.batch !== "v2"), ...out] };
+  writeFileSync(SET_FILE, JSON.stringify(next, null, 2) + "\n");
+  const n = (l: Label) => out.filter((e) => e.label === l).length;
+  console.log(`added ${out.length} v2 entries: ${n("established")} established, ${n("young-healthy")} young-healthy, ${n("copycat")} copycat, ${n("dead")} dead, ${n("rugged")} rugged; ${calls} API calls`);
+}
+
 const env = loadEnv();
 if (process.argv.includes("--label")) await label(env);
 else if (process.argv.includes("--label-young")) await labelYoung(env);
+else if (process.argv.includes("--label-v2")) await labelV2(env);
 else await run(env);
