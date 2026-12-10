@@ -1,7 +1,8 @@
-import { idToAddress, isToken, type PoolListResponse, type PoolResource, type TokenAttributes } from "../coingecko/types";
+import { MULTI_MAX } from "../coingecko/client";
+import { idToAddress, isPool, isToken, type PoolListResponse, type PoolResource, type TokenAttributes } from "../coingecko/types";
 import { fixed, num, sig } from "../lib/num";
 import type { Services } from "../services";
-import { mainPoolOf, poolView } from "../verdict/pools";
+import { mainPoolOf, poolView, saneTotalUsd, STALE_RESERVE_RATIO } from "../verdict/pools";
 import { getCachedVerdict } from "../verdict/service";
 import type { Level, VerdictResponse } from "../verdict/types";
 
@@ -156,16 +157,31 @@ export function isPartial(v: VerdictResponse): boolean {
 }
 
 /**
- * Fills `level`/`headline` of the first `count` items that `eligible` allows from `fast` verdicts,
- * reusing the verdict cache. A failed verdict leaves the item's level null; it never fails the list.
+ * The item's liquidity, level and headline from its `fast` verdict, so a list tile shows the same liquidity as
+ * the token screen (fake, drained and lopsided reserves left out). Returns whether that verdict says the item's
+ * listed reserve is not real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the
+ * item showed (its main pool was emptied).
+ */
+function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
+  const shown = num(item.liquidityUsd);
+  const real = num(v.market.liquidityUsd);
+  item.level = v.verdict.level;
+  item.headline = v.verdict.headline;
+  if (real !== null) item.liquidityUsd = v.market.liquidityUsd;
+  const fake = v.signals.some((x) => x.id === "fake_liquidity" && x.severity === "danger");
+  return fake || (real !== null && shown !== null && shown > 0 && real < STALE_RESERVE_RATIO * shown);
+}
+
+/**
+ * Fills `level`/`headline` (and liquidity, see `applyVerdict`) of the first `count` items that `eligible`
+ * allows from `fast` verdicts, reusing the verdict cache. A failed verdict leaves the item's level null; it
+ * never fails the list.
  */
 export async function addLevels<T extends TokenListItem>(s: Services, items: T[], count: number, eligible: (item: T) => boolean = () => true): Promise<T[]> {
   const targets = items.filter(eligible).slice(0, count);
   await mapLimit(targets, LEVEL_CONCURRENCY, async (item) => {
     try {
-      const v = await getCachedVerdict(s, item.mint, "fast");
-      item.level = v.verdict.level;
-      item.headline = v.verdict.headline;
+      applyVerdict(item, await getCachedVerdict(s, item.mint, "fast"));
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
@@ -176,40 +192,182 @@ export async function addLevels<T extends TokenListItem>(s: Services, items: T[]
 interface Badge {
   level: Level;
   headline: string;
+  liquidityUsd?: string | null;
+  /** The verdict says the item's listed reserve is not real (see `applyVerdict`). */
+  unreal?: boolean;
   /** epoch ms of the verdict */
   at: number;
 }
 
+/** What a list item's pool can really pay out, from `tokens/multi` with composition. */
+interface PoolCheck {
+  /** `liquidityUsd` of the item's pool (or a cap on it), or null when there is nothing to correct. */
+  liquidityUsd: number | null;
+  /** A pool of the token has a fake reserve, or the item's pool was emptied / is nearly all token. */
+  unreal: boolean;
+  /** epoch ms */
+  at: number;
+}
+
 /**
- * `addLevels` for a list that is rebuilt every few minutes (discover): levels are kept with the list
- * under `key` and reused for `reuseSec`, so a list cache miss only computes verdicts for tokens that
- * are new to the list or whose badge has aged out. Partial verdicts are shown but not kept.
+ * What a list that is rebuilt every few minutes (discover) keeps between rebuilds, in one cache entry (one read,
+ * one write per rebuild): verdict badges and pool checks per mint, each reused for `reuseSec`.
  */
-export async function addLevelsReusing<T extends TokenListItem>(s: Services, items: T[], count: number, key: string, reuseSec: number): Promise<T[]> {
-  const now = s.now();
-  const kept = (await s.cache.get<Record<string, Badge>>(key)) ?? {};
-  const next: Record<string, Badge> = {};
-  let changed = false;
-  await mapLimit(items.slice(0, count), LEVEL_CONCURRENCY, async (item) => {
-    const b = kept[item.mint];
-    if (b && now - b.at < reuseSec * 1000) {
+export class ListMemo {
+  badges: Record<string, Badge> = {};
+  pools: Record<string, PoolCheck> = {};
+  private kept: { badges: Record<string, Badge>; pools: Record<string, PoolCheck> } = { badges: {}, pools: {} };
+  private changed = false;
+
+  private constructor(
+    private readonly key: string,
+    readonly reuseSec: number,
+    readonly now: number,
+  ) {}
+
+  static async load(s: Services, key: string, reuseSec: number): Promise<ListMemo> {
+    const m = new ListMemo(key, reuseSec, s.now());
+    const v = await s.cache.get<{ badges?: Record<string, Badge>; pools?: Record<string, PoolCheck> }>(key);
+    m.kept = { badges: v?.badges ?? {}, pools: v?.pools ?? {} };
+    return m;
+  }
+
+  private fresh(x: { at: number } | undefined): boolean {
+    return !!x && this.now - x.at < this.reuseSec * 1000;
+  }
+
+  /** A kept badge still in date (carried into the next memo), or undefined. */
+  badge(mint: string): Badge | undefined {
+    const b = this.kept.badges[mint];
+    if (!this.fresh(b)) return undefined;
+    this.badges[mint] = b!;
+    return b;
+  }
+
+  setBadge(mint: string, b: Badge): void {
+    this.badges[mint] = b;
+    this.changed = true;
+  }
+
+  /** A kept pool check still in date (carried into the next memo), or undefined. */
+  pool(mint: string): PoolCheck | undefined {
+    const c = this.kept.pools[mint];
+    if (!this.fresh(c)) return undefined;
+    this.pools[mint] = c!;
+    return c;
+  }
+
+  setPool(mint: string, c: PoolCheck): void {
+    this.pools[mint] = c;
+    this.changed = true;
+  }
+
+  async save(s: Services): Promise<void> {
+    if (this.changed) await s.cache.put(this.key, { badges: this.badges, pools: this.pools }, this.reuseSec);
+  }
+}
+
+/**
+ * `addLevels` for a list that is rebuilt every few minutes (discover): levels are kept in `memo` and reused
+ * for its `reuseSec`, so a list cache miss only computes verdicts for tokens that are new to the list or whose
+ * badge has aged out. Partial verdicts are shown but not kept.
+ * With `dropUnreal`, items whose verdict finds a fake or emptied reserve are left out of the result, and the
+ * next items are graded in their place.
+ */
+export async function addLevelsReusing<T extends TokenListItem>(
+  s: Services,
+  items: T[],
+  count: number,
+  memo: ListMemo,
+  opts: { dropUnreal?: boolean } = {},
+): Promise<T[]> {
+  const unreal = new Set<string>();
+  const grade = async (item: T) => {
+    const b = memo.badge(item.mint);
+    if (b) {
       item.level = b.level;
       item.headline = b.headline;
-      next[item.mint] = b;
+      if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
+      if (b.unreal) unreal.add(item.mint);
       return;
     }
     try {
       const v = await getCachedVerdict(s, item.mint, "fast");
-      item.level = v.verdict.level;
-      item.headline = v.verdict.headline;
-      if (!isPartial(v)) {
-        next[item.mint] = { level: v.verdict.level, headline: v.verdict.headline, at: now };
-        changed = true;
-      }
+      const bad = applyVerdict(item, v);
+      if (bad) unreal.add(item.mint);
+      if (!isPartial(v)) memo.setBadge(item.mint, { level: v.verdict.level, headline: v.verdict.headline, liquidityUsd: item.liquidityUsd, unreal: bad, at: memo.now });
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
-  });
-  if (changed) await s.cache.put(key, next, reuseSec);
-  return items;
+  };
+  await mapLimit(items.slice(0, count), LEVEL_CONCURRENCY, grade);
+  if (opts.dropUnreal) {
+    // Items left out make room: the next ones are graded so the list still opens with `count` badges, at most
+    // DROP_REFILL_MAX more and only while the request has subrequests to spare (~10 per cold verdict).
+    const room = () => (s.scope ? Math.floor((s.scope.limit - s.scope.used) / VERDICT_SUBREQUESTS) : DROP_REFILL_MAX);
+    let at = count;
+    let extra = 0;
+    while (at < items.length && extra < DROP_REFILL_MAX) {
+      const missing = count - items.slice(0, at).filter((i) => !unreal.has(i.mint)).length;
+      const n = Math.min(missing, DROP_REFILL_MAX - extra, room());
+      if (n <= 0) break;
+      const batch = items.slice(at, at + n);
+      await mapLimit(batch, LEVEL_CONCURRENCY, grade);
+      at += batch.length;
+      extra += batch.length;
+    }
+  }
+  return opts.dropUnreal ? items.filter((i) => !unreal.has(i.mint)) : items;
+}
+
+/** Extra verdicts `addLevelsReusing` may run to replace items it left out. */
+export const DROP_REFILL_MAX = 4;
+/** Upper bound of the subrequests one cold fast verdict makes (token, info, coin; cache reads and writes). */
+const VERDICT_SUBREQUESTS = 10;
+
+/** One item checked against its token's top pools (with composition), as the verdict would read them. */
+export function poolCheckOf(item: TokenListItem, t: TokenAttributes, pools: PoolResource[], now: number): PoolCheck {
+  const views = pools.map((p) => poolView(p, item.mint));
+  const own = views.find((v) => v.address === item.poolAddress);
+  const shown = num(item.liquidityUsd);
+  // The item's pool is not among the top pools: what can be real across all of them caps what it shows.
+  const liq = own ? own.liquidityUsd : shown !== null && views.length > 0 ? Math.min(shown, saneTotalUsd(views, num(t.total_reserve_in_usd))) : null;
+  const emptied = !!own && (own.drained || (shown !== null && shown > 0 && own.liquidityUsd < STALE_RESERVE_RATIO * shown));
+  return { liquidityUsd: liq, unreal: emptied || views.some((v) => v.fake), at: now };
+}
+
+/**
+ * Replaces each item's liquidity (the pool list's raw `reserve_in_usd`, which keeps fake and stale reserves)
+ * with what its pool can really pay out, read from `tokens/multi?include=top_pools&include_composition=true`
+ * (pool lists carry no composition): one call per 30 mints, results kept in `memo` so list rebuilds only look
+ * up tokens new to the list. With `dropUnreal`, items whose token has a fake-reserve pool or whose pool was
+ * emptied are left out. On failure the items are returned unchanged.
+ */
+export async function checkListPools<T extends TokenListItem>(s: Services, items: T[], memo: ListMemo, opts: { dropUnreal?: boolean } = {}): Promise<T[]> {
+  const byMint = new Map(items.map((i) => [i.mint, i]));
+  const todo = [...byMint.keys()].filter((m) => !memo.pool(m));
+  for (let i = 0; i < todo.length; i += MULTI_MAX) {
+    const chunk = todo.slice(i, i + MULTI_MAX);
+    const r = await s.cg.tokensMulti(chunk);
+    if (!r.ok) {
+      console.warn("list tokens/multi failed", r.status, r.message);
+      continue;
+    }
+    const pools = new Map<string, PoolResource>();
+    for (const inc of r.data.included ?? []) if (isPool(inc)) pools.set(inc.id, inc);
+    // A mint CoinGecko does not return is checked too (nothing to correct), so it is not asked for again.
+    for (const m of chunk) memo.setPool(m, { liquidityUsd: null, unreal: false, at: memo.now });
+    for (const t of r.data.data ?? []) {
+      const mint = t.attributes?.address ?? idToAddress(t.id);
+      const item = mint ? byMint.get(mint) : undefined;
+      if (!mint || !item) continue;
+      const refs = t.relationships?.top_pools?.data ?? [];
+      memo.setPool(mint, poolCheckOf(item, t.attributes, refs.map((x) => pools.get(x.id)).filter((p): p is PoolResource => !!p), memo.now));
+    }
+  }
+  for (const item of items) {
+    const c = memo.pools[item.mint];
+    if (c?.liquidityUsd != null) item.liquidityUsd = fixed(c.liquidityUsd, 0);
+  }
+  return opts.dropUnreal ? items.filter((i) => !memo.pools[i.mint]?.unreal) : items;
 }

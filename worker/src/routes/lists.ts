@@ -3,7 +3,7 @@ import type { AppVars } from "../app";
 import type { Env } from "../env";
 import { withBudget } from "../lists/budget";
 import { newListPools } from "../lists/discover";
-import { addLevelsReusing, itemsFromPools } from "../lists/items";
+import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo } from "../lists/items";
 import { searchItems } from "../lists/search";
 import { walletTokens } from "../lists/wallet";
 import { WATCH_MAX, watchCheck } from "../lists/watch";
@@ -39,9 +39,16 @@ listRoutes.get("/discover", async (c) => {
   const b = withBudget(s).s;
   const r = list === "trending" ? await b.cg.trendingPools() : (await newListPools(b)).r;
   if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko ${list} pools failed (${r.status}): ${r.message}`);
-  const items = await addLevelsReusing(b, itemsFromPools(r.data, LIST_MAX), DISCOVER_LEVELS, `badges:${key}`, DISCOVER_BADGE_REUSE_SEC);
+  // Liquidity as the verdict reads it (pool lists carry raw reserves, fake and stale ones included); the "new"
+  // list leaves out tokens whose reserve is fake or whose pool was emptied, first by composition, then by verdict.
+  const dropUnreal = list === "new";
+  const memo = await ListMemo.load(b, `badges:${key}`, DISCOVER_BADGE_REUSE_SEC);
+  const checked = await checkListPools(b, itemsFromPools(r.data, LIST_MAX), memo, { dropUnreal });
+  const items = await addLevelsReusing(b, checked, DISCOVER_LEVELS, memo, { dropUnreal });
   const body = { list, items, attribution: { ...ATTRIBUTION }, asOf: isoNow(s.now()) };
+  // The list first: on a tight subrequest budget the response matters more than the memo.
   await s.cache.put(key, body, TTL.discover);
+  await memo.save(b);
   return c.json(body);
 });
 
