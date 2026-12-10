@@ -1,0 +1,166 @@
+# Sniff: Solana dApp Store listing.
+#
+# Layout of the dapp-store CLI's config.yaml (publisher / app / release /
+# solana_mobile_dapp_publisher_portal, schema of @solana-mobile/dapp-store-cli <= 0.13). The
+# current CLI no longer reads this file: the app and its listing are created in the Publisher
+# Portal (https://publish.solanamobile.com) and the CLI only uploads releases
+# (`dapp-store --apk-file ... --keypair ... --whats-new ...`). This file is the single source for
+# what to type into the portal, and still works with a pinned legacy CLI. See docs/dapp-store.md.
+#
+# Paths are relative to this folder (run commands from publishing/).
+# Values in <angle brackets> are for the owner to fill in; never commit keys or keypair files.
+#
+# Media checks (all pass): icon 512x512, no transparency; banner 1200x600; 6 screenshots
+# 1080x1920 (9:16, at least 1080 px on both sides, under 3 MB each), built by make-media.ps1.
+
+publisher:
+  name: <publisher name as registered in the Publisher Portal (individual or organization)>
+  website: https://magurin.github.io/sniff/
+  # The portal (support email + contact email) and the legacy CLI require an email address.
+  # Use a dedicated project mailbox, not a personal one. The public support channel for users
+  # is https://github.com/Magurin/sniff/issues (named in the testing instructions below and on
+  # the website).
+  email: <project support email>
+
+app:
+  name: Sniff
+  address: ""                      # App NFT mint, filled in by the portal / CLI after minting
+  android_package: app.sniff       # must match applicationId; cannot be changed later
+  urls:
+    license_url: https://magurin.github.io/sniff/terms.html
+    copyright_url: https://magurin.github.io/sniff/terms.html
+    privacy_policy_url: https://magurin.github.io/sniff/privacy.html
+    website: https://magurin.github.io/sniff/
+  media:
+    - purpose: icon
+      uri: ../docs/brand/icon-512.png
+
+release:
+  address: ""                      # Release NFT mint, filled in after minting
+  media:
+    - purpose: icon
+      uri: ../docs/brand/icon-512.png
+    - purpose: banner
+      uri: ../docs/brand/banner-1200x600.png
+    # featureGraphic (1200x1200) is optional: only needed for Editor's Choice placement.
+    - purpose: screenshot
+      uri: ./media/screenshot-1-notification-heads-up.png
+    - purpose: screenshot
+      uri: ./media/screenshot-2-sheet-danger-actions.png
+    - purpose: screenshot
+      uri: ./media/screenshot-3-token-verdict-first.png
+    - purpose: screenshot
+      uri: ./media/screenshot-4-search-lookalike.png
+    - purpose: screenshot
+      uri: ./media/screenshot-5-live-demo.png
+    - purpose: screenshot
+      uri: ./media/screenshot-6-watchlist.png
+  files:
+    - purpose: install
+      # Signed release build (./gradlew :app:assembleRelease with android/keystore.properties).
+      uri: ../android/app/build/outputs/apk/release/app-release.apk
+  catalog:
+    en-US:
+      name: >-
+        Sniff
+      # Legacy CLI limit 30 characters, portal 50.
+      short_description: >-
+        Check Solana tokens instantly
+      long_description: >-
+        Sniff checks any Solana token address the moment it reaches your phone and tells you,
+        in plain English, what looks wrong with it before you buy.
+
+
+        Catch addresses where they arrive: a chat notification from Telegram, X, Discord or
+        another app you pick; a shared link, text or screenshot; selected text; the clipboard;
+        a QR code; or type a ticker.
+
+
+        Explainable verdicts: Danger, Caution, No red flags or Unknown, with the facts behind
+        each one: liquidity, cost to sell, holder concentration, mint and freeze authority,
+        honeypot flags, pool age, sudden price moves, look-alike tickers and more, built on
+        CoinGecko on-chain data. Danger and Caution pop up as an alert over the chat you are
+        in, with Full report, Vote and Mute actions.
+
+
+        Act on the verdict: warn your chat with a shareable verdict card, vote "scam" or
+        "legit" by signing a message with your Seeker wallet (free, no funds move; Seeker
+        Genesis Token holders are counted separately), put the token on a watchlist that is
+        re-checked in the background, or buy and sell through Jupiter. Before your wallet
+        opens, Sniff decodes and simulates the swap transaction and refuses anything that
+        would move more than you chose.
+
+
+        Try it without crypto chats: the live demo makes up a chat message with a real
+        token address and runs it through the same pipeline as a real notification.
+
+
+        Privacy: only the token address leaves your phone. Message text and screenshots are
+        read on the device and are never uploaded or logged. No accounts, no ads, no
+        analytics trackers.
+
+
+        Verdicts describe observable on-chain data. "No red flags" is not a guarantee, and
+        nothing in Sniff is financial advice. Market data provided by CoinGecko; swaps by
+        Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
+        Jupiter.
+      new_in_version: >-
+        First dApp Store release (0.3.0). Heads-up Danger and Caution alerts over your chats
+        with Full report, Vote and Mute actions; a verdict-first token screen; search that
+        flags look-alike tokens; a live demo that works without crypto chats; a clipboard
+        check on the home screen; QR scanning; and a watchlist that alerts only when a token
+        gets worse.
+      saga_features: >-
+        Sign votes and swaps with the Seeker wallet (Mobile Wallet Adapter / Seeker Connect).
+        Votes from Seeker Genesis Token holders are verified and shown first. My wallet shows
+        your .skr name.
+  android_details:
+    # The UI is English only. Without this override the store would list every locale that
+    # AndroidX / ML Kit resources happen to ship in the APK.
+    locales:
+      - en-US
+
+solana_mobile_dapp_publisher_portal:
+  google_store_package: ""          # not on Google Play
+  testing_instructions: >-
+    No account, login or funds are needed to review Sniff. Network: Solana mainnet; the
+    backend is a public Cloudflare Worker, already set in the release APK.
+
+
+    1. Install and open Sniff. Onboarding has four steps: Welcome, what chat alerts do (and
+    what leaves the phone), Turn on chat alerts, and a live check.
+
+
+    2. On "Turn on chat alerts", tap "Open settings" and enable "Sniff token alerts" in
+    Android's Notification access list, then return and tap "Allow notifications". Both are
+    optional: "Skip" works, and share, text selection, clipboard and paste work without them.
+
+
+    3. On the last step tap "Show me a live check". Sniff makes up a chat message with a real
+    token address (a risky one from new Solana pools when it finds one) and runs it through the
+    same pipeline as a real notification. Within a few seconds a heads-up "Danger" or
+    "Caution" alert appears; tap it to see the verdict sheet, or use "Full report" / "Vote".
+    The same demo is on the home screen ("Try a live demo") at any time.
+
+
+    4. Other paths to try: type BONK in the home field (opens search, which labels look-alike
+    tokens); paste DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 and tap "Sniff it"; share a
+    link or a screenshot containing a token address to Sniff from any app; select an address in
+    any text and choose "Sniff it".
+
+
+    5. Wallet features (vote, buy, sell, My wallet) connect through Mobile Wallet Adapter when
+    first used. Voting signs a text message and costs nothing; buying needs SOL.
+
+
+    Why Notification access (NotificationListenerService): it is how Sniff catches token
+    addresses posted in chats the moment they arrive, without the user copying them. Sniff only
+    reads notifications from apps on an allow-list the user controls in Settings (Telegram, X,
+    Discord, WhatsApp, Signal and common browsers by default). The text is scanned on the
+    device for token addresses and discarded; it is never uploaded, stored or logged. Only the
+    extracted token address is sent to the Sniff backend. The permission is optional and can
+    be revoked in Sniff's Settings or Android's settings at any time.
+
+
+    Other permissions: POST_NOTIFICATIONS for verdict alerts; CAMERA (optional, runtime) only
+    for the QR scanner; INTERNET. Support: https://github.com/Magurin/sniff/issues
