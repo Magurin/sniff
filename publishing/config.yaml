@@ -80,14 +80,16 @@ release:
         each one: liquidity, cost to sell, holder concentration, mint and freeze authority,
         honeypot flags, pool age, sudden price moves, look-alike tickers and more, built on
         CoinGecko on-chain data. Danger and Caution pop up as an alert over the chat you are
-        in, with Full report, Vote and Mute actions. Copycats are named: a token that borrows
-        the name or ticker of BONK, JUP, WIF or another famous Solana token is flagged "Borrows
-        a famous name", even when it swaps in look-alike letters.
+        in, with Full report, Vote and Mute actions. Copycats are called out: a token that
+        borrows the name or ticker of BONK, JUP, WIF or another famous Solana token gets a
+        "Borrows a famous name" warning while it is new or thinly traded, even when it swaps in
+        look-alike letters.
 
 
         Keep watching: trending and new Solana tokens with verdict badges, search that ranks
-        the real token first and labels look-alikes, My wallet with verdicts for what you hold,
-        and the "Sniff watch" home-screen widget with your watched tokens, riskiest first.
+        the real token first and labels copies that reuse its ticker or name, My wallet with
+        verdicts for what you hold, and the "Sniff watch" home-screen widget with your watched
+        tokens, riskiest first.
 
 
         Act on the verdict: warn your chat with a shareable verdict card, vote "scam" or
@@ -113,11 +115,11 @@ release:
         Jupiter.
       new_in_version: >-
         0.5.0: a new "Borrows a famous name" check catches copycats of BONK, JUP, WIF and other
-        well-known tokens, even when they swap letters for look-alikes; for big tokens traded
-        in many pools, the cost to sell now counts all of them; the token screen puts the
-        verdict and its evidence first, with a gentle buzz when the verdict lands; the verdict
-        sheet fits on one phone screen; search suggests tokens to try; faster start-up; a
-        tidier widget, alert and settings. Also: pay for buys with SKR, a Seeker verified
+        well-known tokens, even when they swap letters for look-alikes; for established tokens
+        spread over many pools, the cost to sell now counts their other pools too; the token
+        screen puts the verdict and its evidence first, with a gentle buzz when the verdict
+        lands; the verdict sheet fits on one phone screen; search suggests tokens to try;
+        faster start-up; a tidier widget, alert and settings. Also: pay for buys with SKR, a Seeker verified
         badge, and swaps that Sniff decodes and simulates on Solana before your wallet opens.
       saga_features: >-
         Sign votes and swaps with the Seeker wallet (Mobile Wallet Adapter / Seeker Connect).
