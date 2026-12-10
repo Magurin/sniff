@@ -124,7 +124,7 @@ Errors: `INSUFFICIENT_SOL` (Jupiter errorCode 1/2), `UPSTREAM`.
 
 Body `{ "requestId": "", "signedTransaction": "base64" }` → proxies Jupiter `POST /swap/v2/execute`.
 `200 { "status": "Success", "signature": "base58", "outAmount": "string|null" }`; `502 SWAP_FAILED` with Jupiter's error in `message`.
-The client signs with `signTransactions` (NOT sign-and-send); Jupiter broadcasts.
+The client signs with `signTransactions` (NOT sign-and-send); Jupiter broadcasts. Fallback (v1.2): a wallet without `signTransactions` may sign-and-send single-signer orders itself (not Jupiter Z / RFQ or gasless routes, which need `/execute`); the app then watches the signature on-chain.
 
 ## v1.1 additions
 
