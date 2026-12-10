@@ -78,7 +78,7 @@ class WatchlistViewModel(
                     level = VerdictLevel.NO_RED_FLAGS,
                     dangerSignalIds = emptyList(),
                     warnSignalIds = emptyList(),
-                    lastDepth = Depth.FULL,
+                    lastDepth = Depth.FAST,
                     lastCheckedAt = it.lastCheckedAt ?: clock(),
                     change = null,
                 )
@@ -98,7 +98,7 @@ class WatchlistViewModel(
                 return RunMessage(ui?.let { "${it.title}. ${it.message}" } ?: "Couldn't check your tokens. Try again.", isError = true)
             }
             val tokens = if (r.total == 1) "1 token" else "${r.total} tokens"
-            val head = if (r.failed > 0) "Checked ${r.checked} of $tokens" else "Checked $tokens"
+            val head = if (r.failed > 0 || r.deferred > 0) "Checked ${r.checked} of $tokens" else "Checked $tokens"
             val tail = when (val n = r.alerts.size) {
                 0 -> if (r.failed > 0) "${r.failed} failed" else "nothing got worse"
                 1 -> "1 got worse"
