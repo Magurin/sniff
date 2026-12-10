@@ -164,7 +164,10 @@ describe("v1.2 new fast signals on recorded tokens", () => {
     // The worst window is the one named.
     expect(crash({ h1: "-60", h6: "-70", h24: "-65" })!.headline).toBe("Price down 70% in 6 hours");
     expect(crash({ h1: "-60", h6: "-70", h24: "-90" })!.headline).toBe("Price down 90% in 24 hours");
-    expect(crash({ h1: "-76", h6: "-76", h24: "10" })!.headline).toBe("Price down 76% in 6 hours");
+    // Windows that tie name the shortest one: a pool minutes old reports the same change in all three.
+    expect(crash({ h1: "-76", h6: "-76", h24: "10" })!.headline).toBe("Price down 76% in 1 hour");
+    expect(crash({ h1: "-88", h6: "-88", h24: "-88" })).toMatchObject({ severity: "danger", detail: "The price fell 88% in 1 hour.", headline: "Price down 88% in 1 hour" });
+    expect(crash({ h1: "-10", h6: "-90", h24: "-90" })!.headline).toBe("Price down 90% in 6 hours");
     // On a pool that quotes other tokens in this one the change is the other token's.
     const quoteSide = poolView(
       { attributes: { address: "q", reserve_in_usd: "200000", price_change_percentage: { h1: "-90" } as any }, relationships: { base_token: { data: { id: "solana_Other" } }, quote_token: { data: { id: `solana_${MINT}` } }, dex: { data: { id: "orca" } } } },

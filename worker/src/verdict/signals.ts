@@ -487,7 +487,8 @@ function basePriceChange(f: Facts, w: "h1" | "h6" | "h24"): number | null {
 
 /**
  * v1.2: a not-established token whose price collapsed within 24 hours, 6 hours or the last hour (a crash right
- * after a pump: PQC was -76% in the hour and still +63% on the day). The worst of the three windows is reported.
+ * after a pump: PQC was -76% in the hour and still +63% on the day). The worst of the three windows is reported,
+ * the shortest of those that tie.
  */
 export function priceCrash(f: Facts): RichSignal | null {
   if (isEstablished(f)) return null;
@@ -498,7 +499,8 @@ export function priceCrash(f: Facts): RichSignal | null {
   const worst = Math.min(...changes);
   if (worst > T.priceCrashPct.warn) return null;
   const v = `-${pctShort(-worst)}`;
-  const span = worst === h6 ? "6 hours" : worst === h1 ? "1 hour" : "24 hours";
+  // Windows that tie name the shortest: a pool younger than an hour reports one change in all three.
+  const span = worst === h1 ? "1 hour" : worst === h6 ? "6 hours" : "24 hours";
   const detail = `The price fell ${pctShort(-worst)} in ${span}.`;
   if (worst <= T.priceCrashPct.danger) return sig("price_crash", "danger", "Price crashed", detail, v, SRC.topPools, `Price down ${pctShort(-worst)} in ${span}`);
   // A price that halved says more than who bought and sold: among warnings it speaks before few_sellers.
