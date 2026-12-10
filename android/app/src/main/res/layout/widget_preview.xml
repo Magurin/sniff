@@ -46,6 +46,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <!-- Sample rows, riskiest first: symbol, marker, tinted level pill, then the age column. -->
     <!-- Sample row: got worse. -->
     <LinearLayout
         android:layout_width="match_parent"
@@ -74,22 +75,22 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_badge_danger"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:text="DANGER"
+            android:textColor="#FFFF5A5F"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
             android:fontFamily="monospace"
+            android:gravity="end"
             android:text="4m"
             android:textColor="#FF93A1B0"
             android:textSize="11sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_badge_danger"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="DANGER"
-            android:textColor="#FF0B0F14"
-            android:textSize="10sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Sample row: caution. -->
@@ -111,22 +112,22 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_badge_caution"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:text="CAUTION"
+            android:textColor="#FFFFB020"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
             android:fontFamily="monospace"
+            android:gravity="end"
             android:text="52m"
             android:textColor="#FF93A1B0"
             android:textSize="11sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_badge_caution"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="CAUTION"
-            android:textColor="#FF0B0F14"
-            android:textSize="10sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Sample row: no red flags. -->
@@ -148,22 +149,22 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_badge_ok"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:text="NO RED FLAGS"
+            android:textColor="#FF35E0A1"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="36dp"
+            android:layout_height="wrap_content"
             android:fontFamily="monospace"
+            android:gravity="end"
             android:text="1h"
             android:textColor="#FF93A1B0"
             android:textSize="11sp" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_badge_ok"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp"
-            android:text="NO RED FLAGS"
-            android:textColor="#FF0B0F14"
-            android:textSize="10sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Spacer: RemoteViews allow FrameLayout but not a bare View. -->

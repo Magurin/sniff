@@ -29,20 +29,29 @@
     <path
         android:fillColor="#FF35E0A1"
         android:pathData="M196,10 H226 A9,9 0 0 1 226,28 H196 A9,9 0 0 1 196,10 Z" />
-    <!-- Rows: symbol, age, badge (danger, caution, no red flags). -->
+    <!-- Rows, riskiest first: symbol, tinted level pill (danger, caution, no red flags), age. -->
     <path
         android:fillColor="#FFE8EEF3"
         android:pathData="M12,44 H62 V52 H12 Z M12,74 H52 V82 H12 Z M12,104 H58 V112 H12 Z" />
     <path
-        android:fillColor="#FF93A1B0"
-        android:pathData="M150,45 H166 V51 H150 Z M150,75 H166 V81 H150 Z M150,105 H166 V111 H150 Z" />
+        android:fillColor="#24FF5A5F"
+        android:pathData="M163,41 H209 A7,7 0 0 1 209,55 H163 A7,7 0 0 1 163,41 Z" />
     <path
         android:fillColor="#FFFF5A5F"
-        android:pathData="M176,41 H234 A4,4 0 0 1 238,45 V51 A4,4 0 0 1 234,55 H176 A4,4 0 0 1 172,51 V45 A4,4 0 0 1 176,41 Z" />
+        android:pathData="M168,46 H204 V50 H168 Z" />
+    <path
+        android:fillColor="#24FFB020"
+        android:pathData="M163,71 H209 A7,7 0 0 1 209,85 H163 A7,7 0 0 1 163,71 Z" />
     <path
         android:fillColor="#FFFFB020"
-        android:pathData="M176,71 H234 A4,4 0 0 1 238,75 V81 A4,4 0 0 1 234,85 H176 A4,4 0 0 1 172,81 V75 A4,4 0 0 1 176,71 Z" />
+        android:pathData="M168,76 H204 V80 H168 Z" />
+    <path
+        android:fillColor="#2435E0A1"
+        android:pathData="M163,101 H209 A7,7 0 0 1 209,115 H163 A7,7 0 0 1 163,101 Z" />
     <path
         android:fillColor="#FF35E0A1"
-        android:pathData="M176,101 H234 A4,4 0 0 1 238,105 V111 A4,4 0 0 1 234,115 H176 A4,4 0 0 1 172,111 V105 A4,4 0 0 1 176,101 Z" />
+        android:pathData="M168,106 H204 V110 H168 Z" />
+    <path
+        android:fillColor="#FF93A1B0"
+        android:pathData="M222,45 H238 V51 H222 Z M222,75 H238 V81 H222 Z M222,105 H238 V111 H222 Z" />
 </vector>

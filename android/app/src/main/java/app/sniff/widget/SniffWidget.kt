@@ -40,6 +40,7 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.sniff.MainActivity
@@ -206,11 +207,12 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun Rows(context: Context, rows: List<WidgetRow>, narrow: Boolean) {
-    rows.forEach { TokenRow(context, it, narrow) }
+    val ageWidth = WidgetLayout.ageColumnWidth(context.resources.configuration.fontScale)
+    rows.forEach { TokenRow(context, it, narrow, ageWidth) }
 }
 
 @Composable
-private fun TokenRow(context: Context, row: WidgetRow, narrow: Boolean) {
+private fun TokenRow(context: Context, row: WidgetRow, narrow: Boolean, ageWidth: Int) {
     Row(
         modifier = GlanceModifier
             .fillMaxWidth()
@@ -234,24 +236,26 @@ private fun TokenRow(context: Context, row: WidgetRow, narrow: Boolean) {
             )
             Spacer(GlanceModifier.width(8.dp))
         }
-        if (!narrow) {
-            Text(
-                text = row.age ?: "–",
-                style = TextStyle(color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace),
-                maxLines = 1,
-            )
-            Spacer(GlanceModifier.width(8.dp))
-        }
+        // Tinted pill as in the app's lists: level colour at 14 % with a level-coloured label.
         Box(
             modifier = GlanceModifier
                 .background(ImageProvider(levelBadge(row.level)))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 8.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = row.levelLabel.uppercase(),
-                style = TextStyle(color = OnLevel, fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = ColorProvider(levelColor(row.level)), fontSize = 10.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
+            )
+        }
+        if (!narrow) {
+            // Last, in a fixed-width column: ages line up whatever the pill's width.
+            Text(
+                text = row.age ?: "–",
+                style = TextStyle(color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, textAlign = TextAlign.End),
+                maxLines = 1,
+                modifier = GlanceModifier.width(ageWidth.dp),
             )
         }
     }

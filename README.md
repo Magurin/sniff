@@ -62,7 +62,7 @@ Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/mai
 
 **My wallet.** Tokens in the connected wallet with their value, verdicts for the most valuable ones, risky ones first, the wallet's `.skr` name, and "Watch all risky". Seeker owners see a **Seeker verified** badge (the wallet holds a Seeker Genesis Token) and their **SKR** balance.
 
-**Home-screen widget.** "Sniff watch" shows the watched tokens (or the latest checks) with their levels and a "worse" marker, straight on the home screen; a row opens the token, **Paste** checks the address in the clipboard. It only reads local data and refreshes after every check and background re-check. ([screenshot](docs/screenshots/widget.png))
+**Home-screen widget.** "Sniff watch" shows the watched tokens (or the latest checks), Danger first, then Caution, with their levels and a "worse" marker, straight on the home screen; a row opens the token, **Paste** checks the address in the clipboard. It only reads local data and refreshes after every check and background re-check. ([screenshot](docs/screenshots/widget.png))
 
 **Act from the verdict.**
 - **On `DANGER`** the primary action is **Warn your chat** (shares the verdict card), then **Vote scam**, then **Buy anyway**.
@@ -95,7 +95,7 @@ All CoinGecko calls are made by the Sniff backend, a Cloudflare Worker ([`worker
 - Short-lived responses are cached with the Workers Cache API (no KV write quota) plus an in-isolate memory layer ([`worker/src/lib/cache.ts`](worker/src/lib/cache.ts)): verdict 60 s (30 s without pools), chart and holders 300 s, activity 60 s, discover 120 s, search 300 s, wallet tokens 60 s, coin records and coin searches one day. KV holds only `.skr` names and token decimals, written once. When CoinGecko fails, a cached answer up to one hour past its TTL is served with `"stale": true`. Community vote counts are always read fresh.
 - Every CoinGecko call the Worker makes, whatever the route (verdicts, chart, holders, activity, discover, search, wallet tokens, the watchlist batch, Seeker status, swap decimals), counts against one daily budget (`CG_DAILY_BUDGET`, default 15,000 a UTC day, shared per data center through the Cache API); once it is used up those calls are refused and the route answers `UPSTREAM`, a stale copy, or degrades (list badges and UI amounts left empty).
 - The Worker rate-limits clients per route class: 60 requests a minute by default; 20 for search, wallet tokens, the watchlist batch, Seeker status (`/v1/seeker/{wallet}`) and full verdicts; 10 for swap quotes; 5 for swap execution; 5 for vote nonces; 300 for logos. The key is the client IP (IPv6 by its /64) plus the optional `X-Sniff-Install` id the app sends, with per-IP ceilings for clients that send one ([`worker/src/lib/ratelimit.ts`](worker/src/lib/ratelimit.ts)).
-- The bottom sheet, token screen, lists, watchlist, My wallet and Settings show "Data provided by CoinGecko" with a link; verdict notifications carry "Data: CoinGecko".
+- The bottom sheet, token screen, lists, watchlist, My wallet and Settings show "Data provided by CoinGecko" with a link; verdict notifications carry "Data: CoinGecko" on the last line of their expanded text, and the home-screen widget in its footer.
 
 Endpoint paths are relative to `/api/v3/onchain`, except the two main-API ones (`/api/v3`). Code paths are relative to the repo root.
 
