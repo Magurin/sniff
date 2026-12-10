@@ -26,7 +26,7 @@ Any non-2xx response has this body:
 
 ## GET /v1/health
 
-`200 { "ok": true, "version": "0.5.2", "analyst": true }` — `version` is the Worker release; `analyst` mirrors env flag `CG_ANALYST`.
+`200 { "ok": true, "version": "0.5.3", "analyst": true }` — `version` is the Worker release; `analyst` mirrors env flag `CG_ANALYST`.
 
 ## GET /v1/token/{address}/verdict?depth=fast|full
 
