@@ -104,8 +104,8 @@ release:
         token address and runs it through the same pipeline as a real notification.
 
 
-        Privacy: only the token address leaves your phone. Message text and screenshots are
-        read on the device and are never uploaded or logged. No accounts, no ads, no
+        Privacy: to check a token, only its address is sent to the Sniff server. Message text
+        and screenshots are read on the device and are never uploaded or logged. No accounts, no ads, no
         analytics trackers.
 
 
@@ -114,13 +114,13 @@ release:
         Jupiter. Sniff is independent and not affiliated with CoinGecko, Solana Mobile or
         Jupiter.
       new_in_version: >-
+        0.5.1: search puts the real token first and labels copies "Look-alike of" / "Not the
+        real $SYM"; the live demo picks a risky token that is still trading.
         0.5.0: a new "Borrows a famous name" check catches copycats of BONK, JUP, WIF and other
-        well-known tokens, even when they swap letters for look-alikes; for established tokens
-        spread over many pools, the cost to sell now counts their other pools too; the token
-        screen puts the verdict and its evidence first, with a gentle buzz when the verdict
-        lands; the verdict sheet fits on one phone screen; search suggests tokens to try;
-        faster start-up; a tidier widget, alert and settings. Also: pay for buys with SKR, a Seeker verified
-        badge, and swaps that Sniff decodes and simulates on Solana before your wallet opens.
+        well-known tokens, even when they swap letters for look-alikes; the token screen puts
+        the verdict and its evidence first; the verdict sheet fits on one phone screen; faster
+        start-up. Also: pay for buys with SKR, a Seeker verified badge, and swaps that Sniff
+        decodes and simulates on Solana before your wallet opens.
       saga_features: >-
         Sign votes and swaps with the Seeker wallet (Mobile Wallet Adapter / Seeker Connect).
         Pay for buys with SKR. Seeker Genesis Token holders get a Seeker verified badge, their

@@ -1,6 +1,6 @@
 # Sniff demo video: storyboard (≤ 2:45)
 
-Written against the current build (0.5.0). Hard limit for the submission is 3:00; this script aims for **2:45** so there is slack for the end card. It must show the **wallet flow** (connect + sign). Voiceover is English, about 140 words per minute; the script is about 270 words (just under 2 minutes of speech), which leaves room for pauses and on-screen moments.
+Written against 0.5.1 (later builds look the same unless noted). Hard limit for the submission is 3:00; this script aims for **2:45** so there is slack for the end card. It must show the **wallet flow** (connect + sign). Voiceover is English, about 140 words per minute; the script is about 270 words (just under 2 minutes of speech), which leaves room for pauses and on-screen moments.
 
 Judging criteria referenced below:
 **U** usefulness for a specific user · **CG** depth of CoinGecko data · **EX** execution · **SOL** Solana integration · **DD** design and demo · **PH** only makes sense on a phone · **B** bonus (Seeker Genesis Token, SKR, dApp Store readiness).
@@ -79,3 +79,4 @@ adb shell cmd notification post -S bigtext -t "Alpha Calls" sniff_test "ape now 
 - [ ] No CoinGecko / Solana logos added in editing; name them in text only.
 - [ ] No claims in the voiceover that the shipped build does not do.
 - [ ] Upload (YouTube unlisted or similar), put the link in the README ("Demo video"), on the website and in the submission form.
+- [ ] Optional dApp Store preview video (`.mp4`, ≤ 30 MB), then update the "Preview video" row in [`dapp-store.md`](dapp-store.md) (line 49).

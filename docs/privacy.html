@@ -30,13 +30,13 @@
     <ul>
       <li><strong>Only the token address leaves your phone.</strong> When Sniff finds a token address, it sends just that address to the Sniff server to get a verdict.</li>
       <li><strong>Your messages and screenshots stay on your phone.</strong> The text of notifications, shared text and screenshots is read on the device to find a token address. It is never uploaded and never written to logs.</li>
-      <li><strong>Your wallet address is sent only when you act.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy or sell a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter. When you open My wallet, your public wallet address is sent to show your balances, your .skr name and your Seeker status.</li>
+      <li><strong>When your wallet address is sent.</strong> Your public wallet address and signature are sent when you vote on a token. When you buy or sell a token, your public wallet address and the transaction you signed are sent so the trade can be executed through Jupiter. When you open My wallet, your public wallet address is sent to show your balances, your .skr name and your Seeker status. While a wallet is connected, Sniff asks a public Solana RPC node (api.mainnet-beta.solana.com) for your balance of each token you view, so it can show a Sell button.</li>
       <li><strong>Your private keys never reach Sniff.</strong> Signing happens in your wallet app (for example Seed Vault on Seeker). Sniff only receives the signed result.</li>
     </ul>
 
     <h2>Data processed on your device only</h2>
     <ul>
-      <li><strong>Notifications.</strong> If you grant notification access, Sniff reads incoming notifications from the apps you choose (for example a messenger) to look for token addresses. The notification text is processed in memory and discarded. You can turn this off in Sniff's settings or in Android's notification access settings at any time; the rest of the app works without it.</li>
+      <li><strong>Notifications.</strong> If you grant notification access, Sniff reads incoming notifications from a preset list of chat apps and browsers (Telegram, X, Discord, WhatsApp, Signal, Chrome and others), which you can change in Settings, to look for token addresses. The notification text is processed in memory and discarded. You can turn this off in Sniff's settings or in Android's notification access settings at any time; the rest of the app works without it.</li>
       <li><strong>Shared, pasted and copied text.</strong> Text you share to Sniff or paste into it is scanned on the device; only the extracted token address is sent. Sniff reads the clipboard only when you tap one of these: the "Check the address in your clipboard" offer or the paste button next to the address field on its home screen, the "Paste" button on the "Sniff watch" home-screen widget, "Paste instead" on the sheet Sniff shows when something shared to it has no token address, or the "Sniff clipboard" Quick Settings tile. To decide whether to show the home-screen offer, Sniff only checks whether the clipboard holds recently copied text, without reading the text. Clipboard text is read on the device, and only the token address found in it is sent.</li>
       <li><strong>Screenshots and QR codes.</strong> If you share a screenshot or scan a QR code, text recognition runs on the device. The image is not uploaded.</li>
       <li><strong>History, watchlist and settings.</strong> Your list of checked tokens, your watchlist and your settings are stored in the app's private storage on the phone. Uninstalling the app or clearing its data removes them.</li>
@@ -62,7 +62,8 @@
     <h3>What the server keeps</h3>
     <ul>
       <li><strong>Verdict cache.</strong> Verdicts and market data are cached by token address for a few minutes. The cache contains no information about you.</li>
-      <li><strong>Votes.</strong> For each vote the server stores the token address, the vote, and the voting wallet address (or, for Seeker Genesis Token holders, the Genesis Token mint address) so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
+      <li><strong>Votes.</strong> For each vote the server stores the token address, the vote and the voting wallet address; for Seeker Genesis Token holders also the Genesis Token mint, so that one wallet or one device counts once per token. Vote totals per token are shown to all users. Wallet addresses are public on the Solana blockchain by nature.</li>
+      <li><strong>Wallet lookups.</strong> My wallet balances (1 minute), Seeker status (10 minutes) and .skr names (24 hours) are cached by public wallet address. Balances and Seeker status may be kept up to one hour longer, so that an earlier answer can still be shown when the Solana RPC provider or CoinGecko is unreachable. Then they expire.</li>
       <li><strong>Vote nonces.</strong> The one-time code issued before each vote is tied to your wallet address and expires after five minutes.</li>
     </ul>
     <ul>
@@ -72,8 +73,8 @@
     <h2>Third parties</h2>
     <ul>
       <li><strong>CoinGecko</strong> provides the market and on-chain data. The Sniff server, not your phone, calls CoinGecko, so CoinGecko receives the token address but not your IP address or wallet.</li>
-      <li><strong>Jupiter</strong> builds and executes token purchases. When you buy, Jupiter receives your public wallet address, the amount and your signed transaction (relayed by the Sniff server).</li>
-      <li><strong>Solana RPC provider.</strong> To check whether a voting wallet holds a Seeker Genesis Token, the Sniff server queries a Solana RPC node with your public wallet address. The same happens when you open My wallet (token balances and .skr name). Before a buy or sell, the app itself reads your balance from a public Solana RPC node.</li>
+      <li><strong>Jupiter</strong> builds and executes token buys and sells. When you trade, Jupiter receives your public wallet address, the amount and your signed transaction (relayed by the Sniff server).</li>
+      <li><strong>Solana RPC provider.</strong> To check whether a voting wallet holds a Seeker Genesis Token, the Sniff server queries a Solana RPC node with your public wallet address. The same happens when you open My wallet (token balances and .skr name). While a wallet is connected, the app itself asks a public Solana RPC node (api.mainnet-beta.solana.com) for your balance of the token you are viewing. Before a buy or sell it also sends that node your public wallet address, the unsigned transaction and the accounts it touches to read lookup tables and simulate it, then watches the signature until it lands. That node sees your IP address and wallet address; it never receives your private keys.</li>
       <li><strong>Cloudflare</strong> hosts the Sniff server.</li>
       <li><strong>Your wallet app</strong> (for example Seed Vault on Seeker, or another Mobile Wallet Adapter wallet) shows you each request and signs it. Its own privacy policy applies.</li>
       <li><strong>Token images</strong> shown in the app may be loaded from the image host listed in the token's CoinGecko data.</li>
