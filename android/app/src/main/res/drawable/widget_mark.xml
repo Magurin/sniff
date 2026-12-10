@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sniff mark for the widget header: the launcher foreground geometry (docs/brand/icon.svg)
+     without the adaptive-icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="352"
+    android:viewportHeight="352">
+    <group
+        android:translateX="-80"
+        android:translateY="-80">
+        <path
+            android:pathData="M228,110 A118,118 0 1,1 227.99,110 Z"
+            android:strokeColor="#35E0A1"
+            android:strokeWidth="36"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M318,318 L398,398"
+            android:strokeColor="#35E0A1"
+            android:strokeWidth="46"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,192 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#E8EEF3"
+            android:strokeAlpha="0.55"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,228 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#35E0A1"
+            android:strokeWidth="18"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+        <path
+            android:pathData="M156,264 q18,-18 36,0 t36,0 t36,0 t36,0"
+            android:strokeColor="#E8EEF3"
+            android:strokeAlpha="0.55"
+            android:strokeWidth="16"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000" />
+    </group>
+</vector>

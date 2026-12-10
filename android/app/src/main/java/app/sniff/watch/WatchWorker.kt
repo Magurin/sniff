@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.sniff.appContainer
 import app.sniff.wallet.PrefsSeekerPerkStore
+import app.sniff.widget.SniffWidgetUpdater
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -33,6 +34,7 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             "watch check: total=${result.total} checked=${result.checked} failed=${result.failed} " +
                 "deferred=${result.deferred} alerts=${result.alerts.size} skipped=${result.skipped}",
         )
+        SniffWidgetUpdater.request(applicationContext)
         // Failures are per token and the next period retries them anyway.
         return Result.success()
     }

@@ -25,6 +25,7 @@ import app.sniff.watch.WatchScheduler
 import app.sniff.watch.WatchChecker
 import app.sniff.watch.WatchNotifier
 import app.sniff.watch.WatchlistStore
+import app.sniff.widget.refreshingWidget
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +77,8 @@ class AppContainer(context: Context) {
         if (BuildConfig.DEBUG) FixtureSniffApi(http) else http
     }
     val verdicts: VerdictRepository by lazy { CachingVerdictRepository(api) }
-    val history: HistoryStore by lazy { DataStoreHistoryStore(appContext) }
+    /** Every write also redraws the home-screen widget (all capture paths record through here). */
+    val history: HistoryStore by lazy { DataStoreHistoryStore(appContext).refreshingWidget(appContext) }
 
     /** Concrete type exposed for the UI-only theme preference. */
     val settingsStore: DataStoreSettingsStore by lazy { DataStoreSettingsStore(appContext) }

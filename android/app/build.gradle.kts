@@ -117,6 +117,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
+    // Home-screen widget (reads the local watchlist and history only).
+    implementation(libs.androidx.glance.appwidget)
+
     // Capture: on-device OCR and QR (bundled models, no Play Services download).
     implementation(libs.mlkit.text.recognition)
     implementation(libs.mlkit.barcode.scanning)

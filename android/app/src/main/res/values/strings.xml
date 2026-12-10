@@ -3,4 +3,18 @@
     <string name="share_target_label">Sniff it</string>
     <string name="notification_listener_label">Sniff token alerts</string>
     <string name="tile_label">Sniff clipboard</string>
+
+    <!-- Home-screen widget (app.sniff.widget). -->
+    <string name="widget_label">Sniff watch</string>
+    <string name="widget_description">Your watched tokens and latest checks</string>
+    <string name="widget_title">Watchlist</string>
+    <string name="widget_paste">Paste</string>
+    <string name="widget_paste_description">Check a copied token address</string>
+    <string name="widget_open_app_description">Sniff watchlist. Opens the app</string>
+    <string name="widget_recent_label">Nothing watched yet · latest checks</string>
+    <string name="widget_empty">Nothing checked yet. Copy a token address and tap Paste, or share one to Sniff.</string>
+    <string name="widget_marker_changed">● changed</string>
+    <string name="widget_marker_worse">▲ worse</string>
+    <string name="widget_attribution">Data: CoinGecko</string>
+    <string name="widget_more">+%1$d more</string>
 </resources>

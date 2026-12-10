@@ -12,6 +12,7 @@ import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletToken
 import app.sniff.data.StoreSafety
+import app.sniff.widget.SniffWidgetUpdater
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -38,8 +39,10 @@ class WatchlistStore(
     private val store: DataStore<Preferences>,
     private val json: Json = SniffJson,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Called after every write; the app redraws the home-screen widget. */
+    private val onChanged: () -> Unit = {},
 ) {
-    constructor(context: Context) : this(context.applicationContext.watchlistDataStore)
+    constructor(context: Context) : this(context.applicationContext.watchlistDataStore, onChanged = { SniffWidgetUpdater.request(context) })
 
     private val listSerializer = ListSerializer(WatchedToken.serializer())
 
@@ -135,6 +138,7 @@ class WatchlistStore(
                 val after = transform(before)
                 if (after != before) prefs[KEY] = json.encodeToString(listSerializer, after)
             }
+            onChanged()
             true
         }
 

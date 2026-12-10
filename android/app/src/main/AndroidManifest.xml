@@ -74,6 +74,20 @@
             android:name=".notify.AlertActionReceiver"
             android:exported="false" />
 
+        <!-- Home-screen widget "Sniff watch" (app.sniff.widget). Only the system's AppWidget
+             broadcasts reach it. -->
+        <receiver
+            android:name=".widget.SniffWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sniff_widget_info" />
+        </receiver>
+
         <!-- Rendered verdict cards (cache/share/) for the system share sheet. -->
         <provider
             android:name="androidx.core.content.FileProvider"
