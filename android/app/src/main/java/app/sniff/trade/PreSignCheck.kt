@@ -1,5 +1,6 @@
 package app.sniff.trade
 
+import app.sniff.core.model.Skr
 import app.sniff.core.model.SwapOrderResponse
 import com.funkatronics.encoders.Base58
 import java.math.BigInteger
@@ -47,8 +48,13 @@ data class TxCheck(
     val broadcast: Broadcast = Broadcast.JUPITER,
     /** SHA-256 of the checked transaction bytes, so execute can tell the bytes didn't change. */
     val digest: String = "",
+    /** What a buy pays with: wSOL (SOL) or [Skr.MINT]. Always wSOL for a sell. */
+    val payMint: String = PreSignCheck.WSOL_MINT,
 ) {
     val simulated: Boolean get() = simulation == SimulationStatus.VERIFIED
+
+    /** A buy paid with SKR: SOL only covers network fees and rent. */
+    val paysWithSkr: Boolean get() = side == SwapSide.BUY && payMint == Skr.MINT
 
     /**
      * One line for the confirm UI. Says only what was verified: with a simulation, what leaves and
@@ -56,7 +62,11 @@ data class TxCheck(
      */
     fun summary(symbol: String): String {
         if (!simulated) return BASIC_ONLY
-        val (spends, gets) = if (side == SwapSide.BUY) "your SOL amount plus fees" to symbol else "only the $symbol you chose" to "SOL"
+        val (spends, gets) = when {
+            paysWithSkr -> "only the SKR you chose and SOL for fees" to symbol
+            side == SwapSide.BUY -> "your SOL amount plus fees" to symbol
+            else -> "only the $symbol you chose" to "SOL"
+        }
         val arrives = if (minOutVerified) "gets at least the minimum $gets" else "gets $gets"
         return "Simulated on Solana: spends $spends, $arrives"
     }
@@ -74,6 +84,8 @@ data class TxCheck(
  *   the message header;
  * - the connected wallet is not one of the transaction's signers (exactly once);
  * - the order names a different token, SOL side or input amount than asked;
+ * - a buy paid with SKR: the order doesn't say it spends SKR, spends SOL as input, or buys SKR
+ *   itself; and the wallet may not move SOL at all (SOL only pays fees and rent);
  * - the token's mint is not among the transaction's accounts (lookup tables resolved);
  * - any top-level instruction calls a program outside [Programs.ALLOWED];
  * - a System, Token/Token-2022 or Associated Token instruction does something to the wallet a swap
@@ -116,6 +128,7 @@ object PreSignCheck {
      * @param mint The token the user chose to buy or sell.
      * @param expectedInAmount Raw input amount the user chose (lamports for a buy, token units for a sell).
      * @param tables Contents of every address lookup table the message uses, by base58 address.
+     * @param payMint What a buy pays with: [WSOL_MINT] (default) or [Skr.MINT]. Ignored for a sell.
      */
     fun check(
         transaction: ByteArray,
@@ -125,7 +138,18 @@ object PreSignCheck {
         order: SwapOrderResponse,
         expectedInAmount: String,
         tables: Map<String, List<ByteArray>> = emptyMap(),
+        payMint: String = WSOL_MINT,
     ): TxCheck {
+        if (side == SwapSide.BUY && payMint !in PAY_MINTS) throw refuse("Sniff only pays with SOL or SKR.")
+        val withSkr = side == SwapSide.BUY && payMint == Skr.MINT
+        if (withSkr) {
+            if (mint == Skr.MINT) throw refuse("Paying with SKR can't buy SKR itself.")
+            // The backend always states the input of an SKR order; without it nothing proves SKR is what's spent.
+            if (order.inputMint == null || order.inAmount == null) throw refuse("The order doesn't say it pays with SKR.")
+            if ((order.inLamports.toBigIntegerOrNull() ?: BigInteger.ONE).signum() != 0) {
+                throw refuse("The order would spend SOL although you chose to pay with SKR.")
+            }
+        }
         val message = decode(transaction)
 
         val slot = message.signerIndex(wallet)
@@ -134,7 +158,7 @@ object PreSignCheck {
             throw refuse("This transaction lists your wallet as a signer more than once.")
         }
 
-        val (input, output) = if (side == SwapSide.BUY) WSOL_MINT to mint else mint to WSOL_MINT
+        val (input, output) = if (side == SwapSide.BUY) (if (withSkr) Skr.MINT else WSOL_MINT) to mint else mint to WSOL_MINT
         val tokenWord = if (side == SwapSide.BUY) "buy" else "sell"
         order.inputMint?.let { if (it != input) throw refuse("The order would $tokenWord a different token than the one you picked.") }
         order.outputMint?.let { if (it != output) throw refuse("The order would $tokenWord a different token than the one you picked.") }
@@ -159,7 +183,7 @@ object PreSignCheck {
         val routers = mutableListOf<String>()
         var unitLimit: Long? = null
         var microLamportsPerUnit = 0L
-        val ctx = Context(wallet.toBase58(), keys, message)
+        val ctx = Context(wallet.toBase58(), keys, message, solMayFundWsol = !withSkr)
         message.instructions.forEach { ix ->
             val program = message.staticKeys[ix.programIdIndex].toBase58()
             if (program !in Programs.ALLOWED) {
@@ -200,11 +224,21 @@ object PreSignCheck {
             routers = routers,
             maxFeeLamports = fee.toLong(),
             digest = digest(transaction),
+            payMint = if (withSkr) Skr.MINT else WSOL_MINT,
         )
     }
 
+    /** What a buy may pay with. */
+    val PAY_MINTS = setOf(WSOL_MINT, Skr.MINT)
+
     /** What a top-level instruction is checked against. */
-    private class Context(val wallet: String, val keys: List<ByteArray>, val message: SolanaMessage) {
+    private class Context(
+        val wallet: String,
+        val keys: List<ByteArray>,
+        val message: SolanaMessage,
+        /** False for an SKR-paid buy: nothing needs wrapped SOL, so the wallet's SOL may not move at all. */
+        val solMayFundWsol: Boolean,
+    ) {
         val walletWsolAccount: String by lazy {
             Pda.associatedTokenAccount(Base58.decode(wallet), Base58.decode(WSOL_MINT)).toBase58()
         }
@@ -218,8 +252,9 @@ object PreSignCheck {
     private const val BAD_INSTRUCTION = "The transaction has an instruction Sniff can't read."
 
     /**
-     * System: the wallet may only fund its own wrapped-SOL account (Transfer, index 2); any other
-     * System instruction that names the wallet is refused (CreateAccount funding, Assign, …).
+     * System: the wallet may only fund its own wrapped-SOL account (Transfer, index 2), and not even
+     * that on an SKR-paid buy; any other System instruction that names the wallet is refused
+     * (CreateAccount funding, Assign, …).
      *
      * Token / Token-2022: Approve, ApproveChecked and SetAuthority are refused on any account;
      * CloseAccount must pay the rent back to the wallet; Transfer/Burn signed by the wallet are
@@ -233,7 +268,7 @@ object PreSignCheck {
             Programs.SYSTEM -> {
                 if (!ctx.touchesWallet(ix)) return
                 val kind = if (ix.data.size >= 4) u32(ix.data, 0) else -1
-                val ok = kind == SYSTEM_TRANSFER && ix.data.size == 12 &&
+                val ok = ctx.solMayFundWsol && kind == SYSTEM_TRANSFER && ix.data.size == 12 &&
                     ctx.account(ix, 0) == ctx.wallet && ctx.account(ix, 1) == ctx.walletWsolAccount
                 if (!ok) throw refuse("The transaction would move SOL from your wallet somewhere other than the swap.")
             }

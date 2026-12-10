@@ -6,6 +6,7 @@ import app.sniff.core.model.FlagRequest
 import app.sniff.core.model.FlagResponse
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.SniffApiException
+import app.sniff.core.model.Skr
 import app.sniff.core.model.SwapExecuteRequest
 import app.sniff.core.model.SwapExecuteResponse
 import app.sniff.core.model.SwapOrderResponse
@@ -137,10 +138,57 @@ class TradeService(
         send: (suspend (ByteArray) -> ByteArray)? = null,
         sign: suspend (ByteArray) -> ByteArray,
     ): BuyResult {
-        val response = signAndExecute(quote.order, SwapSide.BUY, quote.mint, quote.lamports.toString(), quote.check, onSigned, sign, send) {
-            TradeException(TradeErrorKind.INSUFFICIENT_SOL, insufficientMessage(quote.lamports, null), it)
+        val response = signAndExecute(
+            quote.order, SwapSide.BUY, quote.mint, quote.inAmountRaw, quote.check, onSigned, sign, send, quote.payMint,
+        ) {
+            if (quote.paysWithSkr) skrInsufficient(it) else TradeException(TradeErrorKind.INSUFFICIENT_SOL, insufficientMessage(quote.lamports, null), it)
         }
         return BuyResult(quote.mint, response.signature, quote.outAmountUi, response.outAmount)
+    }
+
+    /**
+     * A buy paid with [skrRaw] raw units of SKR (v1.3 `/swap/order?inputMint=`). Pre-checks the
+     * SKR balance on Solana and that some SOL is left for network fees, then runs [TxGuard] with SKR
+     * as the input asset: the dry run may take at most [skrRaw] SKR, and SOL only for fees and rent.
+     */
+    suspend fun quoteBuyWithSkr(mint: String, skrRaw: BigInteger): BuyQuote {
+        require(skrRaw.signum() > 0) { "amount must be positive" }
+        if (mint == Skr.MINT) throw TradeException(TradeErrorKind.FAILED, "To buy SKR itself, pay with SOL.")
+        val session = requireSwapSession()
+        val skr = try {
+            tokens.tokenBalance(session.address, Skr.MINT)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null // Only a pre-check; Jupiter checks funds again on /order.
+        }
+        if (skr != null && skr.amountRaw < skrRaw) {
+            throw TradeException(TradeErrorKind.INSUFFICIENT_SOL, skrInsufficientMessage(skrRaw, skr.amountRaw), title = NOT_ENOUGH_SKR)
+        }
+        val balance = try {
+            balances.balanceLamports(session.address)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (balance != null && balance < MIN_FEE_LAMPORTS) {
+            throw TradeException(TradeErrorKind.INSUFFICIENT_SOL, SKR_NEEDS_SOL, title = "Not enough SOL for fees")
+        }
+        val order = try {
+            api.swapOrder(mint, Skr.MINT, skrRaw.toString(), session.address)
+        } catch (e: SniffApiException) {
+            throw when (e.code) {
+                ApiErrorCode.INSUFFICIENT_SOL -> skrInsufficient(e)
+                ApiErrorCode.BAD_REQUEST, ApiErrorCode.NOT_FOUND ->
+                    TradeException(TradeErrorKind.FAILED, "Paying with SKR isn't available for this token right now. Pay with SOL instead.", e)
+                else -> e.toTradeException()
+            }
+        } catch (e: NotImplementedError) {
+            throw TradeException(TradeErrorKind.FAILED, "Paying with SKR isn't available in this build yet.", e)
+        }
+        val check = inspect(order, session, SwapSide.BUY, mint, skrRaw.toString(), Skr.MINT)
+        return BuyQuote(mint, 0L, order, balance, clock(), check, skrRaw = skrRaw)
     }
 
     /** One-shot quote + sign + execute, without showing the quote. Prefer the two-step flow in UI. */
@@ -195,15 +243,22 @@ class TradeService(
         sign: suspend (ByteArray) -> ByteArray,
     ): SellResult {
         val response = signAndExecute(
-            quote.order, SwapSide.SELL, quote.mint, quote.amountRaw.toString(), quote.check, onSigned, sign, send, ::sellInsufficient,
+            quote.order, SwapSide.SELL, quote.mint, quote.amountRaw.toString(), quote.check, onSigned, sign, send, insufficient = ::sellInsufficient,
         )
         return SellResult(quote.mint, response.signature, quote.outSolUi, response.outAmount)
     }
 
     // ---------------------------------------------------------------- shared swap path
 
-    private suspend fun inspect(order: SwapOrderResponse, session: WalletSession, side: SwapSide, mint: String, inAmount: String): TxCheck {
-        val check = guard.inspect(decode(order), walletKey(session), side, mint, order, inAmount)
+    private suspend fun inspect(
+        order: SwapOrderResponse,
+        session: WalletSession,
+        side: SwapSide,
+        mint: String,
+        inAmount: String,
+        payMint: String = PreSignCheck.WSOL_MINT,
+    ): TxCheck {
+        val check = guard.inspect(decode(order), walletKey(session), side, mint, order, inAmount, payMint)
         return check.copy(broadcast = BroadcastPlan.decide(session.supportsSignTransactions, sender != null, order.router, check))
     }
 
@@ -223,11 +278,12 @@ class TradeService(
         onSigned: () -> Unit,
         sign: suspend (ByteArray) -> ByteArray,
         send: (suspend (ByteArray) -> ByteArray)?,
+        payMint: String = PreSignCheck.WSOL_MINT,
         insufficient: (SniffApiException) -> TradeException,
     ): SwapExecuteResponse {
         val session = requireSwapSession()
         val unsigned = decode(order)
-        val check = guard.recheck(unsigned, walletKey(session), side, mint, order, inAmount, previous)
+        val check = guard.recheck(unsigned, walletKey(session), side, mint, order, inAmount, previous, payMint)
         val broadcast = BroadcastPlan.decide(session.supportsSignTransactions, send != null, order.router, check)
         refuseIfExpired(order)
         val again = if (side == SwapSide.BUY) "buying" else "selling"
@@ -412,6 +468,24 @@ class TradeService(
                     "Add SOL or pick a smaller amount."
             }
         }
+
+        private const val NOT_ENOUGH_SKR = "Not enough SKR"
+        private const val SKR_NEEDS_SOL =
+            "Paying with SKR still needs a little SOL for network fees. Add some SOL, then try again. Nothing was sent."
+
+        internal fun skrInsufficientMessage(need: BigInteger, have: BigInteger): String =
+            "This buy needs ${rawToUi(need, Skr.DECIMALS)} SKR; your wallet has ${rawToUi(have, Skr.DECIMALS)} SKR. " +
+                "Pick a smaller amount or pay with SOL."
+
+        /** The backend's message says which asset is short (SKR, or SOL for fees). */
+        internal fun skrInsufficient(e: SniffApiException): TradeException = TradeException(
+            TradeErrorKind.INSUFFICIENT_SOL,
+            (e.message?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let { "$it." }
+                ?: "Your wallet doesn't have enough SKR, or enough SOL for network fees.") +
+                " Nothing was sent.",
+            e,
+            title = "Can't pay this amount in SKR",
+        )
 
         /** The backend's message says which asset is short (the token, or SOL for fees). */
         internal fun sellInsufficient(e: SniffApiException): TradeException = TradeException(

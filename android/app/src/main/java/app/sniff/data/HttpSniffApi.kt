@@ -14,6 +14,7 @@ import app.sniff.core.model.HoldersResponse
 import app.sniff.core.model.NonceRequest
 import app.sniff.core.model.NameResponse
 import app.sniff.core.model.NonceResponse
+import app.sniff.core.model.SeekerStatusResponse
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.SniffJson
@@ -94,6 +95,18 @@ class HttpSniffApi(
                 addQueryParameter("taker", taker)
             },
         )
+
+    override suspend fun swapOrder(mint: String, inputMint: String, amountRaw: String, taker: String): SwapOrderResponse =
+        get(
+            url("v1", "swap", "order") {
+                addQueryParameter("mint", mint)
+                addQueryParameter("inputMint", inputMint)
+                addQueryParameter("amount", amountRaw)
+                addQueryParameter("taker", taker)
+            },
+        )
+
+    override suspend fun seekerStatus(wallet: String): SeekerStatusResponse = get(url("v1", "seeker", wallet))
 
     override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse =
         post(url("v1", "swap", "execute"), request, executeClient)

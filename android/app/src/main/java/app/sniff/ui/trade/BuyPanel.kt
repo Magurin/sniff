@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -33,10 +35,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.sniff.core.model.Skr
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictLevel
 import app.sniff.trade.Broadcast
@@ -51,6 +57,7 @@ import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SkeletonBlock
 import app.sniff.ui.components.SniffCard
 import app.sniff.ui.components.SniffIcons
+import app.sniff.ui.components.TokenAvatar
 import app.sniff.ui.components.UiError
 import app.sniff.ui.components.style
 import app.sniff.ui.theme.SniffTheme
@@ -73,6 +80,9 @@ fun BuyPanel(viewModel: BuyViewModel, onBack: () -> Unit, onDone: () -> Unit, mo
         onBack = onBack,
         onDone = onDone,
         modifier = modifier,
+        onPayWith = viewModel::selectPay,
+        onSkrPreset = viewModel::selectSkrPreset,
+        onSkrCustom = viewModel::editSkrCustom,
     )
 }
 
@@ -88,6 +98,9 @@ fun BuyPanelContent(
     onBack: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onPayWith: (PayAsset) -> Unit = {},
+    onSkrPreset: (Long) -> Unit = {},
+    onSkrCustom: (String) -> Unit = {},
 ) {
     val symbol = state.target.symbol
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp)) {
@@ -98,7 +111,7 @@ fun BuyPanelContent(
                 ErrorPanel(stage.error, onRetry = null)
                 PrimaryButton("Back to amount", onEdit, Modifier.fillMaxWidth())
             }
-            else -> BuyForm(state, onPreset, onCustom, onConnect, onBuy, onRetryQuote)
+            else -> BuyForm(state, onPreset, onCustom, onConnect, onBuy, onRetryQuote, onPayWith, onSkrPreset, onSkrCustom)
         }
     }
 }
@@ -121,6 +134,9 @@ private fun BuyForm(
     onConnect: () -> Unit,
     onBuy: () -> Unit,
     onRetryQuote: () -> Unit,
+    onPayWith: (PayAsset) -> Unit,
+    onSkrPreset: (Long) -> Unit,
+    onSkrCustom: (String) -> Unit,
 ) {
     val target = state.target
     if (target.level == VerdictLevel.DANGER || target.level == VerdictLevel.CAUTION) {
@@ -139,8 +155,111 @@ private fun BuyForm(
         Spacer(Modifier.height(16.dp))
     }
 
+    if (state.showPayWith) {
+        PayWithSelector(state, onPayWith)
+        Spacer(Modifier.height(16.dp))
+    }
+
     Text("Amount", style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.muted)
     Spacer(Modifier.height(8.dp))
+    if (state.payWith == PayAsset.SKR) {
+        SkrAmount(state, onSkrPreset, onSkrCustom)
+    } else {
+        SolAmount(state, onPreset, onCustom)
+    }
+
+    Spacer(Modifier.height(16.dp))
+    QuoteCard(state, onRetryQuote)
+    Spacer(Modifier.height(16.dp))
+
+    if (state.wallet == null) {
+        PrimaryButton("Connect wallet", onConnect, Modifier.fillMaxWidth(), icon = SniffIcons.Wallet, loading = state.connecting)
+        state.connectError?.let {
+            Text(it.title + ". " + it.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.padding(top = 8.dp))
+        }
+    } else {
+        val awaiting = state.stage == TxStage.AwaitingWallet || state.stage == TxStage.Sending
+        PrimaryButton(
+            text = when (state.stage) {
+                TxStage.AwaitingWallet -> "Confirm in your wallet"
+                TxStage.Sending -> "Sending to Solana…"
+                else -> "Buy for ${state.payText}"
+            },
+            onClick = onBuy,
+            modifier = Modifier.fillMaxWidth().testTag("buyConfirm"),
+            enabled = state.canBuy,
+            loading = awaiting,
+            icon = SniffIcons.Bolt,
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        "Swaps route through Jupiter. Your wallet signs the transaction; Sniff never holds your funds.",
+        style = MaterialTheme.typography.bodySmall,
+        color = SniffTheme.colors.muted,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** "Pay with: SOL | SKR". SKR is enabled only when the connected wallet holds some. */
+@Composable
+private fun PayWithSelector(state: BuyUiState, onPayWith: (PayAsset) -> Unit) {
+    Text("Pay with", style = MaterialTheme.typography.titleSmall, color = SniffTheme.colors.muted)
+    Spacer(Modifier.height(8.dp))
+    Surface(
+        shape = CircleShape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, SniffTheme.colors.line),
+        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("payWith"),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(3.dp).selectableGroup()) {
+            PaySegment("SOL", null, state.payWith == PayAsset.SOL, enabled = true, Modifier.weight(1f).testTag("payWithSol")) { onPayWith(PayAsset.SOL) }
+            PaySegment("SKR", Skr.LOGO_URL, state.payWith == PayAsset.SKR, enabled = state.skrAvailable, Modifier.weight(1f).testTag("payWithSkr")) {
+                onPayWith(PayAsset.SKR)
+            }
+        }
+    }
+    val note = when {
+        state.payWith == PayAsset.SKR -> state.skrBalanceText?.let { "$it. Network fees are still paid in SOL." }
+        !state.skrAvailable -> "Hold SKR in this wallet to pay with it."
+        else -> state.skrBalanceText
+    }
+    if (note != null) {
+        Text(note, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, modifier = Modifier.padding(top = 6.dp).testTag("payWithNote"))
+    }
+}
+
+@Composable
+private fun PaySegment(label: String, logo: String?, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val content = when {
+        !enabled -> SniffTheme.colors.muted.copy(alpha = 0.6f)
+        selected -> accent
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = if (enabled) "Pay with $label" else "Pay with $label, not available" }
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (logo != null) {
+                TokenAvatar(logo, label, content, size = 18.dp)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(label, style = MaterialTheme.typography.labelLarge, color = content)
+        }
+    }
+}
+
+@Composable
+private fun SolAmount(state: BuyUiState, onPreset: (Long) -> Unit, onCustom: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         state.presets.forEach { lamports ->
             AmountChip("${Format.sol(lamports)} SOL", state.preset == lamports, Modifier.weight(1f)) { onPreset(lamports) }
@@ -162,39 +281,40 @@ private fun BuyForm(
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = SniffTheme.colors.line),
         )
     }
+}
 
-    Spacer(Modifier.height(16.dp))
-    QuoteCard(state, onRetryQuote)
-    Spacer(Modifier.height(16.dp))
-
-    if (state.wallet == null) {
-        PrimaryButton("Connect wallet", onConnect, Modifier.fillMaxWidth(), icon = SniffIcons.Wallet, loading = state.connecting)
-        state.connectError?.let {
-            Text(it.title + ". " + it.message, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger, modifier = Modifier.padding(top = 8.dp))
+/** SKR presets (100 / 500 / 1,000 SKR) and a custom amount in SKR. */
+@Composable
+private fun SkrAmount(state: BuyUiState, onSkrPreset: (Long) -> Unit, onSkrCustom: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BuyUiState.SKR_PRESETS.forEach { whole ->
+            AmountChip("${BuyUiState.skrText(java.math.BigDecimal(whole))} SKR", state.skrPreset == whole, Modifier.weight(1f).testTag("skrPreset:$whole")) { onSkrPreset(whole) }
         }
-    } else {
-        val awaiting = state.stage == TxStage.AwaitingWallet || state.stage == TxStage.Sending
-        PrimaryButton(
-            text = when (state.stage) {
-                TxStage.AwaitingWallet -> "Confirm in your wallet"
-                TxStage.Sending -> "Sending to Solana…"
-                else -> "Buy for ${state.lamports?.let(Format::sol) ?: "—"} SOL"
-            },
-            onClick = onBuy,
-            modifier = Modifier.fillMaxWidth().testTag("buyConfirm"),
-            enabled = state.canBuy,
-            loading = awaiting,
-            icon = SniffIcons.Bolt,
+        AmountChip("Custom", state.skrPreset == null, Modifier.weight(1f)) { onSkrCustom(state.skrCustomText) }
+    }
+    if (state.skrPreset == null) {
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = state.skrCustomText,
+            onValueChange = onSkrCustom,
+            modifier = Modifier.fillMaxWidth().testTag("customSkrAmount"),
+            singleLine = true,
+            placeholder = { Text("250") },
+            suffix = { Text("SKR") },
+            isError = (state.skrCustomText.isNotEmpty() && state.skrRaw == null) || state.skrExceedsBalance,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            shape = MaterialTheme.shapes.medium,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = SniffTheme.colors.line),
         )
     }
-    Spacer(Modifier.height(10.dp))
-    Text(
-        "Swaps route through Jupiter. Your wallet signs the transaction; Sniff never holds your funds.",
-        style = MaterialTheme.typography.bodySmall,
-        color = SniffTheme.colors.muted,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    if (state.skrExceedsBalance) {
+        Text(
+            "More than the SKR in your wallet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SniffTheme.colors.caution,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
 }
 
 @Composable
@@ -226,6 +346,7 @@ private fun QuoteCard(state: BuyUiState, onRetry: () -> Unit) {
             is Load.Ready -> {
                 val q = quote.value
                 QuoteSummary(q.outAmountUi, worstCaseOutUi(q), state.target.symbol)
+                if (state.payWith == PayAsset.SKR) QuoteRow("You pay", state.payText)
                 QuoteFacts(q)
                 state.check?.let { CheckLine(it, state.target.symbol) }
             }

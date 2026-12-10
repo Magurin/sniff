@@ -216,12 +216,21 @@ fun WatchlistContent(
     }
 }
 
+/** This install's background interval: 30 min for Seeker Genesis holders, else 60 (see [WatchScheduler]). */
+@Composable
+private fun rememberWatchInterval(): Long {
+    val context = LocalContext.current
+    return remember(context) { runCatching { WatchScheduler.intervalMinutes(context) }.getOrDefault(WatchScheduler.INTERVAL_MINUTES) }
+}
+
 @Composable
 private fun CheckCard(state: WatchlistUiState, actions: WatchlistActions) {
     SniffCard {
         val count = state.items.orEmpty().size
+        val interval = rememberWatchInterval()
+        val perk = if (interval == WatchScheduler.HOLDER_INTERVAL_MINUTES) " (Seeker Genesis perk)" else ""
         Text(
-            "Re-checked about every ${WatchScheduler.INTERVAL_MINUTES} min; you get an alert if one gets worse.",
+            "Re-checked about every $interval min$perk; you get an alert if one gets worse.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
         )
@@ -390,7 +399,7 @@ private fun EmptyWatchlist(actions: WatchlistActions, modifier: Modifier = Modif
         Spacer(Modifier.height(8.dp))
         Text(
             "Tap the bell on any token to watch it. Sniff re-checks watched tokens about every " +
-                "${WatchScheduler.INTERVAL_MINUTES} minutes with CoinGecko onchain data and alerts you when one gets worse.",
+                "${rememberWatchInterval()} minutes with CoinGecko onchain data and alerts you when one gets worse.",
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
             textAlign = TextAlign.Center,

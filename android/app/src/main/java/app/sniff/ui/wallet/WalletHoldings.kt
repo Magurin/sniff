@@ -2,6 +2,7 @@ package app.sniff.ui.wallet
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.sniff.core.model.SeekerStatusResponse
 import app.sniff.core.model.SniffApi
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.WalletSession
@@ -10,6 +11,7 @@ import app.sniff.core.model.WalletTokensResponse
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.UiError
 import app.sniff.ui.components.toUiError
+import app.sniff.wallet.SeekerStatusRepository
 import app.sniff.watch.WatchlistStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,16 +71,32 @@ data class HoldingsState(
     val tokens: Load<WalletTokensResponse> = Load.Loading,
     /** A refresh is running while the previous list stays on screen. */
     val refreshing: Boolean = false,
+    /** v1.3 Seeker status; null while loading or when the backend doesn't have it (then nothing shows). */
+    val seeker: SeekerStatusResponse? = null,
 ) {
+    /** The `.skr` name from `/name`, else from the Seeker status. */
+    val displayName: String? get() = skrName ?: seeker?.skrName?.trim()?.takeIf { it.isNotEmpty() }
+
+    val genesisHolder: Boolean get() = seeker?.genesis?.holder == true
+
+    /** SKR logo: the wallet list's when it has one, else CoinGecko's. */
+    val skrLogoUrl: String
+        get() = tokens.valueOrNull?.items?.firstOrNull { it.mint == app.sniff.core.model.Skr.MINT }?.imageUrl
+            ?: app.sniff.core.model.Skr.LOGO_URL
+
     /** Risk-first order. */
     val items: List<WalletToken> get() = tokens.valueOrNull?.items?.let(WalletHoldings::riskFirst).orEmpty()
 }
 
-/** Holdings of the connected wallet: `.skr` name and tokens with fast verdict levels. */
+/**
+ * Holdings of the connected wallet: `.skr` name, tokens with fast verdict levels, and (v1.3) the
+ * Seeker status: Genesis badge and SKR balance, hidden when [seeker] is null or has no answer.
+ */
 class WalletHoldingsViewModel(
     private val api: SniffApi,
     session: StateFlow<WalletSession?>,
     private val watchlist: WatchlistStore,
+    private val seeker: SeekerStatusRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HoldingsState())
@@ -106,6 +124,13 @@ class WalletHoldingsViewModel(
             if (keepContent && it.address == address && it.tokens is Load.Ready) it.copy(refreshing = true) else HoldingsState(address)
         }
         loadJob = viewModelScope.launch {
+            seeker?.let { repo ->
+                launch {
+                    val status = repo.status(address, forceRefresh = keepContent)
+                    // A failed refresh keeps what is on screen.
+                    if (status != null) _state.update { if (it.address == address) it.copy(seeker = status) else it }
+                }
+            }
             launch {
                 val name = try {
                     api.skrName(address).skr?.trim()?.takeIf { it.isNotEmpty() }

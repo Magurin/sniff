@@ -171,7 +171,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
                             SellPanel(sell, onBack = close, onDone = close)
                         }
                         TokenSheet.VOTE -> {
-                            val vote: VoteViewModel = viewModel(key = "vote:$voteChoice") { VoteViewModel(verdict, actions, voteChoice) }
+                            val vote: VoteViewModel = viewModel(key = "vote:$voteChoice") { VoteViewModel(verdict, actions, voteChoice, genesisHolder = { container.seeker.status(it)?.genesis?.holder == true }) }
                             VotePanel(vote, onBack = close, onDone = { close(); vm.refresh() })
                         }
                     }

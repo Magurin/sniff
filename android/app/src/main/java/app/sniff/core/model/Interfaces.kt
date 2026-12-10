@@ -33,6 +33,17 @@ interface SniffApi {
     // v1.2. Default throws so test fakes keep compiling.
     /** `POST /v1/watch/check`: batch `fast` re-check of up to 50 watched mints. */
     suspend fun watchCheck(mints: List<String>): WatchCheckResponse = throw NotImplementedError("watchCheck")
+
+    // v1.3. Defaults throw so test fakes keep compiling.
+    /** `GET /v1/seeker/{wallet}`: Genesis Token holder, SKR balance, `.skr` name. 404 on a pre-v1.3 backend. */
+    suspend fun seekerStatus(wallet: String): SeekerStatusResponse = throw NotImplementedError("seekerStatus")
+
+    /**
+     * `GET /v1/swap/order?inputMint=`: buys [mint] paying [amountRaw] raw units of [inputMint]
+     * (wSOL or [Skr.MINT]) for wallet [taker].
+     */
+    suspend fun swapOrder(mint: String, inputMint: String, amountRaw: String, taker: String): SwapOrderResponse =
+        throw NotImplementedError("swapOrder(inputMint)")
 }
 
 /**

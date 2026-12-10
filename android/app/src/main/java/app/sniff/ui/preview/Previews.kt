@@ -20,6 +20,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import app.sniff.core.model.CaptureSource
 import app.sniff.core.model.HistoryEntry
 import app.sniff.core.model.Settings
+import app.sniff.core.model.Skr
 import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.Vote
@@ -43,6 +44,11 @@ import app.sniff.ui.token.TokenUiState
 import app.sniff.ui.trade.BuyPanelContent
 import app.sniff.ui.trade.BuyTarget
 import app.sniff.ui.trade.BuyUiState
+import app.sniff.ui.trade.PayAsset
+import app.sniff.trade.SimulationStatus
+import app.sniff.trade.SwapSide
+import app.sniff.trade.TokenBalance
+import app.sniff.trade.TxCheck
 import app.sniff.ui.trade.TxStage
 import app.sniff.ui.trade.VotePanelContent
 import app.sniff.ui.trade.VoteStage
@@ -69,6 +75,9 @@ internal object PreviewData {
         label = "Seed Vault",
         supportsSignTransactions = true,
     )
+
+    /** 1,520.5 SKR. */
+    val skrHeld = TokenBalance(Skr.MINT, java.math.BigInteger.valueOf(1_520_500_000L), Skr.DECIMALS)
 
     fun quote(v: VerdictResponse) = SwapOrderResponse(
         requestId = "preview",
@@ -274,6 +283,69 @@ private fun BuyFailedPreview() = PreviewSurface {
             stage = TxStage.Failed(UiError(UiError.Kind.INSUFFICIENT_SOL, "Not enough SOL", "Your wallet needs this amount plus network fees.", false)),
         ),
         {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}
+
+@Preview(name = "Buy paying with SKR", widthDp = 400)
+@Composable
+private fun BuySkrPreview() = PreviewSurface {
+    val v = Fixtures.noRedFlags
+    BuyPanelContent(
+        BuyUiState(
+            BuyTarget.of(v),
+            wallet = PreviewData.wallet,
+            payWith = PayAsset.SKR,
+            skr = PreviewData.skrHeld,
+            skrPreset = 500L,
+            quote = Load.Ready(PreviewData.quote(v).copy(inLamports = "0", inputMint = Skr.MINT, inAmount = "500000000")),
+            check = TxCheck(
+                side = SwapSide.BUY,
+                feePayerIsWallet = true,
+                walletSlot = 0,
+                requiredSignatures = 1,
+                routers = listOf("Jupiter"),
+                simulation = SimulationStatus.VERIFIED,
+                minOutVerified = true,
+                payMint = Skr.MINT,
+            ),
+        ),
+        {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}
+
+@Preview(name = "Buy SKR custom over balance", widthDp = 400)
+@Composable
+private fun BuySkrCustomPreview() = PreviewSurface {
+    BuyPanelContent(
+        BuyUiState(
+            BuyTarget.of(Fixtures.caution),
+            wallet = PreviewData.wallet,
+            payWith = PayAsset.SKR,
+            skr = PreviewData.skrHeld,
+            skrPreset = null,
+            skrCustomText = "2500",
+        ),
+        {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}
+
+@Preview(name = "Buy, wallet holds no SKR", widthDp = 400)
+@Composable
+private fun BuyNoSkrPreview() = PreviewSurface {
+    val v = Fixtures.noRedFlags
+    BuyPanelContent(
+        BuyUiState(BuyTarget.of(v), preset = 50_000_000L, wallet = PreviewData.wallet, quote = Load.Ready(PreviewData.quote(v))),
+        {}, {}, {}, {}, {}, {}, {}, {},
+    )
+}
+
+@Preview(name = "Vote, Seeker verified wallet", widthDp = 400)
+@Composable
+private fun VoteSeekerPreview() = PreviewSurface {
+    val v = Fixtures.danger
+    VotePanelContent(
+        VoteUiState(v.mint, v.token.symbol, v.community, choice = Vote.SCAM, wallet = PreviewData.wallet, seekerVerified = true),
+        {}, {}, {}, {}, {}, {},
     )
 }
 

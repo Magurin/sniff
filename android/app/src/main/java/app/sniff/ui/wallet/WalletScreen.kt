@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -32,6 +35,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -39,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +56,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.sniff.appContainer
 import app.sniff.core.model.Attribution
+import app.sniff.core.model.GenesisStatus
+import app.sniff.core.model.SeekerStatusResponse
+import app.sniff.core.model.SkrBalance
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletToken
 import app.sniff.core.model.WalletTokensResponse
@@ -61,6 +71,7 @@ import app.sniff.ui.components.Pill
 import app.sniff.ui.components.Load
 import app.sniff.ui.components.PrimaryButton
 import app.sniff.ui.components.SecondaryButton
+import app.sniff.ui.components.SeekerVerifiedMark
 import app.sniff.ui.components.SkeletonBlock
 import app.sniff.ui.components.SniffCard
 import app.sniff.ui.components.SniffIcons
@@ -96,7 +107,9 @@ class WalletActions(
 fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, onBrowseTrending: () -> Unit = {}) {
     val container = LocalContext.current.appContainer
     val walletVm: WalletViewModel = viewModel(factory = WalletViewModel.factory(container))
-    val holdingsVm: WalletHoldingsViewModel = viewModel { WalletHoldingsViewModel(container.api, container.wallet.session, container.watchlist) }
+    val holdingsVm: WalletHoldingsViewModel = viewModel {
+        WalletHoldingsViewModel(container.api, container.wallet.session, container.watchlist, container.seeker)
+    }
     val wallet by walletVm.state.collectAsStateWithLifecycle()
     val holdings by holdingsVm.state.collectAsStateWithLifecycle()
     val watchedFlow = remember(container) { container.watchlist.items.map { list -> list.mapTo(HashSet()) { it.mint } } }
@@ -276,7 +289,7 @@ private fun Header(wallet: WalletUiState, holdings: HoldingsState, watched: Set<
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    holdings.skrName ?: Format.shortAddress(address),
+                    holdings.displayName ?: Format.shortAddress(address),
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -285,6 +298,7 @@ private fun Header(wallet: WalletUiState, holdings: HoldingsState, watched: Set<
                 Text(Format.shortAddress(address, 6, 6), style = SniffType.mono, color = SniffTheme.colors.muted)
             }
         }
+        SeekerSection(holdings)
         val response = holdings.tokens.valueOrNull
         if (response != null) {
             Spacer(Modifier.height(16.dp))
@@ -311,6 +325,78 @@ private fun Header(wallet: WalletUiState, holdings: HoldingsState, watched: Set<
                 }
             }
         }
+    }
+}
+
+/**
+ * v1.3 Seeker status under the wallet name: a "Seeker verified" badge for Genesis Token holders
+ * (tap: what it unlocks) and the SKR balance. Nothing at all when the backend has no Seeker status.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeekerSection(holdings: HoldingsState) {
+    val status = holdings.seeker ?: return
+    var explain by rememberSaveable { mutableStateOf(false) }
+    if (status.genesis.holder) {
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .clip(CircleShape)
+                .clickable(onClickLabel = "What Seeker verified unlocks", role = Role.Button) { explain = true }
+                .testTag("seekerVerified"),
+        ) { SeekerVerifiedMark() }
+    }
+    status.skr?.let { skr ->
+        Spacer(Modifier.height(12.dp))
+        SkrRow(skr, holdings.skrLogoUrl)
+    }
+    if (explain) {
+        ModalBottomSheet(onDismissRequest = { explain = false }) {
+            SeekerPerksText(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp))
+        }
+    }
+}
+
+/** The one-line explanation of the Genesis perks. */
+@Composable
+internal fun SeekerPerksText(modifier: Modifier = Modifier) {
+    Column(modifier.testTag("seekerPerks")) {
+        SeekerVerifiedMark()
+        Spacer(Modifier.height(12.dp))
+        Text(
+            SEEKER_PERKS_LINE,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
+internal const val SEEKER_PERKS_LINE =
+    "This wallet holds a Seeker Genesis Token: your scam/legit votes count as Seeker-verified, " +
+        "and your watchlist is re-checked every 30 minutes instead of 60."
+
+/** SKR held: logo, amount, USD value (CoinGecko). */
+@Composable
+private fun SkrRow(skr: SkrBalance, logoUrl: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("skrBalance"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TokenAvatar(logoUrl, "SKR", MaterialTheme.colorScheme.primary, size = 28.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("SKR", style = MaterialTheme.typography.titleSmall)
+            Text(
+                Format.amountCompact(skr.amountUi) + " SKR",
+                style = MaterialTheme.typography.bodySmall.merge(SniffType.numeric),
+                color = SniffTheme.colors.muted,
+            )
+        }
+        Text(Format.usdCompact(skr.valueUsd), style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric))
     }
 }
 
@@ -393,6 +479,15 @@ internal object WalletPreviewData {
         attribution = Attribution("Data provided by CoinGecko", "https://www.coingecko.com"),
     )
 
+    /** A Genesis holder with SKR and a `.skr` name (only in the Seeker status). */
+    val seekerHolder = SeekerStatusResponse(
+        wallet = response.wallet,
+        genesis = GenesisStatus(holder = true, mint = "GenesisMint111111111111111111111111111111111"),
+        skr = SkrBalance(amountUi = "1520.5", amountRaw = "1520500000", valueUsd = "38.4"),
+        skrName = "sniffer.skr",
+        attribution = response.attribution,
+    )
+
     val wallet = WalletUiState(
         restoring = false,
         session = app.sniff.core.model.WalletSession(
@@ -413,6 +508,42 @@ private fun WalletPreview() = SniffTheme(darkTheme = true) {
         watched = setOf(Fixtures.danger.mint),
         actions = WalletActions(),
     )
+}
+
+@Preview(name = "Wallet Seeker verified", widthDp = 400, heightDp = 900)
+@Composable
+private fun WalletSeekerPreview() = SniffTheme(darkTheme = true) {
+    WalletContent(
+        WalletPreviewData.wallet,
+        HoldingsState(
+            WalletPreviewData.response.wallet,
+            tokens = Load.Ready(WalletPreviewData.response),
+            seeker = WalletPreviewData.seekerHolder,
+        ),
+        watched = setOf(Fixtures.danger.mint),
+        actions = WalletActions(),
+    )
+}
+
+@Preview(name = "Wallet SKR, not a Genesis holder", widthDp = 400, heightDp = 500)
+@Composable
+private fun WalletSkrOnlyPreview() = SniffTheme(darkTheme = false) {
+    WalletContent(
+        WalletPreviewData.wallet,
+        HoldingsState(
+            WalletPreviewData.response.wallet,
+            tokens = Load.Ready(WalletPreviewData.response),
+            seeker = WalletPreviewData.seekerHolder.copy(genesis = GenesisStatus(holder = false), skrName = null),
+        ),
+        watched = emptySet(),
+        actions = WalletActions(),
+    )
+}
+
+@Preview(name = "Seeker perks sheet", widthDp = 400)
+@Composable
+private fun SeekerPerksPreview() = SniffTheme(darkTheme = true) {
+    Surface { SeekerPerksText(Modifier.padding(24.dp)) }
 }
 
 @Preview(name = "Wallet light, no name", widthDp = 400, heightDp = 900)

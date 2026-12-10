@@ -1,5 +1,6 @@
 package app.sniff.trade
 
+import app.sniff.core.model.Skr
 import app.sniff.core.model.SwapOrderResponse
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -43,7 +44,10 @@ class TradeException(
     val title: String? = null,
 ) : Exception(message, cause)
 
-/** A buy quote, ready to show before the wallet opens. */
+/**
+ * A buy quote, ready to show before the wallet opens. Paid with [lamports] of SOL, or, when
+ * [skrRaw] is set, with that many raw SKR units ([lamports] is then 0).
+ */
 data class BuyQuote(
     val mint: String,
     val lamports: Long,
@@ -53,7 +57,20 @@ data class BuyQuote(
     val quotedAtMs: Long,
     /** What the pre-sign check confirmed; null only in tests that build a quote by hand. */
     val check: TxCheck? = null,
+    /** Raw SKR units paid; null for a buy paid with SOL. */
+    val skrRaw: BigInteger? = null,
 ) {
+    val paysWithSkr: Boolean get() = skrRaw != null
+
+    /** What the buy pays with: wSOL or [Skr.MINT]. */
+    val payMint: String get() = if (paysWithSkr) Skr.MINT else PreSignCheck.WSOL_MINT
+
+    /** The raw input amount the checks hold the order to (lamports or SKR units). */
+    val inAmountRaw: String get() = skrRaw?.toString() ?: lamports.toString()
+
+    /** "500 SKR" or "0.05 SOL". */
+    val payText: String get() = skrRaw?.let { "${rawToUi(it, Skr.DECIMALS)} SKR" } ?: "${formatSol(lamports)} SOL"
+
     /** Whole tokens received, as a decimal string from the backend. */
     val outAmountUi: String get() = order.outAmountUi
 
