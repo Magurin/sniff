@@ -18,6 +18,16 @@ import app.sniff.core.model.VerdictResponse
  * Never on the first check, never when the level improved, never when the new verdict is UNKNOWN
  * (a data gap is not news), and never for a signal the previous check could not have seen
  * (a full-depth-only id compared against a fast-depth snapshot).
+ *
+ * Depth: the watchlist re-check is always `fast`, but a baseline can be `full` (a token watched
+ * from its token screen, or stored by an older version). Checks of different depths are not
+ * compared like for like:
+ * - a deeper check than the baseline (fast → full) never alerts: it sees more by design;
+ * - signals are compared only between checks of the same depth (a signal's severity can differ
+ *   between depths, e.g. holder shares computed with or without pools);
+ * - a shallower check (full → fast) may still alert on the level alone: a full verdict is never
+ *   lower than the fast level on the same data, so a fast level above the full baseline is real.
+ * A snapshot without a depth counts as `fast`.
  */
 object WatchRules {
 
@@ -75,16 +85,23 @@ object WatchRules {
             .sortedBy { if (it.severity == Severity.DANGER) 0 else 1 }
             .distinctBy { it.id }
 
+    /** True when checks at [previous] and [current] depth compare like for like (null = fast). */
+    fun sameDepth(previous: Depth?, current: Depth): Boolean = (previous ?: Depth.FAST) == current
+
+    /** True when [current] is a deeper check than the baseline at [previous] (null = fast). */
+    fun deeper(previous: Depth?, current: Depth): Boolean = current == Depth.FULL && (previous ?: Depth.FAST) != Depth.FULL
+
     /** Null when no alert is due. [previous] is null before the first check. */
     fun assess(previous: WatchSnapshot?, current: VerdictResponse): WatchAlert? {
         val from = previous?.level ?: return null
         val to = current.verdict.level
         if (to == VerdictLevel.UNKNOWN) return null
+        if (deeper(previous.depth, current.verdict.depth)) return null
         if (levelImproved(from, to)) return null
         val worsened = levelWorsened(from, to)
         // After UNKNOWN there was nothing to compare signals with: only a jump to DANGER counts.
         if (from == VerdictLevel.UNKNOWN && !worsened) return null
-        val fresh = newRedFlags(previous, current)
+        val fresh = if (sameDepth(previous.depth, current.verdict.depth)) newRedFlags(previous, current) else emptyList()
         if (!worsened && fresh.isEmpty()) return null
         return WatchAlert(from, to, worsened, fresh, reasonFor(fresh, current))
     }
@@ -101,12 +118,14 @@ object WatchRules {
     /**
      * Applies a fresh verdict to [token]: the updated entry to store and the alert to post, if any.
      * A level change that is not an alert (improvement, UNKNOWN in either direction) still sets
-     * the "changed" marker; an unchanged check keeps the previous unseen marker.
+     * the "changed" marker, but only between checks of the same depth: a new depth just becomes
+     * the baseline. An unchanged check keeps the previous unseen marker.
      */
     fun afterCheck(token: WatchedToken, verdict: VerdictResponse, now: Long): Pair<WatchedToken, WatchAlert?> {
         val alert = assess(token.snapshot, verdict)
         val previousLevel = token.level.takeIf { token.lastCheckedAt != null }
-        val levelChanged = previousLevel != null && previousLevel != verdict.verdict.level
+        val levelChanged = previousLevel != null && previousLevel != verdict.verdict.level &&
+            sameDepth(token.lastDepth, verdict.verdict.depth)
         val change = when {
             alert != null -> WatchChange(alert.from, alert.to, worse = true, reason = alert.reason, at = now)
             levelChanged -> WatchChange(previousLevel, verdict.verdict.level, worse = false, at = now)

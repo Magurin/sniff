@@ -35,6 +35,29 @@ class RepeatGateTest {
         assertFalse(gate.tryPass("c"))
     }
 
+    @Test fun pauseLengthIsPerCall() {
+        val gate = RepeatGate(cooldownMs = 1000, clock = clock)
+        assertTrue(gate.tryPass("a", pauseMs = 100))
+        clock.now += 99
+        assertFalse(gate.tryPass("a"))
+        clock.now += 1
+        assertTrue(gate.tryPass("a"))
+        assertTrue(gate.isCoolingDown("a"))
+        clock.now += 999
+        assertTrue(gate.isCoolingDown("a"))
+    }
+
+    @Test fun markReplacesAHoldWithTheOutcomePause() {
+        val gate = RepeatGate(cooldownMs = 1000, clock = clock)
+        gate.tryPass("a", pauseMs = 60_000)
+        gate.mark("a", pauseMs = 30)
+        clock.now += 30
+        assertTrue(gate.tryPass("a"))
+        gate.mark("b")
+        clock.now += 999
+        assertFalse(gate.tryPass("b"))
+    }
+
     @Test fun markStartsThePause() {
         val gate = RepeatGate(cooldownMs = 1000, clock = clock)
         gate.mark("x")

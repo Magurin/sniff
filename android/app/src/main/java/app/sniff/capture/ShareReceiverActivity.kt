@@ -21,8 +21,10 @@ import app.sniff.ui.sheet.VerdictOverlay
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.isDark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Entry point for ACTION_SEND (`text/plain` and any image type) and ACTION_PROCESS_TEXT, and for
@@ -31,8 +33,9 @@ import kotlinx.coroutines.launch
  * verdict sheet ([VerdictOverlay]) takes over, with details, buy and vote, and records history.
  * The shared text or image never leaves the device; only an extracted address does.
  *
- * Startup: the first frame must not wait for anything slow. Text is searched on the main thread
- * (a regex over a short string); the network client, DataStores and wallet are built in the
+ * Startup: the first frame must not wait for anything slow. Shared text is capped at 64 KB; short
+ * text is searched on the main thread (a regex over a short string), longer text in the
+ * background; the network client, DataStores and wallet are built in the
  * background while the sheet animates in ([app.sniff.AppContainer.prewarm]); OCR, including
  * ML Kit's own start-up, runs off the main thread. Owner: stream C.
  */
@@ -103,8 +106,7 @@ class ShareReceiverActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_PROCESS_TEXT -> {
                 source = CaptureSource.PROCESS_TEXT
-                val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty()
-                onAddresses(TokenExtractor.extract(text, ownWallet))
+                extract(capped(safeText(intent, Intent.EXTRA_PROCESS_TEXT)), ownWallet)
             }
             Intent.ACTION_SEND -> {
                 val image = imageUri(intent)
@@ -114,12 +116,10 @@ class ShareReceiverActivity : ComponentActivity() {
                 } else {
                     source = CaptureIntents.sourceOf(intent, CaptureSource.SHARE_TEXT)
                     val text = listOfNotNull(
-                        intent.getCharSequenceExtra(Intent.EXTRA_TEXT),
-                        intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT),
+                        safeText(intent, Intent.EXTRA_TEXT)?.let(::capped),
+                        safeText(intent, Intent.EXTRA_SUBJECT)?.let(::capped),
                     ).joinToString("\n")
-                    // Synchronous on purpose: a single address goes straight to the verdict sheet
-                    // in the first frame, without a capture sheet sliding in and out first.
-                    onAddresses(TokenExtractor.extract(text, ownWallet))
+                    extract(text, ownWallet)
                 }
             }
             else -> onAddresses(emptyList())
@@ -141,6 +141,36 @@ class ShareReceiverActivity : ComponentActivity() {
         onAddresses(TokenExtractor.extractFromOcr(text, ownWallet))
     }
 
+    /**
+     * Short text (the usual shared link or message) is searched right here: a single address then
+     * goes straight to the verdict sheet in the first frame, without a capture sheet sliding in
+     * and out first. Longer text, up to [MAX_TEXT_CHARS], is searched off the main thread.
+     */
+    private fun extract(text: String, ownWallet: String?) {
+        if (text.length <= INLINE_TEXT_CHARS) {
+            onAddresses(TokenExtractor.extract(text, ownWallet))
+            return
+        }
+        job = lifecycleScope.launch {
+            val addresses = withContext(Dispatchers.Default) { TokenExtractor.extract(text, ownWallet) }
+            onAddresses(addresses)
+        }
+    }
+
+    /** A text extra, or null when it is missing or the sender's extras do not unparcel. */
+    private fun safeText(intent: Intent, key: String): CharSequence? = try {
+        intent.getCharSequenceExtra(key)
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "unreadable share extra: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun capped(text: CharSequence?): String = when {
+        text == null -> ""
+        text.length > MAX_TEXT_CHARS -> text.subSequence(0, MAX_TEXT_CHARS).toString()
+        else -> text.toString()
+    }
+
     private fun onAddresses(addresses: List<String>) {
         when (addresses.size) {
             0 -> state.value = CaptureUiState.NoAddress
@@ -159,5 +189,11 @@ class ShareReceiverActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "SniffCapture"
+
+        /** Shared or selected text beyond this is ignored (64 KB of chars). */
+        const val MAX_TEXT_CHARS = 64 * 1024
+
+        /** Up to this length the regex search runs on the main thread (well under a millisecond). */
+        const val INLINE_TEXT_CHARS = 2 * 1024
     }
 }

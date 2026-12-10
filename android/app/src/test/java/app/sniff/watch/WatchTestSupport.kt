@@ -7,8 +7,21 @@ import app.sniff.core.model.Depth
 import app.sniff.core.model.Severity
 import app.sniff.core.model.Signal
 import app.sniff.core.model.VerdictLevel
-import app.sniff.core.model.VerdictRepository
+import app.sniff.core.model.ActivityResponse
+import app.sniff.core.model.ChartResponse
+import app.sniff.core.model.ChartTimeframe
+import app.sniff.core.model.FlagRequest
+import app.sniff.core.model.FlagResponse
+import app.sniff.core.model.HealthResponse
+import app.sniff.core.model.HoldersResponse
+import app.sniff.core.model.NonceResponse
+import app.sniff.core.model.SniffApi
+import app.sniff.core.model.SwapExecuteRequest
+import app.sniff.core.model.SwapExecuteResponse
+import app.sniff.core.model.SwapOrderResponse
 import app.sniff.core.model.VerdictResponse
+import app.sniff.core.model.WatchCheckItem
+import app.sniff.core.model.WatchCheckResponse
 import app.sniff.data.Fixtures
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,14 +65,38 @@ internal fun snapshot(
     depth: Depth? = Depth.FAST,
 ) = WatchSnapshot(level, danger, warn, depth)
 
-/** Verdicts by mint; a missing mint or an exception value fails the call. */
-internal class FakeVerdicts(var answers: Map<String, Any> = emptyMap()) : VerdictRepository {
+/**
+ * [SniffApi] for the watch checker. Verdicts by mint (a missing mint or an exception value fails
+ * the call). [batch] answers `watchCheck`: null derives each item from [answers] (as the backend
+ * would), an exception fails the call; [batchCalls] records each call.
+ */
+internal class FakeWatchApi(var answers: Map<String, Any> = emptyMap()) : SniffApi {
     val calls = mutableListOf<Pair<String, Depth>>()
+    val batchCalls = mutableListOf<List<String>>()
+    var batch: Throwable? = null
     var inFlight = 0
     var maxInFlight = 0
     var onCall: suspend (String) -> Unit = {}
 
-    override suspend fun get(address: String, depth: Depth, forceRefresh: Boolean): VerdictResponse {
+    override suspend fun watchCheck(mints: List<String>): WatchCheckResponse {
+        batchCalls += mints
+        batch?.let { throw it }
+        return WatchCheckResponse(
+            mints.map { m ->
+                when (val a = answers[m]) {
+                    is VerdictResponse -> WatchCheckItem(
+                        mint = m,
+                        level = a.verdict.level,
+                        headline = a.verdict.headline,
+                        signalIds = a.signals.filter { it.severity == Severity.DANGER || it.severity == Severity.WARN }.map { it.id },
+                    )
+                    else -> WatchCheckItem(mint = m, level = null)
+                }
+            },
+        )
+    }
+
+    override suspend fun verdict(address: String, depth: Depth): VerdictResponse {
         synchronized(this) {
             calls += address to depth
             inFlight++
@@ -78,5 +115,12 @@ internal class FakeVerdicts(var answers: Map<String, Any> = emptyMap()) : Verdic
         }
     }
 
-    override fun cached(address: String): VerdictResponse? = null
+    override suspend fun health(): HealthResponse = error("unused")
+    override suspend fun chart(mint: String, tf: ChartTimeframe): ChartResponse = error("unused")
+    override suspend fun holders(mint: String): HoldersResponse = error("unused")
+    override suspend fun activity(mint: String): ActivityResponse = error("unused")
+    override suspend fun nonce(wallet: String): NonceResponse = error("unused")
+    override suspend fun flag(request: FlagRequest): FlagResponse = error("unused")
+    override suspend fun swapOrder(mint: String, lamports: Long, taker: String): SwapOrderResponse = error("unused")
+    override suspend fun swapExecute(request: SwapExecuteRequest): SwapExecuteResponse = error("unused")
 }

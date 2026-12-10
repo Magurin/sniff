@@ -29,6 +29,10 @@ interface SniffApi {
     suspend fun skrName(wallet: String): NameResponse = throw NotImplementedError("skrName")
     suspend fun swapSell(mint: String, amountRaw: String, taker: String): SwapOrderResponse =
         throw NotImplementedError("swapSell")
+
+    // v1.2. Default throws so test fakes keep compiling.
+    /** `POST /v1/watch/check`: batch `fast` re-check of up to 50 watched mints. */
+    suspend fun watchCheck(mints: List<String>): WatchCheckResponse = throw NotImplementedError("watchCheck")
 }
 
 /**

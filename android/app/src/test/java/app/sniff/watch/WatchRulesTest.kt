@@ -162,21 +162,43 @@ class WatchRulesTest {
     }
 
     @Test
-    fun fullOnlySignalStillCountsWhenLevelWorsened() {
+    fun deeperCheckThanTheBaselineNeverAlerts() {
+        // A full check sees more than the fast baseline by design: neither the level nor a
+        // signal is news (the old behavior raised false "got worse" alerts here).
         val prev = snapshot(CAUTION, depth = Depth.FAST)
-        val now = verdict(DANGER, signal(SignalIds.LIQUIDITY_REMOVED, Severity.DANGER, "Liquidity removed"), depth = Depth.FULL)
-        val alert = assertNotNull(WatchRules.assess(prev, now))
-        assertTrue(alert.levelWorsened)
-        // Not "new" (not comparable), but still the best reason on the current verdict.
-        assertTrue(alert.newSignals.isEmpty())
-        assertEquals("Liquidity removed", alert.reason)
+        assertNull(WatchRules.assess(prev, verdict(DANGER, signal(SignalIds.LIQUIDITY_REMOVED, Severity.DANGER), depth = Depth.FULL)))
+        assertNull(WatchRules.assess(prev, verdict(CAUTION, signal(SignalIds.HONEYPOT, Severity.DANGER), depth = Depth.FULL)))
+        assertNull(WatchRules.assess(snapshot(CAUTION, depth = null), verdict(DANGER, depth = Depth.FULL)))
     }
 
     @Test
-    fun fastSignalIsComparableAcrossDepths() {
-        val prev = snapshot(CAUTION, depth = Depth.FAST)
-        val now = verdict(CAUTION, signal(SignalIds.HONEYPOT, Severity.DANGER), depth = Depth.FULL)
-        assertNotNull(WatchRules.assess(prev, now))
+    fun shallowerCheckAlertsOnLevelButNotOnSignals() {
+        val prev = snapshot(CAUTION, warn = setOf(SignalIds.TOP10_SHARE), depth = Depth.FULL)
+        // Same level, a signal whose severity differs by depth: not comparable, no alert.
+        assertNull(WatchRules.assess(prev, verdict(CAUTION, signal(SignalIds.TOP10_SHARE, Severity.DANGER), depth = Depth.FAST)))
+        // The fast level above the full baseline is real (a full verdict is never below its fast level).
+        val alert = assertNotNull(
+            WatchRules.assess(prev, verdict(DANGER, signal(SignalIds.HONEYPOT, Severity.DANGER, "Can't sell"), depth = Depth.FAST)),
+        )
+        assertTrue(alert.levelWorsened)
+        assertTrue(alert.newSignals.isEmpty())
+        assertEquals("Can't sell", alert.reason)
+    }
+
+    @Test
+    fun snapshotWithoutDepthCountsAsFast() {
+        val prev = snapshot(CAUTION, depth = null)
+        assertNotNull(WatchRules.assess(prev, verdict(CAUTION, signal(SignalIds.HONEYPOT, Severity.DANGER), depth = Depth.FAST)))
+    }
+
+    @Test
+    fun afterCheckAcrossDepthsSetsNoNeutralMarker() {
+        val token = WatchedToken("Mint111", level = DANGER, lastDepth = Depth.FULL, addedAt = 1, lastCheckedAt = 50)
+        val (next, alert) = WatchRules.afterCheck(token, verdict(CAUTION, depth = Depth.FAST), now = 100)
+        assertNull(alert)
+        assertNull(next.change)
+        assertEquals(Depth.FAST, next.lastDepth)
+        assertEquals(CAUTION, next.level)
     }
 
     @Test

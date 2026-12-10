@@ -29,7 +29,7 @@ class SniffApp : Application(), Configuration.Provider {
         super.onCreate()
         container = AppContainer(this)
         container.appScope.launch { runCatching { MlKitStartup.ensure(this@SniffApp) } }
-        // Watchlist re-check every ~15 min on network; KEEP leaves an existing schedule alone.
+        // Watchlist re-check about hourly on network; an existing schedule keeps its timing.
         // Off the main thread: WorkManager initializes on demand (see the class comment).
         container.appScope.launch {
             runCatching { WatchScheduler.schedule(this@SniffApp) }.onFailure { Log.w("SniffWatch", "schedule failed", it) }

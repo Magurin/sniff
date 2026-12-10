@@ -9,7 +9,9 @@ import app.sniff.notify.allows
 
 /**
  * Decides what to do with one posted notification: is the app allowed, which addresses are new,
- * then a `fast` verdict per address, history, and an alert. Android-free so it can be unit tested;
+ * then a `fast` verdict per address (at most [MAX_CHECKS_PER_NOTIFICATION]), history, and an alert.
+ * An address is paused for [RepeatGate.DEFAULT_COOLDOWN_MS] once the backend answered (token or
+ * not found), and only for [RETRY_PAUSE_MS] after a failed check. Android-free so it can be unit tested;
  * [SniffNotificationListener] feeds it.
  *
  * Every found token goes to history; only levels that [Settings.alertFilter] allows raise an alert.
@@ -35,12 +37,25 @@ class NotificationCapture(
         if (!current.notificationCaptureEnabled) return emptyList()
         if (packageName !in current.allowedPackages && packageName !in extraAllowedPackages()) return emptyList()
 
+        // Hold each address while it is checked, so a re-posted copy of this notification (or a
+        // burst of them) does not check it again meanwhile. The sequence is lazy: only the first
+        // [MAX_CHECKS_PER_NOTIFICATION] new addresses are held; the rest stay free for a later post.
         val addresses = TokenExtractor.extract(text, ownWallet())
-            .filter { gate.tryPass(it) }
+            .asSequence()
+            .filter { gate.tryPass(it, IN_FLIGHT_HOLD_MS) }
             .take(MAX_CHECKS_PER_NOTIFICATION)
+            .toList()
 
         return addresses.map { address ->
-            val result = check.check(address, CaptureSource.NOTIFICATION, packageName, Depth.FAST)
+            // Found and NotFound are answers: pause the full cooldown. A network, rate-limit or
+            // upstream failure (or a crash, or cancellation) only pauses briefly, so a later post retries.
+            var answered = false
+            val result = try {
+                check.check(address, CaptureSource.NOTIFICATION, packageName, Depth.FAST)
+                    .also { answered = it !is CheckResult.Failed }
+            } finally {
+                if (answered) gate.mark(address) else gate.mark(address, RETRY_PAUSE_MS)
+            }
             if (result is CheckResult.Found) {
                 val mint = result.verdict.mint
                 // A pool address resolves to its token: one alert per token, whichever address came in.
@@ -56,5 +71,11 @@ class NotificationCapture(
     companion object {
         /** One message with a list of addresses must not fan out into many calls and alerts. */
         const val MAX_CHECKS_PER_NOTIFICATION = 3
+
+        /** How long an address is held while its check runs (longer than the HTTP call timeout). */
+        const val IN_FLIGHT_HOLD_MS = 60_000L
+
+        /** Pause after a failed check (network, rate limit, upstream) before the next post may retry. */
+        const val RETRY_PAUSE_MS = 30_000L
     }
 }

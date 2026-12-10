@@ -11,9 +11,11 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <!-- No backup or device transfer: the wallet's MWA authorization, capture history and the
+         install id must stay on this install (see res/xml/data_extraction_rules.xml). -->
     <application
         android:name=".SniffApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"

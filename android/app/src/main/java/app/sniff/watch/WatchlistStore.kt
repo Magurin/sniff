@@ -11,6 +11,7 @@ import app.sniff.core.model.SniffJson
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.core.model.WalletToken
+import app.sniff.data.StoreSafety
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -21,7 +22,10 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.IOException
 
-private val Context.watchlistDataStore: DataStore<Preferences> by preferencesDataStore(name = "watchlist")
+private val Context.watchlistDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "watchlist",
+    corruptionHandler = StoreSafety.resetOnCorruption("watchlist"),
+)
 
 /**
  * Watched tokens on Preferences DataStore (one JSON list, newest added first). Every write is a
@@ -69,23 +73,23 @@ class WatchlistStore(
         val now = clock()
         val candidates = tokens.map { WatchedToken(it.mint, it.symbol, it.name, it.imageUrl, level = it.level, headline = it.headline, addedAt = now) }
         var added = 0
-        edit { list ->
+        val ok = edit { list ->
             val known = list.mapTo(HashSet()) { it.mint }
             val fresh = candidates.filter { known.add(it.mint) }
             added = fresh.size
             fresh + list
         }
-        return added
+        return if (ok) added else 0
     }
 
     /** Removes [mint]; returns the removed entry (for undo) or null. */
     suspend fun remove(mint: String): WatchedToken? {
         var removed: WatchedToken? = null
-        edit { list ->
+        val ok = edit { list ->
             removed = list.firstOrNull { it.mint == mint }
             list.filterNot { it.mint == mint }
         }
-        return removed
+        return if (ok) removed else null
     }
 
     /** Puts back an entry removed with [remove], keeping its history. */
@@ -101,15 +105,15 @@ class WatchlistStore(
     /** Atomically replaces the entry for [mint]; returns the new value, or null if not watched. */
     suspend fun update(mint: String, transform: (WatchedToken) -> WatchedToken): WatchedToken? {
         var result: WatchedToken? = null
-        edit { list ->
+        val ok = edit { list ->
             list.map { if (it.mint == mint) transform(it).also { t -> result = t } else it }
         }
-        return result
+        return if (ok) result else null
     }
 
     private suspend fun add(token: WatchedToken): Boolean {
         var added = false
-        edit { list ->
+        val ok = edit { list ->
             if (list.any { it.mint == token.mint }) {
                 list
             } else {
@@ -117,16 +121,22 @@ class WatchlistStore(
                 listOf(token) + list
             }
         }
-        return added
+        return ok && added
     }
 
-    private suspend fun edit(transform: (List<WatchedToken>) -> List<WatchedToken>) {
-        store.edit { prefs ->
-            val before = decode(prefs[KEY])
-            val after = transform(before)
-            if (after != before) prefs[KEY] = json.encodeToString(listSerializer, after)
+    /**
+     * One atomic edit. An IO failure is logged and dropped ([StoreSafety]): callers then report
+     * "nothing changed" (false / null), never an exception into a UI coroutine.
+     */
+    private suspend fun edit(transform: (List<WatchedToken>) -> List<WatchedToken>): Boolean =
+        StoreSafety.write("watchlist", false) {
+            store.edit { prefs ->
+                val before = decode(prefs[KEY])
+                val after = transform(before)
+                if (after != before) prefs[KEY] = json.encodeToString(listSerializer, after)
+            }
+            true
         }
-    }
 
     private fun decode(raw: String?): List<WatchedToken> {
         if (raw.isNullOrEmpty()) return emptyList()
