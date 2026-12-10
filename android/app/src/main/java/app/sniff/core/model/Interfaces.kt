@@ -5,10 +5,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
-// Seams between streams. Frozen after G0: changes go through the lead.
+// Interfaces between the app layers (data, capture, wallet, UI); wire types follow contracts/api.md.
 
 /**
- * Typed client for the Sniff backend (contracts/api.md). Owner: stream U (`data/`).
+ * Typed client for the Sniff backend (contracts/api.md).
  * Every method throws [SniffApiException] and nothing else (cancellation aside).
  */
 interface SniffApi {
@@ -36,8 +36,8 @@ interface SniffApi {
 }
 
 /**
- * Verdicts with a small in-memory cache keyed by the captured address. Owner: stream U (`data/`).
- * Capture (stream C) calls [get] with [Depth.FAST]; the token screen asks for [Depth.FULL].
+ * Verdicts with a small in-memory cache keyed by the captured address.
+ * Capture calls [get] with [Depth.FAST]; the token screen asks for [Depth.FULL].
  */
 interface VerdictRepository {
     /** Honors the response's `cacheTtlSec`; [forceRefresh] skips the cache. Throws [SniffApiException]. */
@@ -67,7 +67,7 @@ data class HistoryEntry(
     val capturedAtEpochMs: Long,
 )
 
-/** Capture history on DataStore. Owner: stream U (`data/`); stream C writes through [record]. */
+/** Capture history on DataStore. Capture writes through [record]. */
 interface HistoryStore {
     /** Newest first. */
     val entries: Flow<List<HistoryEntry>>
@@ -121,7 +121,7 @@ enum class AlertFilter {
     RISKY_ONLY,
 }
 
-/** User settings on DataStore. Owner: stream U (`data/`). */
+/** User settings on DataStore. */
 interface SettingsStore {
     val settings: Flow<Settings>
     suspend fun update(transform: (Settings) -> Settings)
@@ -164,7 +164,7 @@ class WalletException(val kind: WalletErrorKind, message: String, cause: Throwab
     Exception(message, cause)
 
 /**
- * Wallet connection and signing. Owner: stream W (`wallet/`).
+ * Wallet connection and signing.
  * Every method that launches the wallet needs the foreground [ComponentActivity].
  * Failures throw [WalletException].
  */

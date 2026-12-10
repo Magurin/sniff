@@ -9,7 +9,7 @@ import android.service.quicksettings.TileService
 
 /**
  * Quick Settings tile "Check clipboard". Starts [ClipboardCheckActivity], because only a
- * focused activity may read the clipboard on Android 10+. Owner: stream C.
+ * focused activity may read the clipboard on Android 10+.
  */
 class ClipboardTileService : TileService() {
 

@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 /**
  * [WalletGateway] on Seeker Connect 0.2.0 (verified against mock-mwa-wallet on the emulator).
  * Every [WalletException] it throws carries a user-facing English message (see [WalletMessages]).
- * Owner: stream W.
+ *
  */
 class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : WalletGateway, TransactionSender {
 
@@ -130,7 +130,7 @@ class SeekerConnectWalletGateway(context: Context, scope: CoroutineScope) : Wall
         /** Exact chain id Seeker Connect expects (its DEFAULT_SEEKER_CHAIN). */
         const val CHAIN = "solana:mainnet"
 
-        /** Shown by the wallet in its consent UI. TODO(W/S): our public site once it exists. */
+        /** Shown by the wallet in its consent UI. */
         const val IDENTITY_URI = "https://magurin.github.io/sniff/"
 
         const val FEATURE_SIGN_TRANSACTIONS = "solana:signTransactions"

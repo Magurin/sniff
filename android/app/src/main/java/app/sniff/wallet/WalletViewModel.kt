@@ -44,7 +44,7 @@ fun shortenAddress(address: String): String =
     if (address.length <= 10) address else "${address.take(4)}…${address.takeLast(4)}"
 
 /**
- * Wallet connection state for the UI (stream U). Get it with
+ * Wallet connection state for the UI. Get it with
  * `viewModel(factory = WalletViewModel.factory(container))`; pass the current activity to [connect].
  */
 class WalletViewModel(

@@ -13,7 +13,7 @@ import app.sniff.ui.theme.isDark
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 
 /**
- * Entry point for activities that show a verdict over another app (stream C:
+ * Entry point for activities that show a verdict over another app (capture:
  * `ShareReceiverActivity`, `ClipboardCheckActivity`). Draws the theme, the verdict sheet and
  * the wallet dialogs (buy and flag work from the overlay too).
  *

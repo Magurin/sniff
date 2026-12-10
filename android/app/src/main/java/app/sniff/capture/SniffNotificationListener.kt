@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.first
  * Scans incoming notifications of allowed apps for token addresses and alerts with a verdict.
  * Notification text never leaves the device and is never logged: only the extracted address is
  * sent to the backend. Work runs on a bounded queue ([NotificationWorkQueue]): two checks at a
- * time, the oldest waiting notification dropped in a burst. Owner: stream C.
+ * time, the oldest waiting notification dropped in a burst.
  */
 class SniffNotificationListener : NotificationListenerService() {
 

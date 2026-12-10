@@ -59,7 +59,7 @@ import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 
 /**
- * Search by ticker, name or address (`GET /v1/search`). Owner: stream HOME.
+ * Search by ticker, name or address (`GET /v1/search`).
  *
  * @param initialQuery text typed in the home field that is not an address (a ticker): searched
  *   right away, with the keyboard left closed so the results are in view.

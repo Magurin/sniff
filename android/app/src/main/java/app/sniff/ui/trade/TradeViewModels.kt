@@ -70,7 +70,7 @@ data class BuyUiState(
     }
 }
 
-/** Buy flow state. Logic lives behind [TradeActions] (stream W). */
+/** Buy flow state. Logic lives behind [TradeActions]. */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class BuyViewModel(
     target: BuyTarget,
@@ -170,7 +170,7 @@ data class VoteUiState(
     val connectError: UiError? = null,
 )
 
-/** Vote flow state. Logic lives behind [TradeActions] (stream W). */
+/** Vote flow state. Logic lives behind [TradeActions]. */
 class VoteViewModel(
     verdict: VerdictResponse,
     private val actions: TradeActions,

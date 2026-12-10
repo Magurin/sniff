@@ -21,7 +21,7 @@ import app.sniff.core.model.VerdictResponse
 import app.sniff.ui.settings.KnownApps
 
 /**
- * Notification channels per verdict level and the verdict alert itself. Owner: stream C.
+ * Notification channels per verdict level and the verdict alert itself.
  *
  * - Tapping the alert opens the verdict sheet over the app the user is in (the chat), through
  *   the internal alias of `ShareReceiverActivity` ([CaptureIntents.openVerdictFromAlert]).

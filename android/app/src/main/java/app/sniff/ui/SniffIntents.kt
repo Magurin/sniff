@@ -6,7 +6,7 @@ import app.sniff.MainActivity
 import app.sniff.core.extract.TokenExtractor
 
 /**
- * Intents into the app's screens, for capture (stream C) and notifications.
+ * Intents into the app's screens, for capture and notifications.
  *
  * Token screen: `adb shell am start -n app.sniff/.MainActivity --es mint <mint>`.
  */

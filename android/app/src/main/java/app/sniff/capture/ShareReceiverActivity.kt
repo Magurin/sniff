@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
  * text is searched on the main thread (a regex over a short string), longer text in the
  * background; the network client, DataStores and wallet are built in the
  * background while the sheet animates in ([app.sniff.AppContainer.prewarm]); OCR, including
- * ML Kit's own start-up, runs off the main thread. Owner: stream C.
+ * ML Kit's own start-up, runs off the main thread.
  */
 class ShareReceiverActivity : ComponentActivity() {
 

@@ -2,7 +2,7 @@ package app.sniff.core.extract
 
 /**
  * Finds Solana token addresses (mints or pool addresses) in free text and in links of known
- * token sites. Pure Kotlin, no Android dependencies. Owner: stream C.
+ * token sites. Pure Kotlin, no Android dependencies.
  *
  * A candidate is a standalone base58 word of 32–44 characters that decodes to exactly 32 bytes.
  * "Standalone" means no letter or digit right before or after it, so a 64- or 88-character

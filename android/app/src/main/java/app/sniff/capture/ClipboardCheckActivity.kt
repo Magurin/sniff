@@ -7,7 +7,7 @@ import app.sniff.core.model.CaptureSource
 /**
  * Transparent activity that reads the clipboard for [ClipboardTileService]. Android 10+ lets only
  * the focused app read it, so this waits for window focus, then hands the text to
- * [ShareReceiverActivity] and closes. The clipboard text is never logged. Owner: stream C.
+ * [ShareReceiverActivity] and closes. The clipboard text is never logged.
  */
 class ClipboardCheckActivity : ComponentActivity() {
     private var done = false

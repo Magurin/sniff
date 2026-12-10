@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * QR scanner on CameraX + ML Kit barcode (on device). The first QR code with a token address
- * (plain, a link, or a `solana:` URI) opens the verdict sheet. Owner: stream C.
+ * (plain, a link, or a `solana:` URI) opens the verdict sheet.
  * Start it with `Intent(context, QrScanActivity::class.java)`.
  */
 class QrScanActivity : ComponentActivity() {

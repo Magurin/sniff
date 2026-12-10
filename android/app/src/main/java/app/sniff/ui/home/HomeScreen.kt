@@ -155,7 +155,7 @@ private const val HISTORY_PREVIEW = 5
  * Route entry: paste field, history feed, verdict sheet for pasted addresses.
  *
  * @param onOpenRoute opens another top-level route, e.g. [app.sniff.ui.Routes.SEARCH],
- *   [app.sniff.ui.Routes.WATCHLIST], [app.sniff.ui.Routes.WALLET] (entry points: stream HOME)
+ *   [app.sniff.ui.Routes.WATCHLIST], [app.sniff.ui.Routes.WALLET]
  * @param autoStartDemo start the live demo once (the end of onboarding); [onAutoStartDemoConsumed]
  *   is called when it starts
  */

@@ -17,7 +17,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * On-device OCR of shared screenshots (ML Kit, bundled Latin model: no download, no network).
- * The image and the recognized text stay on the device and are never logged. Owner: stream C.
+ * The image and the recognized text stay on the device and are never logged.
  *
  * Nothing here touches the main thread: ML Kit's start-up and model load run on
  * [Dispatchers.Default] while the image decodes on [Dispatchers.IO].
