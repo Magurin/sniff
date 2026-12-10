@@ -4,6 +4,7 @@ import { WRITE_RESERVE } from "../lib/cache";
 import { ApiError } from "../lib/errors";
 import { isoNow, num } from "../lib/num";
 import type { Services } from "../services";
+import { PARTIAL_HEADLINE } from "../verdict/engine";
 import { getCachedVerdict } from "../verdict/service";
 import type { Level } from "../verdict/types";
 import { holdBack } from "./budget";
@@ -144,12 +145,18 @@ function priority(a: Reason, b: Reason): number {
 
 const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
 
+/**
+ * The item for a mint's last entry. A partial verdict raised only because a call failed ("Some checks could not run
+ * right now") says nothing about the token: it is shown without a level, as discover and search show it
+ * (`failedOnlyBadge`). The entry itself is kept as it is, so the next check recomputes it (`recheckReason`).
+ */
 function itemOf(mint: string, e: WatchEntry | null, now: number): WatchItem {
+  const failedOnly = e?.partial === true && e.headline === PARTIAL_HEADLINE;
   return {
     mint,
-    level: e?.level ?? null,
-    headline: e?.headline ?? null,
-    signalIds: e?.signalIds ?? [],
+    level: failedOnly ? null : (e?.level ?? null),
+    headline: failedOnly ? null : (e?.headline ?? null),
+    signalIds: failedOnly ? [] : (e?.signalIds ?? []),
     depth: "fast",
     asOf: isoNow(e ? e.at : now),
   };
@@ -170,10 +177,10 @@ function verdictRoom(s: Services): number {
  * since their last verdict, whose verdict is older than 1 h, or that have none; at most 10 per request (moved
  * first, then never checked, then oldest) and only while the request has subrequests left for them (about 5 cold
  * verdicts on the Free plan's 50). The rest return their last known verdict and are picked up by the next check; null
- * only when never computed. The list's entries are read once and written once per shard (`watchSetKeys`, at most
- * WATCH_SHARDS of each); a shard's write is held back (see `holdBack`) before the first verdict that touches it, so
- * what this check computed is always saved for the next one. Never-checked mints go shard by shard, so filling in a
- * new list writes few shards per check.
+ * only when never computed, or when the last verdict was partial only because a call failed (`itemOf`). The list's
+ * entries are read once and written once per shard (`watchSetKeys`, at most WATCH_SHARDS of each); a shard's write is
+ * held back (see `holdBack`) before the first verdict that touches it, so what this check computed is always saved
+ * for the next one. Never-checked mints go shard by shard, so filling in a new list writes few shards per check.
  */
 export async function watchCheck(s: Services, mints: string[]): Promise<WatchItem[]> {
   const now = s.now();

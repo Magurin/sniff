@@ -13,6 +13,7 @@ import { gradeTargets, markLookalikes, normName, type SearchItem } from "../src/
 import { moveScore, WATCH_RECOMPUTE_MAX, WATCH_STALE_SEC } from "../src/lists/watch";
 import { WALLET_LEVELS } from "../src/lists/wallet";
 import { makeServices } from "../src/services";
+import { PARTIAL_HEADLINE } from "../src/verdict/engine";
 import { shapeErrors } from "./contract";
 import { FIXTURES, fixture, harness, MINTS, route, TEST_RPC, WALLET } from "./helpers";
 
@@ -657,6 +658,42 @@ describe("POST /v1/watch/check", () => {
     const second = await check(h, mints);
     expect(second.status).toBe(200);
     expect(second.body.items.map((i: any) => i.level)).toEqual(first.body.items.map((i: any) => i.level));
+  });
+
+  it("a verdict that is partial only because a call failed shows no level; real red flags keep theirs", async () => {
+    const h = watchHarness(undefined, PAID);
+    /** "wifmas": its pool claims $759k that is not real (a `fake_liquidity` danger, read from the token's pools). */
+    const WIFMAS = "ELXaPXEozMPwU678ghZjAgDDSj9XdDxzGyZj8EfWrgkh";
+    const mints = [MINTS.jup, WIFMAS];
+    h.cg.fail.info = 500;
+    const first = await check(h, mints);
+    expect(first.status).toBe(200);
+    expect(shapeErrors("watch", first.body)).toEqual([]);
+    // JUP has no red flag; with token info down its verdict is CAUTION "Some checks could not run right now", which
+    // says nothing about JUP: the watchlist shows no level for it (before: an amber CAUTION), as discover and search do.
+    const jup = (await getJson(h, `/v1/token/${MINTS.jup}/verdict?depth=fast`)).body;
+    expect(jup.verdict).toMatchObject({ level: "CAUTION", partial: true, headline: PARTIAL_HEADLINE });
+    expect(first.body.items[0]).toMatchObject({ mint: MINTS.jup, level: null, headline: null, signalIds: [], depth: "fast" });
+    // A partial verdict whose level comes from real signals keeps its level, headline and signal ids.
+    expect(first.body.items[1]).toMatchObject({ mint: WIFMAS, level: "DANGER" });
+    expect(first.body.items[1].headline).toMatch(/not real/);
+    expect(first.body.items[1].signalIds).toContain("fake_liquidity");
+
+    // The entries stay marked partial, so the next check recomputes both; with CoinGecko healthy JUP gets its level.
+    delete h.cg.fail.info;
+    h.clock.now += 61_000;
+    h.cg.calls.length = 0;
+    const second = await check(h, mints);
+    expect(tokenCalls(h).map((u) => u.match(/\/tokens\/([^/?]+)\?/)![1]).sort()).toEqual([...mints].sort());
+    expect(second.body.items[0]).toMatchObject({ mint: MINTS.jup, level: "NO_RED_FLAGS", signalIds: [] });
+    expect(second.body.items[0].headline).toMatch(/^No red flags/);
+    expect(second.body.items[1]).toMatchObject({ mint: WIFMAS, level: "DANGER" });
+    expect(second.body.items[1].signalIds).toContain("fake_liquidity");
+    // Settled: a third check a minute later recomputes nothing.
+    h.clock.now += 61_000;
+    h.cg.calls.length = 0;
+    await check(h, mints);
+    expect(tokenCalls(h)).toEqual([]);
   });
 
   it("duplicates are merged; bad bodies -> 400", async () => {
