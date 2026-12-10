@@ -255,7 +255,7 @@ Checked against the merged release manifest (`processReleaseMainManifest`, v0.3.
    wallet, so no financial-services licence documentation should apply. Keep the "not financial
    advice" wording and never market the verdict as a "safe to buy" signal.
 6. **Locales.** The UI is English only, but AndroidX, ML Kit and other libraries ship translated
-   resources, so the APK claims dozens of locales. The old CLI warned that such a release "may be
+   resources, so the v0.3.0 APK claims 86 locales (`aapt2 dump badging`). The old CLI warned that such a release "may be
    rejected" and took a `locales` override, which `config.yaml` sets to `en-US`. With the portal,
    if the listing shows many languages, add
    `androidResources { localeFilters += listOf("en") }` to `android/app/build.gradle.kts`. That
