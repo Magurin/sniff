@@ -1,5 +1,6 @@
 package app.sniff.ui.components
 
+import android.os.SystemClock
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -200,16 +201,23 @@ fun VerdictHero(
 /**
  * One haptic tick when a verdict lands on screen, so it is felt before it is read: a reject
  * buzz for Danger, a short tick for Caution, a confirm for No red flags. Felt again only when the
- * level changes (the full check escalating the quick one), not on recomposition or rotation.
- * Follows the system's touch-feedback setting.
+ * level changes (the full check escalating the quick one), not on recomposition or rotation, and
+ * not when another surface felt the same level of the same [mint] moments ago (the sheet handing
+ * off to the token screen, see [FeltVerdicts]). Follows the system's touch-feedback setting.
  */
 @Composable
-fun VerdictArrivalHaptic(level: VerdictLevel?, key: String?) {
+fun VerdictArrivalHaptic(level: VerdictLevel?, key: String?, mint: String? = key) {
     val haptics = LocalHapticFeedback.current
     var felt by rememberSaveable(key) { mutableStateOf<VerdictLevel?>(null) }
-    LaunchedEffect(level, key) {
-        if (!VerdictSummary.buzzOnArrival(felt, level)) return@LaunchedEffect
+    LaunchedEffect(level, key, mint) {
+        val now = SystemClock.elapsedRealtime()
+        val recently = FeltVerdicts.recentlyFelt(mint, level, now)
+        if (!VerdictSummary.buzzOnArrival(felt, level, recently)) {
+            if (recently) felt = level
+            return@LaunchedEffect
+        }
         felt = level
+        FeltVerdicts.record(mint, level, now)
         haptics.performHapticFeedback(
             when (level) {
                 VerdictLevel.DANGER -> HapticFeedbackType.Reject

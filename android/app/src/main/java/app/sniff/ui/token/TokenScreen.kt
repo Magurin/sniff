@@ -142,7 +142,7 @@ fun TokenScreen(address: String, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val actions = rememberTradeActions()
     val sellButton = rememberSellButtonState(state.verdict.valueOrNull?.mint, actions, refreshKey = sheet)
-    VerdictArrivalHaptic(state.verdict.valueOrNull?.verdict?.level, address)
+    VerdictArrivalHaptic(state.verdict.valueOrNull?.verdict?.level, address, mint = state.verdict.valueOrNull?.mint ?: address)
 
     TokenScreenContent(
         state = state,

@@ -178,7 +178,7 @@ private fun VerdictSheetFlow(
     val verdict = state.valueOrNull
     val actions = rememberTradeActions()
     val sellButton = rememberSellButtonState(verdict?.mint, actions, refreshKey = mode)
-    VerdictArrivalHaptic(verdict?.verdict?.level, address)
+    VerdictArrivalHaptic(verdict?.verdict?.level, address, mint = verdict?.mint)
 
     AnimatedContent(mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "sheetMode") { m ->
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
