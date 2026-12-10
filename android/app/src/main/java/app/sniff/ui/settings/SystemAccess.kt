@@ -124,6 +124,13 @@ object KnownApps {
         }
     }
 
+    /** One line for the folded app list: "12 of 13 apps on", "All 13 apps on", "No apps on". */
+    fun summary(on: Int, total: Int): String = when {
+        on <= 0 -> "No apps on"
+        on >= total -> "All $total apps on"
+        else -> "$on of $total apps on"
+    }
+
     /** Known apps plus any extra packages already allowed. */
     fun listed(allowed: Set<String>): List<String> =
         (names.keys + (if (BuildConfig.DEBUG) listOf(ADB_SHELL) else emptyList()) + allowed).distinct()

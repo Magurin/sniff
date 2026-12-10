@@ -2,7 +2,9 @@ package app.sniff.ui.settings
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +36,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -262,20 +269,53 @@ private fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChan
     }
 }
 
+/**
+ * The per-app switches, folded by default behind one row ("12 of 13 apps on"), so Appearance and
+ * Privacy are not buried under a dozen toggles. Rows show app names, not package ids.
+ */
 @Composable
-private fun AppsCard(settings: Settings, actions: SettingsActions) {
+private fun AppsCard(settings: Settings, actions: SettingsActions, expandedByDefault: Boolean = false) {
+    val context = LocalContext.current
+    val packages = KnownApps.listed(settings.allowedPackages)
+    val labels = remember(packages) { packages.associateWith { KnownApps.label(context, it) } }
+    val onCount = packages.count { it in settings.allowedPackages }
+    var expanded by rememberSaveable { mutableStateOf(expandedByDefault) }
     SniffCard {
-        SectionLabel("Apps to watch")
-        Spacer(Modifier.height(4.dp))
-        Text("Only notifications from these apps are read.", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
-        Spacer(Modifier.height(6.dp))
-        KnownApps.listed(settings.allowedPackages).forEach { pkg ->
-            ToggleRow(
-                title = KnownApps.label(pkg),
-                subtitle = pkg,
-                checked = pkg in settings.allowedPackages,
-                onChange = { on -> actions.onAppAllowed(pkg, on) },
-            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "Hide the app list" else "Show the app list",
+                    onClick = { expanded = !expanded },
+                )
+                .semantics(mergeDescendants = true) { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+                .testTag("appsToggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                SectionLabel("Apps to watch")
+                Spacer(Modifier.height(4.dp))
+                Text(KnownApps.summary(onCount, packages.size), style = MaterialTheme.typography.bodyLarge)
+                Text("Only notifications from these apps are read.", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(if (expanded) SniffIcons.ExpandLess else SniffIcons.ExpandMore, null, tint = SniffTheme.colors.muted)
+        }
+        AnimatedVisibility(expanded) {
+            Column(Modifier.padding(top = 4.dp)) {
+                packages.forEach { pkg ->
+                    ToggleRow(
+                        title = labels.getValue(pkg),
+                        subtitle = null,
+                        checked = pkg in settings.allowedPackages,
+                        onChange = { on -> actions.onAppAllowed(pkg, on) },
+                        tag = "app:$pkg",
+                    )
+                }
+            }
         }
     }
 }
