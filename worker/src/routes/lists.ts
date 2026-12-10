@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import type { AppVars } from "../app";
 import type { Env } from "../env";
-import { withBudget } from "../lists/budget";
+import { holdBack, SUBREQUEST_BUDGET, withBudget } from "../lists/budget";
 import { newListPools } from "../lists/discover";
-import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo } from "../lists/items";
+import { addLevelsReusing, checkListPools, itemsFromPools, ListMemo, type TokenListItem } from "../lists/items";
 import { searchItems } from "../lists/search";
 import { walletTokens } from "../lists/wallet";
 import { WATCH_MAX, watchCheck } from "../lists/watch";
@@ -21,6 +21,8 @@ export const LIST_MAX = 20;
 export const DISCOVER_LEVELS = 10;
 /** Discover badges are reused across list rebuilds for this long (≥ the list TTL). */
 export const DISCOVER_BADGE_REUSE_SEC = 300;
+/** Cache entries a discover rebuild writes once it is graded: the list (`discover:{list}`) and its memo (`badges:…`). */
+export const DISCOVER_WRITES = 2;
 
 function addressParam(raw: string | undefined): string {
   const a = (raw ?? "").trim();
@@ -36,16 +38,25 @@ listRoutes.get("/discover", async (c) => {
   const cached = await s.cache.get<unknown>(key);
   if (cached) return c.json(cached);
 
-  const b = withBudget(s).s;
-  const r = list === "trending" ? await b.cg.trendingPools() : (await newListPools(b)).r;
-  if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko ${list} pools failed (${r.status}): ${r.message}`);
-  // Liquidity as the verdict reads it (pool lists carry raw reserves, fake and stale ones included); the "new"
-  // list leaves out tokens whose reserve is fake or whose pool was emptied, first by composition, then by verdict.
-  const dropUnreal = list === "new";
-  const memo = await ListMemo.load(b, `badges:${key}`, DISCOVER_BADGE_REUSE_SEC);
-  const checked = await checkListPools(b, itemsFromPools(r.data, LIST_MAX), memo, { dropUnreal });
-  const items = await addLevelsReusing(b, checked, DISCOVER_LEVELS, memo, { dropUnreal });
-  const body = { list, items, attribution: { ...ATTRIBUTION }, asOf: isoNow(s.now()) };
+  // Fetches stop where cache writes do, and the list's two writes are held back while it is built, so the list and its
+  // badges are always saved: otherwise the next request rebuilds it cold, and a lost memo never lets it grow.
+  const b = withBudget(s, SUBREQUEST_BUDGET, { cacheWrites: true }).s;
+  const release = holdBack(s, DISCOVER_WRITES);
+  let body: { list: string; items: TokenListItem[]; attribution: typeof ATTRIBUTION; asOf: string };
+  let memo: ListMemo;
+  try {
+    const r = list === "trending" ? await b.cg.trendingPools() : (await newListPools(b)).r;
+    if (!r.ok) throw new ApiError("UPSTREAM", `CoinGecko ${list} pools failed (${r.status}): ${r.message}`);
+    // Liquidity as the verdict reads it (pool lists carry raw reserves, fake and stale ones included); the "new"
+    // list leaves out tokens whose reserve is fake or whose pool was emptied, first by composition, then by verdict.
+    const dropUnreal = list === "new";
+    memo = await ListMemo.load(b, `badges:${key}`, DISCOVER_BADGE_REUSE_SEC);
+    const checked = await checkListPools(b, itemsFromPools(r.data, LIST_MAX), memo, { dropUnreal });
+    const items = await addLevelsReusing(b, checked, DISCOVER_LEVELS, memo, { dropUnreal });
+    body = { list, items, attribution: { ...ATTRIBUTION }, asOf: isoNow(s.now()) };
+  } finally {
+    release();
+  }
   // The list first: on a tight subrequest budget the response matters more than the memo.
   await s.cache.put(key, body, TTL.discover);
   await memo.save(b);

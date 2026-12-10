@@ -8,6 +8,7 @@ import type { PoolResource } from "../src/coingecko/types";
 import { SUBREQUEST_BUDGET, withBudget } from "../src/lists/budget";
 import { newPoolRejection } from "../src/lists/discover";
 import { LAZY_LEVELS_MAX, type SearchGroup, type TokenListItem } from "../src/lists/items";
+import { DEFAULT_SUBREQUEST_LIMIT, MemoryEdgeStore, WRITE_RESERVE } from "../src/lib/cache";
 import { gradeTargets, markLookalikes, normName, type SearchItem } from "../src/lists/search";
 import { moveScore, WATCH_RECOMPUTE_MAX, WATCH_STALE_SEC } from "../src/lists/watch";
 import { WALLET_LEVELS } from "../src/lists/wallet";
@@ -50,6 +51,40 @@ async function postJson(h: H, path: string, body: unknown) {
 }
 
 const tokenCalls = (h: H) => h.cg.calls.filter((u) => /\/tokens\/[^/]+\?/.test(u));
+
+/**
+ * Records the Cache API calls made through `edge`, which count toward a request's subrequests like fetches do. The
+ * CoinGecko daily-budget sync is left out: the app runs it after the route, only with 2 subrequests to spare.
+ */
+function recordEdge(edge: MemoryEdgeStore): Array<{ op: "match" | "put"; key: string }> {
+  const ops: Array<{ op: "match" | "put"; key: string }> = [];
+  const match = edge.match.bind(edge);
+  const put = edge.put.bind(edge);
+  edge.match = (key) => {
+    if (!key.startsWith("cgbudget:")) ops.push({ op: "match", key });
+    return match(key);
+  };
+  edge.put = (key, body, ttl) => {
+    if (!key.startsWith("cgbudget:")) ops.push({ op: "put", key });
+    return put(key, body, ttl);
+  };
+  return ops;
+}
+
+/** Only the top 10 trending tokens were recorded: the others answer with CLAUDIA's recording under their own mint. */
+function donorTokens(h: H): void {
+  const DONOR = "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM";
+  const inner = h.cg.fetch;
+  h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const m = url.match(/\/networks\/solana\/tokens\/(\w+)(\?|\/info$)/);
+    if (!m || m[1] === "multi" || route(url).label !== null) return inner(input, init);
+    h.cg.calls.push(url);
+    const res = await inner(url.replace(m[1]!, DONOR), init);
+    h.cg.calls.pop();
+    return new Response((await res.text()).split(DONOR).join(m[1]!), { status: res.status });
+  }) as typeof fetch;
+}
 const infoCalls = (h: H) => h.cg.calls.filter((u) => /\/tokens\/[^/]+\/info$/.test(u));
 const multiCalls = (h: H) => h.cg.calls.filter((u) => u.includes("/tokens/multi/"));
 
@@ -57,7 +92,8 @@ const multiCalls = (h: H) => h.cg.calls.filter((u) => u.includes("/tokens/multi/
 
 describe("GET /v1/discover?list=new (megafilter)", () => {
   it("pools 1–24 h old with ≥ $10k, most traded first, without bonding curves or fake reserves", async () => {
-    const h = at(V12_NOW);
+    // Room for every verdict of the top 10 (on the Free plan a cold build grades most of them, see below).
+    const h = at(V12_NOW, { env: { SUBREQUEST_LIMIT: "1000" } });
     const { status, body } = await getJson(h, "/v1/discover?list=new");
     expect(status).toBe(200);
     expect(shapeErrors("discover", body)).toEqual([]);
@@ -74,8 +110,8 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
 
     const raw = fixture("lists", "megafilter");
     const pools = new Map<string, PoolResource>(raw.data.map((p: PoolResource) => [p.attributes.address, p]));
-    // The graded top 10 less Kumar (a cold build has no room to grade more).
-    expect(body.items.length).toBe(9);
+    // The graded top 10 less Kumar, SATOSHI in its place, and the items past them graded so far.
+    expect(body.items.length).toBeGreaterThanOrEqual(10);
     for (const i of body.items) {
       const p = pools.get(i.poolAddress)!;
       expect(newPoolRejection(p), i.symbol).toBeNull();
@@ -89,7 +125,6 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
     const levels = body.items.slice(0, 10).filter((i: any) => i.mint !== SATOSHI).map((i: any) => i.level);
     expect(levels.every((l: string | null) => l !== null)).toBe(true);
     expect(levels.filter((l: string) => l !== "DANGER").length).toBeGreaterThanOrEqual(5);
-    expect(tokenCalls(h)).toHaveLength(10);
     // One tokens/multi call (with composition) checks every item's pool.
     expect(multiCalls(h)).toHaveLength(1);
     expect(new URL(multiCalls(h)[0]!).searchParams.get("include_composition")).toBe("true");
@@ -108,37 +143,66 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
 
   it("past the top 10, items are graded a few per rebuild and shown only once they have a badge", async () => {
     const h = at(V12_NOW);
-    // Only the top 10 trending tokens were recorded: the others answer with CLAUDIA's recording under their own mint.
-    const DONOR = "2j5SaS7xy776qCBpyPQbZjyQSAtKiFgrwjfErthnW2ZM";
-    const inner = h.cg.fetch;
-    h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      const m = url.match(/\/networks\/solana\/tokens\/(\w+)(\?|\/info$)/);
-      if (!m || m[1] === "multi" || route(url).label !== null) return inner(input, init);
-      h.cg.calls.push(url);
-      const res = await inner(url.replace(m[1]!, DONOR), init);
-      h.cg.calls.pop();
-      return new Response((await res.text()).split(DONOR).join(m[1]!), { status: res.status });
-    }) as typeof fetch;
+    donorTokens(h);
+    const edge = recordEdge(h.edge);
     const raw = fixture("lists", "trending_pools");
     const listed = new Set(raw.data.map((p: any) => p.relationships.base_token.data.id.replace("solana_", ""))).size;
     const sizes: number[] = [];
+    const headBadges: number[] = [];
     for (let i = 0; i < 4; i++) {
       h.cg.calls.length = 0;
+      edge.length = 0;
       const { body } = await getJson(h, "/v1/discover?list=trending");
       sizes.push(body.items.length);
+      headBadges.push(body.items.slice(0, 10).filter((x: any) => x.level !== null).length);
       // Every item past the top 10 has a badge.
       for (const it of body.items.slice(10)) expect(it.level, it.symbol).not.toBeNull();
-      // Within the Free plan's budget (≤ 45 outbound calls per request, see withBudget).
-      expect(h.cg.calls.length).toBeLessThanOrEqual(SUBREQUEST_BUDGET);
+      // Within the Free plan's 50 subrequests (fetches and Cache API calls), and the list and its badges were both
+      // saved: grading stopped while the two writes still had room (Cache.put skips them past limit - WRITE_RESERVE).
+      expect(h.cg.calls.length + edge.length).toBeLessThanOrEqual(DEFAULT_SUBREQUEST_LIMIT - WRITE_RESERVE);
+      expect(edge.filter((o) => o.op === "put").map((o) => o.key)).toEqual(expect.arrayContaining(["discover:trending", "badges:discover:trending"]));
       h.clock.now += 121_000;
     }
-    // Cold: the top 10; then up to LAZY_LEVELS_MAX more per rebuild while their badges are kept (300 s).
+    // Cold: the top 10, most of them graded (a cold verdict costs ~6 subrequests with its cache reads and writes);
+    // the next rebuild grades the rest, and then up to LAZY_LEVELS_MAX more per rebuild while badges are kept (300 s).
     expect(sizes[0]).toBe(10);
-    expect(sizes[1]).toBe(10 + LAZY_LEVELS_MAX);
-    expect(sizes[2]).toBe(Math.min(20, listed, 10 + 2 * LAZY_LEVELS_MAX));
+    expect(headBadges[0]).toBeGreaterThanOrEqual(5);
+    expect(headBadges.slice(1)).toEqual([10, 10, 10]);
+    expect(sizes[2]).toBeGreaterThan(10);
+    expect(sizes[2]).toBeLessThanOrEqual(Math.min(20, listed, 10 + 2 * LAZY_LEVELS_MAX));
     expect(Math.max(...sizes)).toBeLessThanOrEqual(20);
   });
+
+  it.each(["trending", "new"])(
+    "%s: every rebuild in a fresh isolate, cold or with part of the badges expired, saves the list and its badges",
+    async (list) => {
+      // One Cache API store, a new isolate (nothing in memory) per request: every cache read is a subrequest.
+      const clock = { now: V12_NOW };
+      const edge = new MemoryEdgeStore(() => clock.now);
+      const ops = recordEdge(edge);
+      const graded: number[] = [];
+      // Steps that leave some badges in date and the rest expired (kept 300 s).
+      for (const step of [0, 200, 121, 121, 100, 121, 60, 121, 121, 90]) {
+        clock.now += step * 1000;
+        const h = harness({ overrides: { edge } });
+        h.clock.now = clock.now;
+        donorTokens(h);
+        // The list cache (120 s) is gone in this data center, so every request rebuilds.
+        edge.store.delete(`discover:${list}`);
+        ops.length = 0;
+        const r = await h.get(`/v1/discover?list=${list}`);
+        expect(r.status).toBe(200);
+        graded.push(tokenCalls(h).length);
+        // Fetches and Cache API calls together, as the Free plan counts them (budget sync aside, see recordEdge).
+        const at = `t+${(clock.now - V12_NOW) / 1000}s`;
+        expect(h.cg.calls.length + h.rpc.calls.length + ops.length, at).toBeLessThanOrEqual(DEFAULT_SUBREQUEST_LIMIT - WRITE_RESERVE);
+        const puts = ops.filter((o) => o.op === "put").map((o) => o.key);
+        expect(puts, at).toEqual(expect.arrayContaining([`discover:${list}`, `badges:discover:${list}`]));
+      }
+      // Rebuilds did have expired badges to recompute and items to grade past the top 10.
+      expect(graded.filter((n) => n > 0).length).toBeGreaterThan(3);
+    },
+  );
 
   it("liquidity is what the pool can pay out; fake or emptied reserves leave the new list", async () => {
     const h = at(V12_NOW);
@@ -222,47 +286,112 @@ describe("GET /v1/discover?list=new (megafilter)", () => {
 });
 
 describe("discover badge reuse", () => {
-  it("a list rebuild reuses badges up to 300 s instead of recomputing every verdict", async () => {
-    const h = at(V12_NOW);
-    // SATOSHI has no recording: its verdict fails, is not kept, and is retried on every rebuild.
-    const recorded = (calls: string[]) => calls.filter((u) => !u.includes(SATOSHI));
-    const first = await getJson(h, "/v1/discover?list=new");
-    expect(recorded(tokenCalls(h))).toHaveLength(10);
+  it("a kept badge brings back the verdict's pool, not a stale price: price and 24 h change come from the list", async () => {
+    const clock = { now: V12_NOW };
+    const edge = new MemoryEdgeStore(() => clock.now);
+    let moved = false;
+    /** A fresh isolate on the shared Cache API store; once `moved`, every trending pool's price is up 40% in 24 h. */
+    const isolate = () => {
+      const h = harness({ env: { SUBREQUEST_LIMIT: "1000" }, overrides: { edge } });
+      h.clock.now = clock.now;
+      const inner = h.cg.fetch;
+      h.cg.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const res = await inner(input, init);
+        if (!moved || !String(input instanceof Request ? input.url : input).includes("/trending_pools")) return res;
+        const body = (await res.json()) as any;
+        for (const p of body.data) {
+          p.attributes.base_token_price_usd = String(Number(p.attributes.base_token_price_usd) * 1.4);
+          p.attributes.price_change_percentage = { ...p.attributes.price_change_percentage, h24: "40" };
+        }
+        return new Response(JSON.stringify(body), { status: res.status });
+      }) as typeof fetch;
+      return h;
+    };
+    const rebuild = async () => {
+      edge.store.delete("discover:trending");
+      return (await getJson(isolate(), "/v1/discover?list=trending")).body.items as any[];
+    };
+    // The list's pool and price per mint (its first pool for that token), as moved.
+    const raw = fixture("lists", "trending_pools");
+    const listPool = new Map<string, any>();
+    for (const p of raw.data) listPool.set(p.relationships.base_token.data.id.replace("solana_", ""), listPool.get(p.relationships.base_token.data.id.replace("solana_", "")) ?? p.attributes);
+    const near = (a: string | null, b: number) => Math.abs(Number(a) / b - 1) < 1e-3;
 
-    // List cache (120 s) and verdict cache (60 s) expired: the top items are not graded again (pool checks and
-    // badges, Kumar's "left out" included, are reused); the spare subrequests grade items past them (lazily).
-    const top = new Set<string>(first.body.items.map((i: any) => i.mint).concat(KUMAR));
+    const first = (await rebuild()).filter((i) => i.level !== null);
+    const samePool = first.filter((i) => i.poolAddress === listPool.get(i.mint)?.address);
+    const otherPool = first.filter((i) => i.poolAddress !== listPool.get(i.mint)?.address);
+    expect(samePool.length).toBeGreaterThan(0);
+    expect(otherPool.length).toBeGreaterThan(0);
+
+    // 60 s later (badges younger than a list rebuild), the market moved.
+    moved = true;
+    clock.now += 60_000;
+    let again = new Map((await rebuild()).map((i) => [i.mint, i]));
+    for (const i of samePool) {
+      // Same pool as the badge's: the list's fresh price and change, the badge's pool and level.
+      expect(again.get(i.mint), i.symbol).toMatchObject({ level: i.level, poolAddress: i.poolAddress, priceChangeH24: "40" });
+      expect(near(again.get(i.mint).priceUsd, Number(listPool.get(i.mint).base_token_price_usd) * 1.4), i.symbol).toBe(true);
+    }
+    // Another pool than the badge's main pool: the badge's price and change while it is that young.
+    for (const i of otherPool) expect(again.get(i.mint), i.symbol).toMatchObject({ poolAddress: i.poolAddress, priceUsd: i.priceUsd, priceChangeH24: i.priceChangeH24 });
+
+    // 130 s after the badges (older than a list rebuild, still kept): never their price and change any more.
+    clock.now += 70_000;
+    again = new Map((await rebuild()).map((i) => [i.mint, i]));
+    for (const i of samePool) expect(again.get(i.mint), i.symbol).toMatchObject({ level: i.level, priceChangeH24: "40" });
+    for (const i of otherPool) {
+      expect(again.get(i.mint), i.symbol).toMatchObject({ level: i.level, poolAddress: i.poolAddress, priceChangeH24: null });
+      expect(near(again.get(i.mint).priceUsd, Number(listPool.get(i.mint).base_token_price_usd) * 1.4), i.symbol).toBe(true);
+    }
+  });
+
+  it("a list rebuild reuses badges up to 300 s instead of recomputing every verdict", async () => {
+    // Room for every verdict (the Free plan's budget is covered by the tests above).
+    const h = at(V12_NOW, { env: { SUBREQUEST_LIMIT: "1000" } });
+    const mintsOf = (calls: string[]) => new Set(calls.map((u) => u.match(/\/tokens\/(\w+)\?/)![1]!));
+    const first = await getJson(h, "/v1/discover?list=new");
+    const firstGraded = mintsOf(tokenCalls(h));
+    // The top 10 (Kumar among them), SATOSHI in Kumar's place, and LAZY_LEVELS_MAX past them.
+    expect(firstGraded.size).toBe(11 + LAZY_LEVELS_MAX);
+    expect(firstGraded.has(KUMAR)).toBe(true);
+    // Badges kept: every graded item shown with a level, and Kumar's "left out".
+    const kept = new Set<string>(first.body.items.filter((i: any) => i.level !== null).map((i: any) => i.mint).concat(KUMAR));
+    expect(kept.size).toBeGreaterThanOrEqual(10);
+
+    // List cache (120 s) and verdict cache (60 s) expired: items with a kept badge are not graded again, nor are their
+    // pools checked again; only the verdicts that failed (SATOSHI and the unrecorded tokens past the top) are retried.
     h.clock.now += 121_000;
     h.cg.calls.length = 0;
     const second = await getJson(h, "/v1/discover?list=new");
     expect(h.cg.calls.filter((u) => u.includes("/pools/megafilter"))).toHaveLength(1);
     expect(multiCalls(h)).toEqual([]);
-    expect(h.cg.calls.filter((u) => !u.includes("/pools/megafilter") && [...top].some((m) => u.includes(m)))).toEqual([]);
-    // SATOSHI in Kumar's place (the rebuild has room for it now), then LAZY_LEVELS_MAX past the top.
-    expect(tokenCalls(h).filter((u) => u.includes(SATOSHI))).toHaveLength(1);
-    expect(tokenCalls(h).length).toBe(1 + LAZY_LEVELS_MAX);
-    // The cold build's 9 items (its top 10 less Kumar) come back as they were.
-    expect(first.body.items).toHaveLength(9);
-    expect(second.body.items.slice(0, 9).map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd])).toEqual(
-      first.body.items.map((i: any) => [i.mint, i.level, i.headline, i.liquidityUsd]),
-    );
+    expect(h.cg.calls.filter((u) => !u.includes("/pools/megafilter") && [...kept].some((m) => u.includes(m)))).toEqual([]);
+    const retried = mintsOf(tokenCalls(h));
+    for (const m of firstGraded) expect(retried.has(m), m).toBe(!kept.has(m));
+    expect(retried.has(SATOSHI)).toBe(true);
+    // The items with a badge come back as they were.
+    const row = (i: any) => [i.mint, i.level, i.headline, i.liquidityUsd];
+    const again = new Map<string, any>(second.body.items.map((i: any) => [i.mint, i]));
+    for (const i of first.body.items.filter((x: any) => x.level !== null)) expect(row(again.get(i.mint))).toEqual(row(i));
 
     // Badges older than 300 s are recomputed.
     h.clock.now += 200_000;
     h.cg.calls.length = 0;
     await getJson(h, "/v1/discover?list=new");
-    expect(recorded(tokenCalls(h))).toHaveLength(10);
+    const third = mintsOf(tokenCalls(h));
+    for (const m of kept) expect(third.has(m), m).toBe(true);
   });
 
   it("failed verdicts are not kept as badges", async () => {
-    const h = at(V12_NOW);
+    const h = at(V12_NOW, { env: { SUBREQUEST_LIMIT: "1000" } });
     h.cg.fail.token = 500;
     await getJson(h, "/v1/discover?list=trending");
     delete h.cg.fail.token;
     h.clock.now += 121_000;
     h.cg.calls.length = 0;
     const { body } = await getJson(h, "/v1/discover?list=trending");
-    expect(tokenCalls(h)).toHaveLength(10);
+    const top = body.items.slice(0, 10).map((i: any) => i.mint);
+    expect(top.every((m: string) => tokenCalls(h).some((u) => u.includes(m)))).toBe(true);
     expect(body.items.slice(0, 10).every((i: any) => i.level !== null)).toBe(true);
   });
 });
