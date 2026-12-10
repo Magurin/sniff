@@ -26,18 +26,23 @@ class VerdictNotificationContentTest {
                 "Selling \$1k costs ~28%",
                 "• Concentrated supply",
                 "• Thin liquidity",
-                "From Telegram",
+                "From Telegram · Data: CoinGecko",
             ),
             c.bigText.lines(),
         )
     }
 
-    @Test fun attributionAppearsOnce() {
+    @Test fun attributionAppearsOnceAndOnlyInTheExpandedText() {
         listOf("danger", "caution", "no-red-flags", "unknown").forEach { name ->
-            val c = VerdictNotificationContent.of(Fixtures.verdict(name), "Discord")
-            assertEquals(VerdictNotificationContent.ATTRIBUTION, c.attribution)
-            val all = listOf(c.title, c.text, c.bigText, c.attribution).joinToString("\n")
-            assertEquals(name, 1, Regex("CoinGecko").findAll(all).count())
+            listOf("Discord", null).forEach { source ->
+                val c = VerdictNotificationContent.of(Fixtures.verdict(name), source)
+                val all = listOf(c.title, c.text, c.bigText).joinToString("\n")
+                assertEquals(name, 1, Regex("CoinGecko").findAll(all).count())
+                assertTrue(name, c.bigText.lines().last().endsWith(VerdictNotificationContent.ATTRIBUTION))
+                // The collapsed heads-up shows only "<Level> · $SYM" and the headline.
+                assertFalse(name, c.title.contains("CoinGecko"))
+                assertFalse(name, c.text.contains("CoinGecko"))
+            }
         }
     }
 
@@ -87,6 +92,7 @@ class VerdictNotificationContentTest {
         val c = VerdictNotificationContent.of(Fixtures.verdict("caution"))
         assertFalse(c.bigText.contains("From "))
         assertEquals("FDV is 77x the pool liquidity", c.bigText.lines().first())
+        assertEquals(VerdictNotificationContent.ATTRIBUTION, c.bigText.lines().last())
     }
 
     @Test fun muteLabelNamesTheAppAndStaysShort() {

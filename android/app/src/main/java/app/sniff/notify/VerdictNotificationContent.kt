@@ -13,10 +13,11 @@ data class VerdictNotificationContent(
     val title: String,
     /** Collapsed line: the verdict headline. */
     val text: String,
-    /** Expanded: headline, exit cost, up to two more red flags, and where the address came from. */
+    /**
+     * Expanded: headline, exit cost, up to two more red flags, then one closing line with where
+     * the address came from and the data attribution ("From Telegram · Data: CoinGecko").
+     */
     val bigText: String,
-    /** Shown once, as the notification's sub text. */
-    val attribution: String = ATTRIBUTION,
 ) {
     companion object {
         const val ATTRIBUTION = "Data: CoinGecko"
@@ -33,8 +34,12 @@ data class VerdictNotificationContent(
         }
 
         /**
+         * The attribution appears once, on the last line of the expanded text. As the sub text it
+         * shared the heads-up header row with the title and cut "Danger · $SYM" short.
+         *
          * @param sourceLabel name of the app the address arrived in ("Telegram", "Live demo"); the
-         *   expanded text ends with "From <sourceLabel>". Null for alerts without a chat source.
+         *   expanded text ends with "From <sourceLabel> · Data: CoinGecko". Null for alerts without
+         *   a chat source: the last line is the attribution alone.
          */
         fun of(response: VerdictResponse, sourceLabel: String? = null): VerdictNotificationContent {
             val level = response.verdict.level
@@ -56,7 +61,9 @@ data class VerdictNotificationContent(
                 append(text)
                 exitCost?.let { append('\n').append(it) }
                 flags.forEach { append("\n• ").append(it) }
-                sourceLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { append("\nFrom ").append(it) }
+                append('\n')
+                sourceLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { append("From ").append(it).append(" · ") }
+                append(ATTRIBUTION)
             }
             return VerdictNotificationContent(title, text, big)
         }

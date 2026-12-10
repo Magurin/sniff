@@ -30,6 +30,10 @@ import app.sniff.ui.settings.KnownApps
  * - "Vote" opens the verdict sheet straight on the vote panel ([CaptureIntents.flagFromAlert]).
  * - "Mute <app>" stops reading that app ([AlertActionReceiver]).
  *
+ * Collapsed, the alert reads "<Level> · $SYM" over the headline, with no sub text: on Android 12+
+ * a sub text shares the header row with the title and cut it short. "Data: CoinGecko" closes the
+ * expanded text instead (see [VerdictNotificationContent]).
+ *
  * `DANGER` and `CAUTION` post on high-importance channels (heads-up banner over the chat) with
  * their own vibration: one long buzz for Danger, two short ones for Caution. `NO_RED_FLAGS` and
  * `UNKNOWN` stay quiet. Alerts are grouped, with a summary once two or more are in the shade.
@@ -99,7 +103,6 @@ class VerdictNotifier(private val context: Context) {
             .setSmallIcon(R.drawable.ic_tile_sniff)
             .setContentTitle(content.title)
             .setContentText(content.text)
-            .setSubText(content.attribution)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content.bigText))
             .setColor(spec.color)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
