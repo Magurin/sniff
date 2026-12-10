@@ -46,4 +46,7 @@ class SniffApiException(
 val SniffJson: Json = Json {
     ignoreUnknownKeys = true
     explicitNulls = false
+    // Contract: clients tolerate unknown enum values. An unknown value in an optional field
+    // (e.g. verdict.fastLevel, a list item's level) falls back to its default instead of failing.
+    coerceInputValues = true
 }
