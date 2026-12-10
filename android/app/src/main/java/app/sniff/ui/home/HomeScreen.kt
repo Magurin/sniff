@@ -73,6 +73,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -496,7 +502,13 @@ private fun TopRow(wallet: WalletSession?, onWallet: () -> Unit, onOpenSettings:
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             SniffMark(30.dp)
             Spacer(Modifier.width(10.dp))
-            Text("Sniff", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            Text(
+                "Sniff",
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
             IconButton(onClick = onSearch, modifier = Modifier.testTag("searchButton")) {
                 Icon(SniffIcons.Search, contentDescription = "Search tokens", tint = SniffTheme.colors.muted)
             }
@@ -518,17 +530,19 @@ private fun WalletChip(wallet: WalletSession?, onClick: () -> Unit) {
         shape = CircleShape,
         color = if (connected) SniffTheme.colors.raised else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, if (connected) SniffTheme.colors.line else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-        modifier = Modifier.testTag("walletChip"),
+        modifier = Modifier
+            .testTag("walletChip")
+            .semantics { if (wallet != null) contentDescription = "My wallet, " + Format.shortAddress(wallet.address) },
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             if (wallet != null) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 Spacer(Modifier.width(7.dp))
-                Text(Format.shortAddress(wallet.address), style = SniffType.mono)
+                Text(Format.shortAddress(wallet.address), style = SniffType.mono, maxLines = 1)
             } else {
                 Icon(SniffIcons.Wallet, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(6.dp))
-                Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, maxLines = 1)
             }
         }
     }
@@ -569,7 +583,7 @@ private fun CheckCard(
         }
     }
     SniffCard(padding = PaddingValues(18.dp)) {
-        Text("Sniff a token before you ape in", style = MaterialTheme.typography.titleLarge)
+        Text("Sniff a token before you ape in", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text(
             "Paste a mint, a pool or a pump.fun link, or type a ticker. The verdict comes from CoinGecko on-chain data.",
@@ -641,11 +655,11 @@ private fun ClipboardChip(onCheck: () -> Unit, onDismiss: () -> Unit) {
                 "Check the address in your clipboard",
                 style = MaterialTheme.typography.labelLarge,
                 color = accent,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp).testTag("clipboardDismiss")) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp).testTag("clipboardDismiss")) {
                 Icon(SniffIcons.Close, contentDescription = "Not now", Modifier.size(16.dp), tint = SniffTheme.colors.muted)
             }
         }
@@ -660,7 +674,11 @@ private fun ChatAlertLine(status: ChatAlertStatus, onTurnOn: () -> Unit, onOpenS
         Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = if (status.on) onOpenSettings else onTurnOn)
+            .clickable(
+                onClickLabel = if (status.on) "Open settings" else ChatAlertStatus.TURN_ON,
+                role = Role.Button,
+                onClick = if (status.on) onOpenSettings else onTurnOn,
+            )
             .padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
             .testTag("chatAlertStatus"),
         verticalAlignment = Alignment.CenterVertically,
@@ -671,7 +689,7 @@ private fun ChatAlertLine(status: ChatAlertStatus, onTurnOn: () -> Unit, onOpenS
             status.text,
             style = MaterialTheme.typography.bodyMedium,
             color = if (status.on) MaterialTheme.colorScheme.onSurface else SniffTheme.colors.muted,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(vertical = 10.dp),
         )
@@ -689,6 +707,8 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
     }
     SwipeToDismissBox(
         state = dismiss,
+        // Swiping is the only way to remove a row by touch; TalkBack offers it as an action.
+        modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction("Remove") { onRemove(); true }) },
         backgroundContent = {
             Box(
                 Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(SniffTheme.colors.danger.copy(alpha = 0.18f)).padding(horizontal = 20.dp),
@@ -711,6 +731,7 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
                             entry.symbol ?: Format.shortAddress(entry.address),
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         if (entry.name != null) {
                             Spacer(Modifier.width(6.dp))
@@ -732,6 +753,8 @@ private fun HistoryRow(entry: HistoryEntry, now: Instant, onClick: () -> Unit, o
                             sourceLabel(entry) + " · " + Format.ago(Instant.ofEpochMilli(entry.capturedAtEpochMs), now),
                             style = MaterialTheme.typography.labelMedium,
                             color = SniffTheme.colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -785,7 +808,7 @@ private fun WayRow(icon: ImageVector, title: String, text: String) {
             Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(text, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
         }

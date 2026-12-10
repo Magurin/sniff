@@ -41,6 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.sniff.appContainer
 import app.sniff.ui.components.Pill
@@ -49,6 +53,7 @@ import app.sniff.ui.components.SecondaryButton
 import app.sniff.ui.components.SniffCard
 import app.sniff.ui.components.SniffIcons
 import app.sniff.ui.components.SniffMark
+import app.sniff.ui.components.rememberStackActions
 import app.sniff.ui.settings.rememberAccessState
 import app.sniff.ui.theme.SniffTheme
 import kotlinx.coroutines.launch
@@ -135,11 +140,7 @@ fun OnboardingContent(
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (step != OnboardingStep.WELCOME) {
-                    TextButton(onClick = onBack) { Text("Back", color = SniffTheme.colors.muted) }
-                    Spacer(Modifier.width(8.dp))
-                }
+            val next: @Composable (Modifier) -> Unit = { modifier ->
                 PrimaryButton(
                     text = when (step) {
                         OnboardingStep.WELCOME -> "Get started"
@@ -147,9 +148,26 @@ fun OnboardingContent(
                         else -> "Continue"
                     },
                     onClick = onNext,
-                    modifier = Modifier.weight(1f).testTag("onboardingNext"),
+                    modifier = modifier.testTag("onboardingNext"),
                     icon = if (step == OnboardingStep.READY) SniffIcons.PlayCircle else null,
                 )
+            }
+            if (rememberStackActions()) {
+                // Large font or narrow screen: the main button gets the full width, Back goes under it.
+                next(Modifier.fillMaxWidth())
+                if (step != OnboardingStep.WELCOME) {
+                    TextButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Back", color = SniffTheme.colors.muted)
+                    }
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (step != OnboardingStep.WELCOME) {
+                        TextButton(onClick = onBack) { Text("Back", color = SniffTheme.colors.muted) }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    next(Modifier.weight(1f))
+                }
             }
             if (step == OnboardingStep.READY) {
                 TextButton(onClick = onSkipDemo, modifier = Modifier.align(Alignment.CenterHorizontally).testTag("skipDemo")) {
@@ -162,7 +180,11 @@ fun OnboardingContent(
 
 @Composable
 private fun StepDots(current: Int, count: Int, modifier: Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        modifier.clearAndSetSemantics { contentDescription = "Step ${current + 1} of $count" },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         repeat(count) { i ->
             Box(
                 Modifier
@@ -183,7 +205,7 @@ private fun StepHeader(icon: ImageVector?, title: String, body: String) {
         }
         Spacer(Modifier.height(20.dp))
     }
-    Text(title, style = MaterialTheme.typography.headlineMedium)
+    Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
     Spacer(Modifier.height(10.dp))
     Text(body, style = MaterialTheme.typography.bodyLarge, color = SniffTheme.colors.muted)
 }
@@ -289,13 +311,15 @@ private fun PermissionCard(
     tag: String,
 ) {
     SniffCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // "1, Read chat notifications, Off" in one TalkBack stop.
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) { Text(number.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
             Spacer(Modifier.width(10.dp))
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             Pill(if (granted) "On" else "Off", if (granted) SniffTheme.colors.noRedFlags else SniffTheme.colors.unknown, icon = if (granted) SniffIcons.Check else null)
         }
         Spacer(Modifier.height(6.dp))

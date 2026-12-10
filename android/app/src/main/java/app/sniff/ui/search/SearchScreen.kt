@@ -38,6 +38,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -145,7 +149,11 @@ fun SearchContent(
                     if (items.isEmpty()) {
                         if (state.address == null) item("empty") { NoMatches(state.query) }
                     } else {
-                        item("label") { SectionLabel(if (state.address != null) "Pools and tokens" else "Solana tokens · ${items.size}", Modifier.padding(top = 4.dp)) }
+                        item("label") { SectionLabel(
+                                if (state.address != null) "Pools and tokens" else "Solana tokens · ${items.size}",
+                                // TalkBack announces the result count as it changes while typing.
+                                Modifier.padding(top = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                            ) }
                         items(items, key = { "r:" + it.mint }) { TokenListRow(it, onClick = { open(it.mint) }) }
                     }
                     item("attribution") {
@@ -172,7 +180,7 @@ private fun CheckAddressCard(address: String, onCheck: () -> Unit) {
 @Composable
 private fun SearchHint() {
     Column(Modifier.fillMaxWidth().padding(top = 32.dp, start = 16.dp, end = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Find any Solana token", style = MaterialTheme.typography.titleMedium)
+        Text("Find any Solana token", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(4.dp))
         Text(
             "Type a ticker or a name, like BONK or dogwifhat, or paste a mint, a pool or a link.",
@@ -189,9 +197,17 @@ private fun SearchHint() {
 
 @Composable
 private fun NoMatches(query: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = 32.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text("No Solana tokens match “${query.trim()}”", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
-        Text("Check the spelling, or paste the token address.", style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+        Text(
+            "Check the spelling, or paste the token address.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = SniffTheme.colors.muted,
+            textAlign = TextAlign.Center,
+        )
     }
 }

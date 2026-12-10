@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +53,7 @@ import app.sniff.ui.components.SniffIcons
 import app.sniff.ui.components.Spinner
 import app.sniff.ui.components.TokenListRow
 import app.sniff.ui.components.TokenListRowSkeleton
+import app.sniff.ui.components.rememberStackActions
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 
@@ -54,9 +62,17 @@ import app.sniff.ui.theme.SniffType
 /** Entry points to the watchlist and wallet screens. */
 @Composable
 internal fun Shortcuts(onWatchlist: () -> Unit, onWallet: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ShortcutCard(SniffIcons.Star, "Watchlist", "Tokens you follow", onWatchlist, Modifier.weight(1f).testTag("watchlistButton"))
-        ShortcutCard(SniffIcons.Wallet, "My wallet", "Check what you hold", onWallet, Modifier.weight(1f).testTag("walletButton"))
+    // Side by side the two cards clip with a large font or on a narrow screen: then one per line.
+    if (rememberStackActions()) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortcutCard(SniffIcons.Star, "Watchlist", "Tokens you follow", onWatchlist, Modifier.fillMaxWidth().testTag("watchlistButton"))
+            ShortcutCard(SniffIcons.Wallet, "My wallet", "Check what you hold", onWallet, Modifier.fillMaxWidth().testTag("walletButton"))
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ShortcutCard(SniffIcons.Star, "Watchlist", "Tokens you follow", onWatchlist, Modifier.weight(1f).testTag("watchlistButton"))
+            ShortcutCard(SniffIcons.Wallet, "My wallet", "Check what you hold", onWallet, Modifier.weight(1f).testTag("walletButton"))
+        }
     }
 }
 
@@ -75,7 +91,7 @@ private fun ShortcutCard(icon: ImageVector, title: String, text: String, onClick
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(text, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -110,7 +126,11 @@ private fun DemoPitch(onStart: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(SniffIcons.Bell, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text("Watch Sniff catch a risky token in a chat", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Watch Sniff catch a risky token in a chat",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text(
@@ -149,7 +169,7 @@ private fun DemoPreparing(onDismiss: () -> Unit) {
 private fun DemoHeader(onDismiss: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SectionLabel("Live demo", Modifier.weight(1f))
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
             Icon(SniffIcons.Close, contentDescription = "Close the demo", Modifier.size(18.dp), tint = SniffTheme.colors.muted)
         }
     }
@@ -251,8 +271,9 @@ private fun DemoResult(
                 Text(
                     "${v.token.symbol}: ${v.verdict.headline}",
                     style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -272,9 +293,16 @@ private fun DemoResult(
                 TextButton(onClick = onAllowNotifications) { Text("Allow notifications") }
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton("See why", { onSeeWhy(v.mint) }, Modifier.weight(1f).testTag("demoOpen"))
-                SecondaryButton("Next token", onRunAgain, Modifier.weight(1f).testTag("demoAgain"), icon = SniffIcons.Refresh)
+            if (rememberStackActions()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryButton("See why", { onSeeWhy(v.mint) }, Modifier.fillMaxWidth().testTag("demoOpen"))
+                    SecondaryButton("Next token", onRunAgain, Modifier.fillMaxWidth().testTag("demoAgain"), icon = SniffIcons.Refresh)
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryButton("See why", { onSeeWhy(v.mint) }, Modifier.weight(1f).testTag("demoOpen"))
+                    SecondaryButton("Next token", onRunAgain, Modifier.weight(1f).testTag("demoAgain"), icon = SniffIcons.Refresh)
+                }
             }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CoinGeckoAttribution(v.attribution) }
         }
@@ -302,6 +330,7 @@ internal fun demoNotifiedText(level: VerdictLevel): String = when (level) {
  * Trending and new Solana tokens. Hidden by the caller when [DiscoverUiState.visible] is false.
  * At most [limit] rows, so the history below stays reachable.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DiscoverSection(
     state: DiscoverUiState,
@@ -315,13 +344,17 @@ internal fun DiscoverSection(
             if (state.refreshing) {
                 Spinner(Modifier.size(16.dp))
             } else {
-                IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onRefresh, modifier = Modifier.size(48.dp)) {
                     Icon(SniffIcons.Refresh, contentDescription = "Refresh", Modifier.size(18.dp), tint = SniffTheme.colors.muted)
                 }
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             DiscoverChip("Trending", SniffIcons.TrendingUp, state.selected == DiscoverList.TRENDING) { onSelect(DiscoverList.TRENDING) }
             DiscoverChip("New on Solana", SniffIcons.Bolt, state.selected == DiscoverList.NEW) { onSelect(DiscoverList.NEW) }
         }
@@ -353,12 +386,14 @@ internal fun DiscoverSection(
 @Composable
 private fun DiscoverChip(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    // A tab of the discover lists: TalkBack reads "Trending, tab, selected".
     Surface(
+        selected = selected,
         onClick = onClick,
         shape = CircleShape,
         color = if (selected) accent.copy(alpha = 0.16f) else SniffTheme.colors.raised,
         border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.5f) else SniffTheme.colors.line),
-        modifier = Modifier.testTag("discoverTab:$label"),
+        modifier = Modifier.semantics { role = Role.Tab }.testTag("discoverTab:$label"),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(16.dp), tint = if (selected) accent else SniffTheme.colors.muted)

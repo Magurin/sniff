@@ -142,7 +142,7 @@ List items (discover, search, wallet) carry a `fast` verdict level for the top e
 - **`.skr` names.** My wallet shows the wallet's `.skr` domain via `@solana-mobile/skr-domain` ([`worker/src/solana/names.ts`](worker/src/solana/names.ts)); holdings come from `getTokenAccountsByOwner` for both token programs ([`worker/src/lists/wallet.ts`](worker/src/lists/wallet.ts)).
 - **dApp identity.** The wallet's connect dialog shows Sniff's name and icon from [the project site](https://magurin.github.io/sniff/).
 - **Phone-only by design.** Capturing addresses from notifications, the share sheet and text selection, the verdict sheet drawn over the app you are in, heads-up alerts with actions, background re-checks of a watchlist, on-device text recognition and signing in the phone's wallet only make sense on the phone.
-- **dApp Store readiness.** Release APK for `arm64-v8a` (plus `x86_64`), 512×512 icon and 1200×600 banner in [`docs/brand/`](docs/brand/), public [privacy](https://magurin.github.io/sniff/privacy.html) and [terms](https://magurin.github.io/sniff/terms.html) pages, app backups disabled.
+- **dApp Store readiness.** Release APK for `arm64-v8a` (plus `x86_64`), 512×512 icon and 1200×600 banner in [`docs/brand/`](docs/brand/), public [privacy](https://magurin.github.io/sniff/privacy.html) and [terms](https://magurin.github.io/sniff/terms.html) pages, app backups disabled. The listing (texts, reviewer notes, 9:16 screenshots) is in [`publishing/`](publishing/), and [`docs/dapp-store.md`](docs/dapp-store.md) has the submission steps, costs, permission justifications and the manifest review.
 
 ## Status / known limitations
 
