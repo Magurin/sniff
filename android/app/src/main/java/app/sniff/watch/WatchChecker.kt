@@ -24,16 +24,20 @@ data class WatchCheckResult(
     val checked: Int,
     val failed: Int,
     val alerts: List<Pair<WatchedToken, WatchAlert>> = emptyList(),
-    /** True when the list is longer than [WatchChecker.MAX_TOKENS] and nothing was checked. */
-    val skipped: Boolean = false,
     /** First failure, for the UI message. */
     val firstError: Throwable? = null,
     /**
-     * Tokens left for a later run because of the per-run verdict budget
-     * ([WatchChecker.MAX_VERDICTS_PER_RUN]); neither checked nor failed. The least recently
-     * checked go first, so every token gets its turn.
+     * Tokens left for a later run: beyond the per-run verdict budget
+     * ([WatchChecker.MAX_VERDICTS_PER_RUN]) or beyond [WatchChecker.MAX_TOKENS] on a list stored
+     * by an older version. Neither checked nor failed. The least recently checked go first, so
+     * every token gets its turn.
      */
     val deferred: Int = 0,
+    /**
+     * Tokens the backend had no verdict for right now (a batch item without a level, or a
+     * partial verdict). Not failures and not news: the next run asks again.
+     */
+    val pending: Int = 0,
 )
 
 /**
@@ -63,10 +67,16 @@ class WatchChecker(
      */
     @Suppress("UNUSED_PARAMETER")
     suspend fun checkAll(forceRefresh: Boolean = false): WatchCheckResult {
-        val items = store.current().distinctBy { it.mint }
-        if (items.isEmpty()) return WatchCheckResult(0, 0, 0)
-        if (items.size > MAX_TOKENS) return WatchCheckResult(items.size, 0, 0, skipped = true)
+        val all = store.current().distinctBy { it.mint }
+        if (all.isEmpty()) return WatchCheckResult(0, 0, 0)
+        // Adds stop at MAX_TOKENS, but a list from an older version can be longer: check the
+        // least recently checked MAX_TOKENS (the batch endpoint takes at most 50), the rest next run.
+        val items = if (all.size <= MAX_TOKENS) all else leastRecentlyChecked(all).take(MAX_TOKENS)
+        val overflow = all.size - items.size
+        return checkItems(items).let { it.copy(total = all.size, deferred = it.deferred + overflow) }
+    }
 
+    private suspend fun checkItems(items: List<WatchedToken>): WatchCheckResult {
         val batch: Map<String, WatchCheckItem>? = try {
             api.watchCheck(items.map { it.mint }).items.associateBy { it.mint }
         } catch (e: CancellationException) {
@@ -84,14 +94,19 @@ class WatchChecker(
     private suspend fun fromBatch(items: List<WatchedToken>, batch: Map<String, WatchCheckItem>): WatchCheckResult {
         var checked = 0
         var failed = 0
-        var firstError: Throwable? = null
+        var pending = 0
         val changed = mutableListOf<WatchedToken>()
         val now = clock()
         for (token in items) {
             val item = batch[token.mint]
-            if (item?.level == null) {
+            if (item == null) {
+                // The backend left this mint out of its answer: a failure for this token.
                 failed++
-                if (firstError == null) firstError = SniffApiException(ApiErrorCode.UPSTREAM, "No verdict for this token right now")
+                continue
+            }
+            if (item.level == null) {
+                // "No verdict right now": not news and not an error; ask again next run.
+                pending++
                 continue
             }
             if (needsVerdict(token, item)) {
@@ -103,20 +118,26 @@ class WatchChecker(
             }
         }
         val run = verdicts(changed)
+        val error = run.firstError
+            ?: if (failed > 0) SniffApiException(ApiErrorCode.UPSTREAM, "No answer for some tokens right now") else null
         return WatchCheckResult(
             total = items.size,
             checked = checked + run.checked,
             failed = failed + run.failed,
             alerts = run.alerts,
-            firstError = firstError ?: run.firstError,
+            firstError = error,
             deferred = run.deferred,
+            pending = pending + run.pending,
         )
     }
 
     /** Fallback without the batch endpoint. */
     private suspend fun perToken(items: List<WatchedToken>): WatchCheckResult {
         val run = verdicts(items)
-        return WatchCheckResult(items.size, run.checked, run.failed, run.alerts, firstError = run.firstError, deferred = run.deferred)
+        return WatchCheckResult(
+            items.size, run.checked, run.failed, run.alerts,
+            firstError = run.firstError, deferred = run.deferred, pending = run.pending,
+        )
     }
 
     private class Run(
@@ -125,16 +146,18 @@ class WatchChecker(
         val alerts: List<Pair<WatchedToken, WatchAlert>>,
         val firstError: Throwable?,
         val deferred: Int,
+        val pending: Int = 0,
     )
 
     /**
      * Fetches a `fast` verdict for up to [maxVerdictsPerRun] of [tokens] (least recently checked
      * first) and applies [WatchRules.afterCheck]. Straight from the API: the app's verdict cache
-     * may hold a `full` verdict, which must not become the watch baseline.
+     * may hold a `full` verdict, which must not become the watch baseline. A partial verdict is
+     * neither applied nor a failure: it counts as pending and the next run asks again.
      */
     private suspend fun verdicts(tokens: List<WatchedToken>): Run {
         if (tokens.isEmpty()) return Run(0, 0, emptyList(), null, 0)
-        val picked = tokens.sortedBy { it.lastCheckedAt ?: Long.MIN_VALUE }.take(maxVerdictsPerRun)
+        val picked = leastRecentlyChecked(tokens).take(maxVerdictsPerRun)
         val gate = Semaphore(concurrency)
         val outcomes = coroutineScope {
             picked.map { token ->
@@ -154,6 +177,7 @@ class WatchChecker(
 
         val posted = mutableListOf<Pair<WatchedToken, WatchAlert>>()
         var failed = 0
+        var pending = 0
         var firstError: Throwable? = null
         picked.zip(outcomes).forEach { (token, outcome) ->
             val verdict = outcome.getOrElse { e ->
@@ -161,10 +185,14 @@ class WatchChecker(
                 if (firstError == null) firstError = e
                 return@forEach
             }
+            if (verdict.verdict.partial) {
+                pending++
+                return@forEach
+            }
             apply(token, verdict)?.let { posted += it }
         }
         posted.forEach { (token, alert) -> alerts.post(token, alert) }
-        return Run(picked.size - failed, failed, posted, firstError, tokens.size - picked.size)
+        return Run(picked.size - failed - pending, failed, posted, firstError, tokens.size - picked.size, pending)
     }
 
     /** Decides against the stored entry inside the atomic update, not the copy read before. */
@@ -180,8 +208,15 @@ class WatchChecker(
     }
 
     companion object {
-        /** Above this many tokens the run is skipped (the batch endpoint takes at most 50). */
+        /**
+         * The most tokens one run checks (the batch endpoint takes at most 50); also the
+         * watchlist's size limit ([WatchlistStore.MAX_WATCHED]).
+         */
         const val MAX_TOKENS = 50
+
+        /** Never-checked first, then oldest check first. */
+        fun leastRecentlyChecked(tokens: List<WatchedToken>): List<WatchedToken> =
+            tokens.sortedBy { it.lastCheckedAt ?: Long.MIN_VALUE }
 
         /** Per-run budget of single-token verdicts (changed tokens, or the fallback). */
         const val MAX_VERDICTS_PER_RUN = 10

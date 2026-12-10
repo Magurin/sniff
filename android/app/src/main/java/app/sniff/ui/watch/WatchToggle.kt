@@ -20,7 +20,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sniff.SniffApp
 import app.sniff.core.model.VerdictResponse
 import app.sniff.ui.components.SniffIcons
+import app.sniff.watch.WatchAddMessages
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Icons for the watch feature, inlined like [SniffIcons]. */
 object WatchIcons {
@@ -55,11 +58,19 @@ fun WatchToggleButton(verdict: VerdictResponse?, modifier: Modifier = Modifier) 
     IconButton(
         onClick = {
             val symbol = verdict.token.symbol.takeIf { it.isNotBlank() && it != "?" } ?: "this token"
-            val message = if (watched) "Stopped watching $symbol" else "Watching $symbol. Sniff alerts you if it gets worse."
-            container.appScope.launch {
-                if (watched) container.watchlist.remove(mint) else container.watchlist.watch(verdict)
+            val app = context.applicationContext
+            if (watched) {
+                container.appScope.launch { container.watchlist.remove(mint) }
+                Toast.makeText(context, "Stopped watching $symbol", Toast.LENGTH_SHORT).show()
+            } else {
+                // The list may be full: say so instead of pretending it was added.
+                container.appScope.launch {
+                    val message = WatchAddMessages.single(container.watchlist.tryWatch(verdict), symbol)
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         },
         modifier = modifier.testTag("watchToggle"),
     ) {

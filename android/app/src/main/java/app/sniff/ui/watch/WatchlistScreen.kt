@@ -234,10 +234,14 @@ private fun CheckCard(state: WatchlistUiState, actions: WatchlistActions) {
             style = MaterialTheme.typography.bodyMedium,
             color = SniffTheme.colors.muted,
         )
-        if (count > WatchChecker.MAX_TOKENS) {
+        if (count >= WatchChecker.MAX_TOKENS) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "Background checks pause above ${WatchChecker.MAX_TOKENS} tokens.",
+                if (count > WatchChecker.MAX_TOKENS) {
+                    "Each check covers ${WatchChecker.MAX_TOKENS} tokens, least recently checked first. Remove a few so every token is checked each time."
+                } else {
+                    "Your watchlist is full (${WatchChecker.MAX_TOKENS} tokens). Remove one to watch another."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = SniffTheme.colors.caution,
             )

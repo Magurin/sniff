@@ -50,9 +50,19 @@ class WatchlistSummaryTest {
     }
 
     @Test
-    fun skipped() {
-        val m = WatchlistViewModel.summarize(WatchCheckResult(51, 0, 0, skipped = true))!!
-        assertTrue(m.text.contains("50"))
-        assertTrue(m.isError)
+    fun overTheCapSaysHowManyWereChecked() {
+        val m = WatchlistViewModel.summarize(WatchCheckResult(55, 50, 0, deferred = 5))!!
+        assertEquals("Checked 50 of 55 tokens · nothing got worse", m.text)
+        assertFalse(m.isError)
+    }
+
+    @Test
+    fun noVerdictRightNowIsNotAnError() {
+        val all = WatchlistViewModel.summarize(WatchCheckResult(2, 0, 0, pending = 2))!!
+        assertFalse(all.isError)
+        assertTrue(all.text, all.text.contains("next check"))
+        val some = WatchlistViewModel.summarize(WatchCheckResult(3, 2, 0, pending = 1))!!
+        assertEquals("Checked 2 of 3 tokens · nothing got worse", some.text)
+        assertFalse(some.isError)
     }
 }

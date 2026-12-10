@@ -372,12 +372,15 @@ internal fun QuoteError(error: UiError, onRetry: () -> Unit) {
     }
 }
 
-/** "You get ≈ X SYM" and, when the order says, "at least Y SYM" (the slippage limit). */
+/**
+ * "You get ≈ X SYM" and, when the order says, "at least Y SYM" (the slippage limit). [outUi] is
+ * null when the token's decimals are unknown: then no amount is shown rather than raw units.
+ */
 @Composable
-internal fun QuoteSummary(outUi: String, minOutUi: String?, unit: String) {
+internal fun QuoteSummary(outUi: String?, minOutUi: String?, unit: String) {
     Text("You get", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
     Text(
-        "≈ ${Format.amountCompact(outUi)} $unit",
+        if (outUi != null) "≈ ${Format.amountCompact(outUi)} $unit" else "$unit, amount unknown",
         style = MaterialTheme.typography.headlineSmall.merge(SniffType.numeric),
         modifier = Modifier.testTag("quoteOut"),
     )
@@ -444,8 +447,8 @@ private fun BoughtView(stage: TxStage.Bought, symbol: String, onDone: () -> Unit
         stage.signature,
         listOfNotNull(
             stage.outAmountUi?.let { "About ${Format.amountCompact(it)} $symbol" },
-            "Added to your watchlist: Sniff re-checks it in the background",
-        ).joinToString(separator = "\n"),
+            stage.watchNote,
+        ).joinToString(separator = "\n").ifEmpty { null },
         onDone,
     )
 

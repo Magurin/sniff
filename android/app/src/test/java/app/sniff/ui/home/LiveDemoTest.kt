@@ -57,6 +57,18 @@ class LiveDemoTest {
     }
 
     @Test
+    fun partialVerdictIsReportedLikeAFailedCheck() = runTest {
+        val partial = Fixtures.verdictFor(LiveDemo.WIF.mint, "caution").let {
+            it.copy(verdict = it.verdict.copy(partial = true, headline = "Some checks could not run right now"))
+        }
+        val outcome = LiveDemo("app.sniff", TokenCheck(FakeVerdicts(mapOf(LiveDemo.WIF.mint to { partial })), history)) { alerts += it }
+            .run(LiveDemo.WIF)
+        assertTrue("not shown as CAUTION: $outcome", outcome is DemoOutcome.Failed)
+        assertEquals(LiveDemo.PARTIAL, (outcome as DemoOutcome.Failed).code)
+        assertTrue(alerts.isEmpty())
+    }
+
+    @Test
     fun failuresAreReported() = runTest {
         val failing = FakeVerdicts(mapOf(LiveDemo.WIF.mint to { throw SniffApiException(ApiErrorCode.UPSTREAM, "CoinGecko down", 502) }))
         val outcome = LiveDemo("app.sniff", TokenCheck(failing, history)) { alerts += it }.run(LiveDemo.WIF)

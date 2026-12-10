@@ -280,6 +280,27 @@ class WatchRulesTest {
     }
 
     @Test
+    fun partialVerdictNeverAlertsAndIsNotTheBaseline() {
+        val marker = WatchChange(CAUTION, DANGER, worse = true, reason = "x", at = 10)
+        val token = WatchedToken(
+            "Mint111", level = NO_RED_FLAGS, addedAt = 1, lastCheckedAt = 50, lastDepth = Depth.FAST, change = marker,
+        )
+        val base = verdict(CAUTION, headline = "Some checks could not run right now")
+        val partial = base.copy(verdict = base.verdict.copy(partial = true))
+        assertNull(WatchRules.assess(token.snapshot, partial))
+        // Even a partial DANGER with a new danger signal: not all checks ran, so nothing to compare.
+        val partialDanger = verdict(DANGER, signal(SignalIds.HONEYPOT, Severity.DANGER)).let { it.copy(verdict = it.verdict.copy(partial = true)) }
+        assertNull(WatchRules.assess(token.snapshot, partialDanger))
+
+        val (next, alert) = WatchRules.afterCheck(token, partial, now = 100)
+        assertNull(alert)
+        assertEquals("unchanged: no new baseline, no marker, not marked checked", token, next)
+        // The next real check still compares with the old baseline.
+        val (_, real) = WatchRules.afterCheck(next, verdict(CAUTION), now = 200)
+        assertNotNull(real)
+    }
+
+    @Test
     fun alertIsNotRepeatedOnTheNextCheck() {
         val token = WatchedToken("Mint111", level = CAUTION, addedAt = 1, lastCheckedAt = 50)
         val worse = verdict(DANGER, signal(SignalIds.HONEYPOT, Severity.DANGER))

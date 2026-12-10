@@ -78,13 +78,57 @@ class WatchlistStoreTest {
     fun watchAllSkipsKnownAndDuplicates() = runBlocking {
         store.watch("A")
         val tokens = listOf(walletToken("A"), walletToken("B", VerdictLevel.DANGER), walletToken("B"), walletToken("C", VerdictLevel.CAUTION))
-        assertEquals(2, store.watchAll(tokens))
+        assertEquals(WatchAllResult(added = 2, leftOut = 0), store.watchAll(tokens))
         val items = store.current()
         assertEquals(setOf("A", "B", "C"), items.map { it.mint }.toSet())
         val b = items.first { it.mint == "B" }
         assertEquals(VerdictLevel.DANGER, b.level)
         // A list level is display-only: the first check still records a baseline without alerting.
         assertNull(b.snapshot)
+    }
+
+    @Test
+    fun addsStopAtTheCapWithAClearMessage() = runBlocking {
+        repeat(WatchlistStore.MAX_WATCHED - 1) { assertTrue(store.watch("M$it")) }
+        assertEquals(WatchAdd.ADDED, store.tryWatch(verdict(VerdictLevel.CAUTION, mint = "LAST")))
+        assertEquals(WatchlistStore.MAX_WATCHED, store.current().size)
+
+        // Full: nothing is added, whichever way.
+        assertEquals(WatchAdd.FULL, store.tryWatch(verdict(VerdictLevel.CAUTION, mint = "ONE_MORE")))
+        assertFalse(store.watch("ONE_MORE"))
+        assertFalse(store.watch(verdict(VerdictLevel.DANGER, mint = "ONE_MORE")))
+        assertEquals(WatchAdd.ALREADY_WATCHED, store.tryWatch(verdict(VerdictLevel.CAUTION, mint = "LAST")))
+        assertEquals(WatchAllResult(added = 0, leftOut = 2), store.watchAll(listOf(walletToken("X"), walletToken("Y"), walletToken("M0"))))
+        assertEquals(WatchlistStore.MAX_WATCHED, store.current().size)
+
+        assertTrue(WatchAddMessages.single(WatchAdd.FULL, "WIF").contains("full (50 tokens)"))
+        assertTrue(WatchAddMessages.afterBuy(WatchAdd.FULL)!!.startsWith("Not added to your watchlist"))
+        assertEquals("Watching WIF. Sniff alerts you if it gets worse.", WatchAddMessages.single(WatchAdd.ADDED, "WIF"))
+    }
+
+    @Test
+    fun watchAllFillsUpToTheCap() = runBlocking {
+        repeat(WatchlistStore.MAX_WATCHED - 2) { store.watch("M$it") }
+        val r = store.watchAll(listOf(walletToken("A"), walletToken("B"), walletToken("C"), walletToken("D")))
+        assertEquals(WatchAllResult(added = 2, leftOut = 2), r)
+        assertEquals(WatchlistStore.MAX_WATCHED, store.current().size)
+        assertEquals(
+            "Watching 2 tokens. Sniff alerts you if one gets worse. Watchlist full (50 tokens): 2 not added. Remove some to watch more.",
+            WatchAddMessages.all(r),
+        )
+        assertEquals("Already watching every risky token", WatchAddMessages.all(WatchAllResult(0, 0)))
+        assertTrue(WatchAddMessages.all(WatchAllResult(0, 3)).startsWith("Watchlist full"))
+    }
+
+    @Test
+    fun partialVerdictIsNoBaseline() = runBlocking {
+        val v = verdict(VerdictLevel.CAUTION, mint = "P", headline = "Some checks could not run right now")
+        store.watch(v.copy(verdict = v.verdict.copy(partial = true)))
+        val t = store.current().single()
+        assertEquals("WIF", t.symbol)
+        assertNull("waits for its first real check", t.lastCheckedAt)
+        assertNull(t.snapshot)
+        assertNull(t.level)
     }
 
     private fun walletToken(mint: String, level: VerdictLevel? = null) = WalletToken(

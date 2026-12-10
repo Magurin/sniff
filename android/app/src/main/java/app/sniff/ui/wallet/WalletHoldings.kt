@@ -12,6 +12,7 @@ import app.sniff.ui.components.Load
 import app.sniff.ui.components.UiError
 import app.sniff.ui.components.toUiError
 import app.sniff.wallet.SeekerStatusRepository
+import app.sniff.watch.WatchAllResult
 import app.sniff.watch.WatchlistStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -111,8 +112,8 @@ class WalletHoldingsViewModel(
 
     fun refresh() = load(_state.value.address, keepContent = true)
 
-    /** Adds every DANGER/CAUTION holding to the watchlist; returns how many were new. */
-    suspend fun watchRisky(): Int = watchlist.watchAll(WalletHoldings.risky(_state.value.items))
+    /** Adds every DANGER/CAUTION holding to the watchlist (up to its size limit). */
+    suspend fun watchRisky(): WatchAllResult = watchlist.watchAll(WalletHoldings.risky(_state.value.items))
 
     private fun load(address: String?, keepContent: Boolean) {
         loadJob?.cancel()

@@ -11,7 +11,8 @@ import app.sniff.notify.allows
  * Decides what to do with one posted notification: is the app allowed, which addresses are new,
  * then a `fast` verdict per address (at most [MAX_CHECKS_PER_NOTIFICATION]), history, and an alert.
  * An address is paused for [RepeatGate.DEFAULT_COOLDOWN_MS] once the backend answered (token or
- * not found), and only for [RETRY_PAUSE_MS] after a failed check. Android-free so it can be unit tested;
+ * not found), and only for [RETRY_PAUSE_MS] after a failed check or a partial verdict (v1.2
+ * `verdict.partial`: some checks could not run), which never raises an alert. Android-free so it can be unit tested;
  * [SniffNotificationListener] feeds it.
  *
  * Every found token goes to history; only levels that [Settings.alertFilter] allows raise an alert.
@@ -49,14 +50,16 @@ class NotificationCapture(
         return addresses.map { address ->
             // Found and NotFound are answers: pause the full cooldown. A network, rate-limit or
             // upstream failure (or a crash, or cancellation) only pauses briefly, so a later post retries.
+            // A partial verdict (v1.2: some checks could not run) is not an answer either: its
+            // CAUTION only means "not checked", so it neither alerts nor holds the full pause.
             var answered = false
             val result = try {
                 check.check(address, CaptureSource.NOTIFICATION, packageName, Depth.FAST)
-                    .also { answered = it !is CheckResult.Failed }
+                    .also { answered = it.isAnswer() }
             } finally {
                 if (answered) gate.mark(address) else gate.mark(address, RETRY_PAUSE_MS)
             }
-            if (result is CheckResult.Found) {
+            if (result is CheckResult.Found && !result.verdict.verdict.partial) {
                 val mint = result.verdict.mint
                 // A pool address resolves to its token: one alert per token, whichever address came in.
                 val fresh = mint == address || gate.tryPass(mint)
@@ -66,6 +69,12 @@ class NotificationCapture(
             }
             result
         }
+    }
+
+    private fun CheckResult.isAnswer(): Boolean = when (this) {
+        is CheckResult.Found -> !verdict.verdict.partial
+        is CheckResult.NotFound -> true
+        is CheckResult.Failed -> false
     }
 
     companion object {

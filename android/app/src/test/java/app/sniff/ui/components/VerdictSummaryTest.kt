@@ -86,10 +86,53 @@ class VerdictSummaryTest {
     }
 
     @Test fun headlineSignalsPreferRedFlags() {
-        val danger = Fixtures.verdict("danger").signals
+        val danger = Fixtures.verdict("danger")
         assertTrue(danger.headlineSignals(3).all { it.severity == Severity.DANGER || it.severity == Severity.WARN })
-        val nrf = Fixtures.verdict("no-red-flags").signals
-        assertEquals(nrf.take(3), nrf.headlineSignals(3))
+        val nrf = Fixtures.verdict("no-red-flags")
+        assertEquals(nrf.signals.take(3), nrf.headlineSignals(3))
+    }
+
+    @Test fun headlineSignalComesFirstWhenTheHeadlineQuotesItsValue() {
+        // "FDV is 77x the pool liquidity" is about fdv_liquidity even when liquidity is listed first.
+        val caution = Fixtures.verdict("caution")
+        val reordered = caution.copy(signals = caution.signals.sortedBy { if (it.id == "liquidity") 0 else 1 })
+        assertEquals("liquidity", reordered.signals.first().id)
+        assertEquals("fdv_liquidity", reordered.headlineSignals(1).single().id)
+        assertEquals(listOf("fdv_liquidity", "liquidity"), VerdictSummary.redFlagsHeadlineFirst(reordered).map { it.id })
+
+        // Danger: "Top 10 wallets hold 82% of supply" names top10_share, though liquidity ranks first by priority.
+        val danger = Fixtures.verdict("danger")
+        val moved = danger.copy(signals = danger.signals.sortedBy { if (it.id == "top10_share") 1 else 0 })
+        assertEquals("top10_share", VerdictSummary.headlineSignal(VerdictLevel.DANGER, danger.verdict.headline, moved.signals)?.id)
+        assertEquals("top10_share", moved.headlineSignals(3).first().id)
+        // A 4th red flag behind the headline still makes the 3-signal share card.
+        val last = danger.copy(
+            verdict = danger.verdict.copy(headline = "Heavy selling"),
+            signals = danger.signals,
+        )
+        assertEquals("sell_pressure", last.headlineSignals(3).first().id)
+        assertEquals(3, last.headlineSignals(3).size)
+    }
+
+    @Test fun headlineSignalFallsBackToTheBackendPriority() {
+        val danger = Fixtures.verdict("danger")
+        // No title or value in the headline: the backend's pick among danger signals (liquidity before top10_share).
+        assertEquals("liquidity", VerdictSummary.headlineSignal(VerdictLevel.DANGER, "Something else", danger.signals)?.id)
+        // Value match is by whole token: "182%" does not quote "82%".
+        assertEquals("liquidity", VerdictSummary.headlineSignal(VerdictLevel.DANGER, "Up 182% today", danger.signals)?.id)
+        // No red flag to point at: the order stays.
+        assertNull(VerdictSummary.headlineSignal(VerdictLevel.NO_RED_FLAGS, "No red flags", danger.signals))
+        assertEquals(VerdictSummary.redFlags(danger.signals), VerdictSummary.redFlagsHeadlineFirst(VerdictLevel.UNKNOWN, "x", danger.signals))
+        val partial = danger.copy(signals = danger.signals.filter { it.severity == Severity.OK })
+        assertNull(VerdictSummary.headlineSignal(VerdictLevel.CAUTION, "Some checks could not run right now", partial.signals))
+    }
+
+    @Test fun staleFlagIsOptionalAndParsed() {
+        val base = Fixtures.verdict("danger")
+        assertFalse(base.stale)
+        val json = SniffJson.encodeToString(VerdictResponse.serializer(), base).replaceFirst("{", "{\"stale\":true,")
+        assertTrue(SniffJson.decodeFromString(VerdictResponse.serializer(), json).stale)
+        assertEquals("Data may be out of date (CoinGecko unreachable)", VerdictSummary.STALE_NOTE)
     }
 
     @Test fun actionsStackOnLargeFontsAndNarrowScreens() {

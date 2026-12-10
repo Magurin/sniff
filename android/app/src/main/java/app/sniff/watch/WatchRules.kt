@@ -16,8 +16,10 @@ import app.sniff.core.model.VerdictResponse
  *   was not `danger` before, or one of [CRITICAL_SIGNAL_IDS] newly at `warn`.
  *
  * Never on the first check, never when the level improved, never when the new verdict is UNKNOWN
- * (a data gap is not news), and never for a signal the previous check could not have seen
- * (a full-depth-only id compared against a fast-depth snapshot).
+ * (a data gap is not news), never on a partial verdict (v1.2 `verdict.partial`: some checks could
+ * not run, so its CAUTION means "not checked"; it is not stored as the baseline either), and never
+ * for a signal the previous check could not have seen (a full-depth-only id compared against a
+ * fast-depth snapshot).
  *
  * Depth: the watchlist re-check is always `fast`, but a baseline can be `full` (a token watched
  * from its token screen, or stored by an older version). Checks of different depths are not
@@ -94,6 +96,7 @@ object WatchRules {
     /** Null when no alert is due. [previous] is null before the first check. */
     fun assess(previous: WatchSnapshot?, current: VerdictResponse): WatchAlert? {
         val from = previous?.level ?: return null
+        if (current.verdict.partial) return null
         val to = current.verdict.level
         if (to == VerdictLevel.UNKNOWN) return null
         if (deeper(previous.depth, current.verdict.depth)) return null
@@ -119,9 +122,11 @@ object WatchRules {
      * Applies a fresh verdict to [token]: the updated entry to store and the alert to post, if any.
      * A level change that is not an alert (improvement, UNKNOWN in either direction) still sets
      * the "changed" marker, but only between checks of the same depth: a new depth just becomes
-     * the baseline. An unchanged check keeps the previous unseen marker.
+     * the baseline. An unchanged check keeps the previous unseen marker. A partial verdict changes
+     * nothing: the next run asks again.
      */
     fun afterCheck(token: WatchedToken, verdict: VerdictResponse, now: Long): Pair<WatchedToken, WatchAlert?> {
+        if (verdict.verdict.partial) return token to null
         val alert = assess(token.snapshot, verdict)
         val previousLevel = token.level.takeIf { token.lastCheckedAt != null }
         val levelChanged = previousLevel != null && previousLevel != verdict.verdict.level &&

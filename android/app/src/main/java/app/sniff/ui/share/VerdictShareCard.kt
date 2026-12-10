@@ -68,7 +68,7 @@ fun VerdictShareCard(verdict: VerdictResponse, logo: ImageBitmap?, modifier: Mod
                         TokenLine(verdict, logo, levelColor)
                         Spacer(Modifier.height(14.dp))
                         VerdictHero(verdict)
-                        val top = verdict.signals.headlineSignals(ShareText.CARD_SIGNALS)
+                        val top = verdict.headlineSignals(ShareText.CARD_SIGNALS)
                         if (top.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
                             top.forEachIndexed { i, s ->

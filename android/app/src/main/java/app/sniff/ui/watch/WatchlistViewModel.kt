@@ -89,16 +89,17 @@ class WatchlistViewModel(
     companion object {
         /** The line under "Check now". Null when there was nothing to check. */
         fun summarize(r: WatchCheckResult): RunMessage? {
-            if (r.skipped) {
-                return RunMessage("Checks are paused above ${WatchChecker.MAX_TOKENS} tokens. Remove a few to resume.", isError = true)
-            }
             if (r.total == 0) return null
+            if (r.checked == 0 && r.failed == 0) {
+                // Only "no verdict right now" answers (or everything left for later): not an error.
+                return RunMessage("No new verdicts right now. Sniff asks again on the next check.", isError = false)
+            }
             if (r.checked == 0) {
                 val ui = r.firstError?.toUiError()
                 return RunMessage(ui?.let { "${it.title}. ${it.message}" } ?: "Couldn't check your tokens. Try again.", isError = true)
             }
             val tokens = if (r.total == 1) "1 token" else "${r.total} tokens"
-            val head = if (r.failed > 0 || r.deferred > 0) "Checked ${r.checked} of $tokens" else "Checked $tokens"
+            val head = if (r.failed > 0 || r.deferred > 0 || r.pending > 0) "Checked ${r.checked} of $tokens" else "Checked $tokens"
             val tail = when (val n = r.alerts.size) {
                 0 -> if (r.failed > 0) "${r.failed} failed" else "nothing got worse"
                 1 -> "1 got worse"

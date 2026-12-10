@@ -32,7 +32,7 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         Log.i(
             TAG,
             "watch check: total=${result.total} checked=${result.checked} failed=${result.failed} " +
-                "deferred=${result.deferred} alerts=${result.alerts.size} skipped=${result.skipped}",
+                "deferred=${result.deferred} alerts=${result.alerts.size} pending=${result.pending}",
         )
         SniffWidgetUpdater.request(applicationContext)
         // Failures are per token and the next period retries them anyway.

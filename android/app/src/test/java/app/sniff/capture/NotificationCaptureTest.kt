@@ -195,6 +195,36 @@ class NotificationCaptureTest {
         }
     }
 
+    @Test fun partialVerdictNeverAlertsAndIsRetriedAfterAShortPause() = runTest {
+        var partial = true
+        val v = FakeVerdicts(
+            mapOf(
+                mintA to {
+                    val real = Fixtures.verdictFor(mintA, "caution")
+                    if (partial) real.copy(verdict = real.verdict.copy(partial = true, headline = "Some checks could not run right now")) else real
+                },
+            ),
+        )
+        val c = capture(v)
+        c.onPosted(telegram, "ape $mintA")
+        assertTrue("a partial CAUTION is not an alert", alerts.isEmpty())
+        // History keeps the token but not the level nobody found.
+        val entry = history.recorded.single()
+        assertEquals(mintA, entry.mint)
+        assertNull(entry.level)
+        assertNull(entry.headline)
+
+        c.onPosted(telegram, "again $mintA")
+        assertEquals("paused right after the partial answer", 1, v.calls.size)
+
+        clock.now += NotificationCapture.RETRY_PAUSE_MS
+        partial = false
+        c.onPosted(telegram, "and again $mintA")
+        assertEquals("retried after the short pause, not ten minutes", 2, v.calls.size)
+        assertEquals(listOf(mintA), alerts.map { it.mint })
+        assertEquals(VerdictLevel.CAUTION, history.recorded.last().level)
+    }
+
     @Test fun notFoundIsPausedLikeAnAnswer() = runTest {
         val v = verdicts()
         val c = capture(v)

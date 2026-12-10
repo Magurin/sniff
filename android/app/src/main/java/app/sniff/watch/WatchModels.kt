@@ -42,14 +42,21 @@ data class WatchedToken(
     companion object {
         fun shortMint(mint: String): String = if (mint.length <= 10) mint else mint.take(4) + "…" + mint.takeLast(4)
 
-        /** An entry seeded from a verdict, so the first background check can already compare. */
-        fun fromVerdict(v: VerdictResponse, now: Long): WatchedToken = WatchedToken(
-            mint = v.mint,
-            symbol = v.token.symbol,
-            name = v.token.name,
-            imageUrl = v.token.imageUrl,
-            addedAt = now,
-        ).withVerdict(v, now)
+        /**
+         * An entry seeded from a verdict, so the first background check can already compare.
+         * A partial verdict (some checks could not run) is no baseline: the entry then waits for
+         * its first background check, like one added without a verdict.
+         */
+        fun fromVerdict(v: VerdictResponse, now: Long): WatchedToken {
+            val token = WatchedToken(
+                mint = v.mint,
+                symbol = v.token.symbol,
+                name = v.token.name,
+                imageUrl = v.token.imageUrl,
+                addedAt = now,
+            )
+            return if (v.verdict.partial) token else token.withVerdict(v, now)
+        }
     }
 }
 

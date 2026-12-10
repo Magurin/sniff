@@ -106,20 +106,61 @@ class WatchCheckerTest {
     }
 
     @Test
-    fun failuresAreCountedAndOthersStillChecked() = runBlocking {
+    fun noVerdictRightNowIsPendingNotAFailure() = runBlocking {
         store.watch(verdict(VerdictLevel.NO_RED_FLAGS, mint = "A"))
         store.watch(verdict(VerdictLevel.NO_RED_FLAGS, mint = "B"))
         val offline = SniffApiException(ApiErrorCode.NETWORK, "offline")
-        // A has no answer in the batch (null level) and B got worse.
+        // A has no verdict in the batch (null level) and B got worse.
         api.answers = mapOf("A" to offline, "B" to verdict(VerdictLevel.CAUTION, mint = "B"))
+        now = 5_000
         val r = checker.checkAll()
         assertEquals(2, r.total)
         assertEquals(1, r.checked)
+        assertEquals(0, r.failed)
+        assertEquals(1, r.pending)
+        assertNull(r.firstError)
+        assertEquals(listOf("B"), posted.map { it.first.mint })
+        // A keeps its old state and is not marked checked, so it is first in line next run.
+        val a = store.current().first { it.mint == "A" }
+        assertEquals(VerdictLevel.NO_RED_FLAGS, a.level)
+        assertEquals(1_000L, a.lastCheckedAt)
+        assertFalse("no single verdict for a null batch item", api.calls.any { it.first == "A" })
+    }
+
+    @Test
+    fun aMintLeftOutOfTheBatchIsAFailure() = runBlocking {
+        store.watch(verdict(VerdictLevel.NO_RED_FLAGS, mint = "A"))
+        store.watch(verdict(VerdictLevel.NO_RED_FLAGS, mint = "B"))
+        api.answers = mapOf("A" to verdict(VerdictLevel.NO_RED_FLAGS, mint = "A"), "B" to verdict(VerdictLevel.NO_RED_FLAGS, mint = "B"))
+        api.omit = setOf("A")
+        val r = checker.checkAll()
+        assertEquals(1, r.checked)
         assertEquals(1, r.failed)
         assertTrue(r.firstError is SniffApiException)
-        assertEquals(listOf("B"), posted.map { it.first.mint })
-        // A failed token keeps its old state.
-        assertEquals(VerdictLevel.NO_RED_FLAGS, store.current().first { it.mint == "A" }.level)
+    }
+
+    @Test
+    fun partialVerdictNeitherAlertsNorBecomesTheBaseline() = runBlocking {
+        store.watch(verdict(VerdictLevel.NO_RED_FLAGS, signal(SignalIds.MINT_AUTHORITY, Severity.OK), mint = "A"))
+        val baseline = store.current().single()
+        // Token info failed upstream: the backend answers CAUTION "Some checks could not run right now".
+        val partial = verdict(VerdictLevel.CAUTION, mint = "A", headline = "Some checks could not run right now")
+            .let { it.copy(verdict = it.verdict.copy(partial = true)) }
+        api.answers = mapOf("A" to partial)
+        now = 9_000
+        val r = checker.checkAll()
+        assertTrue(posted.isEmpty())
+        assertEquals(0, r.checked)
+        assertEquals(0, r.failed)
+        assertEquals(1, r.pending)
+        assertEquals(baseline, store.current().single())
+        assertEquals(listOf("A" to Depth.FAST), api.calls)
+
+        // Once every check runs again, the real answer is compared with the old baseline.
+        api.answers = mapOf("A" to verdict(VerdictLevel.NO_RED_FLAGS, signal(SignalIds.MINT_AUTHORITY, Severity.OK), mint = "A"))
+        val next = checker.checkAll()
+        assertEquals(1, next.checked)
+        assertTrue(posted.isEmpty())
     }
 
     @Test
@@ -234,13 +275,31 @@ class WatchCheckerTest {
     }
 
     @Test
-    fun skipsWhenListIsTooLong() = runBlocking {
-        repeat(WatchChecker.MAX_TOKENS + 1) { store.watch("M$it") }
+    fun overTheCapChecksTheLeastRecentlyCheckedFifty() = runBlocking {
+        // A list from an older version, longer than adds now allow (restoring an entry does not cap).
+        val n = WatchChecker.MAX_TOKENS + 5
+        repeat(n) { i ->
+            val v = verdict(VerdictLevel.CAUTION, mint = "M$i")
+            // M0..M4 were checked most recently; the others longer ago.
+            store.restore(WatchedToken.fromVerdict(v, now = if (i < 5) 900L else 100L + i))
+        }
+        assertEquals(n, store.current().size)
+        api.answers = (0 until n).associate { "M$it" to verdict(VerdictLevel.CAUTION, mint = "M$it") }
+        now = 2_000
         val r = checker.checkAll()
-        assertTrue(r.skipped)
-        assertEquals(0, r.checked)
-        assertTrue(api.calls.isEmpty())
-        assertTrue(api.batchCalls.isEmpty())
+        assertEquals(n, r.total)
+        assertEquals(WatchChecker.MAX_TOKENS, r.checked)
+        assertEquals(5, r.deferred)
+        assertEquals(1, api.batchCalls.size)
+        assertEquals(WatchChecker.MAX_TOKENS, api.batchCalls.single().size)
+        val recent = setOf("M0", "M1", "M2", "M3", "M4")
+        assertTrue("most recently checked wait", api.batchCalls.single().none { it in recent })
+
+        // Next run: the five that waited are now the least recently checked.
+        now = 3_000
+        val second = checker.checkAll()
+        assertTrue(api.batchCalls[1].containsAll(recent))
+        assertEquals(5, second.deferred)
     }
 
     @Test

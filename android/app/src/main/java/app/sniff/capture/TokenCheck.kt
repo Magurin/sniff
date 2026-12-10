@@ -60,13 +60,15 @@ class TokenCheck(
                 sourcePackage = sourcePackage,
                 capturedAtEpochMs = clock(),
             )
+            // A partial verdict's level only means "not every check ran": keep the token, not the
+            // level, so the row reads "Tap to check" instead of a CAUTION nobody found.
             is CheckResult.Found -> HistoryEntry(
                 address = result.address,
                 mint = result.verdict.mint,
                 symbol = result.verdict.token.symbol,
                 name = result.verdict.token.name,
-                level = result.verdict.verdict.level,
-                headline = result.verdict.verdict.headline,
+                level = result.verdict.verdict.level.takeUnless { result.verdict.verdict.partial },
+                headline = result.verdict.verdict.headline.takeUnless { result.verdict.verdict.partial },
                 source = source,
                 sourcePackage = sourcePackage,
                 capturedAtEpochMs = clock(),

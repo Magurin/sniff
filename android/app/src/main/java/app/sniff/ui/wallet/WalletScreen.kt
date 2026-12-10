@@ -81,6 +81,7 @@ import app.sniff.ui.components.UiError
 import app.sniff.ui.theme.SniffTheme
 import app.sniff.ui.theme.SniffType
 import app.sniff.ui.watch.WatchIcons
+import app.sniff.watch.WatchAddMessages
 import app.sniff.wallet.WalletUiState
 import app.sniff.wallet.WalletViewModel
 import com.solanamobile.seekerconnect.compose.SeekerConnectButton
@@ -131,14 +132,7 @@ fun WalletScreen(onBack: () -> Unit, onOpenToken: (String) -> Unit, onBrowseTren
             onBrowseTrending = onBrowseTrending,
             onWatchRisky = {
                 scope.launch {
-                    val added = holdingsVm.watchRisky()
-                    snackbar.showSnackbar(
-                        when (added) {
-                            0 -> "Already watching every risky token"
-                            1 -> "Watching 1 token. Sniff alerts you if it gets worse."
-                            else -> "Watching $added tokens. Sniff alerts you if one gets worse."
-                        },
-                    )
+                    snackbar.showSnackbar(WatchAddMessages.all(holdingsVm.watchRisky()))
                 }
             },
         ),

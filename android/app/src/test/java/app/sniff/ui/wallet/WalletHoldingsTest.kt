@@ -122,9 +122,9 @@ class WalletHoldingsTest {
         assertEquals("me.skr", s.skrName)
         assertEquals(listOf("bad", "ok"), s.items.map { it.mint })
 
-        assertEquals(1, vm.watchRisky())
+        assertEquals(1, vm.watchRisky().added)
         assertEquals(listOf("bad"), store.current().map { it.mint })
-        assertEquals(0, vm.watchRisky())
+        assertEquals(0, vm.watchRisky().added)
 
         sessions.value = null
         assertNull(vm.state.value.address)
