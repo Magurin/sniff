@@ -95,7 +95,7 @@ fun VerdictActionBar(
                 }
             }
             val extras = ArrayList<ActionSlot>(2)
-            if (onDetails != null) extras += ActionSlot { m -> SecondaryButton("Details", onDetails, m.testTag("${tagPrefix}Details")) }
+            if (onDetails != null) extras += ActionSlot { m -> SecondaryButton("Full report", onDetails, m.testTag("${tagPrefix}Details")) }
             if (showSell) extras += ActionSlot { m -> SecondaryButton("Sell", onSell, m.testTag("${tagPrefix}Sell"), enabled = sellEnabled) }
             if (extras.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -112,7 +112,7 @@ fun VerdictActionBar(
         } else {
             val unknown = level == VerdictLevel.UNKNOWN
             val buttons = ArrayList<ActionSlot>(4)
-            if (onDetails != null) buttons += ActionSlot { m -> SecondaryButton("Details", onDetails, m.testTag("${tagPrefix}Details")) }
+            if (onDetails != null) buttons += ActionSlot { m -> SecondaryButton("Full report", onDetails, m.testTag("${tagPrefix}Details")) }
             buttons += ActionSlot { m -> SecondaryButton("Vote", onVote, m.testTag("${tagPrefix}Vote"), icon = SniffIcons.Flag) }
             if (showSell) buttons += ActionSlot { m -> SecondaryButton("Sell", onSell, m.testTag("${tagPrefix}Sell"), enabled = sellEnabled) }
             val buy = ActionSlot(if (buttons.size == 1) 2f else 1f) { m ->

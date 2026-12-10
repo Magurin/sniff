@@ -301,7 +301,7 @@ private fun ColumnScope.SheetVerdict(
         v,
         footnote = when {
             v.resolvedFrom == ResolvedFrom.POOL -> "Resolved from a pool address"
-            v.verdict.depth == Depth.FAST -> "Quick check. Open details for the full report."
+            v.verdict.depth == Depth.FAST -> "Quick check. Open the full report for every check."
             else -> null
         },
         onRefresh = onRefresh,
