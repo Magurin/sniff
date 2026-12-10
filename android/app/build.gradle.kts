@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.androidx.baselineprofile)
 }
 
 // Backend URLs. Override with -Psniff.releaseApiBaseUrl=... / -Psniff.debugApiBaseUrl=... or in
@@ -101,6 +102,10 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.process)
+    // Installs the baseline profile (src/release/generated/baselineProfiles) on sideloaded
+    // installs too; the Play Store and dApp Store installs get it from the APK at install time.
+    implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
     implementation(libs.androidx.navigation.compose)
 
     // Wallet: Seeker Connect (MWA under the hood).
