@@ -138,16 +138,12 @@ class LiveDemoTest {
             assertEquals(LiveDemo.WIF, failed.token)
             assertEquals(code, (failed.outcome as DemoOutcome.Failed).code)
 
-            controller.start()
-            runCurrent()
-            assertTrue("$code: no new pick, straight to the message", controller.state.value is DemoUiState.Running)
-            advanceUntilIdle()
-            assertEquals("$code: same token, still failing", LiveDemo.WIF, (controller.state.value as DemoUiState.Done).token)
-
             failing = false
             // Closing the card in between does not lose the token that was never shown.
             controller.dismiss()
             controller.start()
+            runCurrent()
+            assertTrue("$code: no new pick, straight to the message", controller.state.value is DemoUiState.Running)
             advanceUntilIdle()
             val retried = controller.state.value as DemoUiState.Done
             assertEquals("$code: same token", LiveDemo.WIF, retried.token)
@@ -159,6 +155,61 @@ class LiveDemoTest {
             assertEquals("$code: then it moves on", LiveDemo.BONK, (controller.state.value as DemoUiState.Done).token)
             assertEquals(2, picks)
         }
+    }
+
+    @Test
+    fun aTokenThatFailsEveryTimeIsRetriedOnceThenTheDemoMovesOn() = runTest {
+        // The backend answers UPSTREAM for one token's own unreadable data too, on every call.
+        listOf(ApiErrorCode.NETWORK, ApiErrorCode.RATE_LIMITED, ApiErrorCode.UPSTREAM).forEach { code ->
+            val rug = DemoToken("RUG", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")
+            val verdicts = FakeVerdicts(
+                mapOf(
+                    rug.mint to { throw SniffApiException(code, "Bad gateway", 502) },
+                    LiveDemo.WIF.mint to { wif },
+                    LiveDemo.BONK.mint to { bonk },
+                ),
+            )
+            val controller = LiveDemoController(
+                LiveDemo("app.sniff", TokenCheck(verdicts, FakeHistory()) { 42L }) { },
+                this,
+                risky = { item(rug.mint, "RUG", VerdictLevel.DANGER) },
+                canNotify = { true },
+                stepDelayMs = 10,
+            )
+            val shown = (0..4).map { run ->
+                // Closing the card after the second failure does not bring the token back either.
+                if (run == 2) controller.dismiss()
+                controller.start()
+                advanceUntilIdle()
+                val done = controller.state.value as DemoUiState.Done
+                done.token to (done.outcome is DemoOutcome.Alerted)
+            }
+            assertEquals(
+                code,
+                listOf(rug to false, rug to false, LiveDemo.WIF to true, LiveDemo.BONK to true, rug to false),
+                shown,
+            )
+        }
+    }
+
+    @Test
+    fun whenEveryCheckFailsEachTokenGetsOneRetry() = runTest {
+        // Offline: nothing can be checked, and the demo still walks through its tokens.
+        val offline: () -> VerdictResponse = { throw SniffApiException(ApiErrorCode.NETWORK, "Unable to resolve host") }
+        val verdicts = FakeVerdicts(mapOf(LiveDemo.WIF.mint to offline, LiveDemo.BONK.mint to offline))
+        val controller = LiveDemoController(
+            LiveDemo("app.sniff", TokenCheck(verdicts, FakeHistory()) { 42L }) { },
+            this,
+            risky = { null },
+            canNotify = { true },
+            stepDelayMs = 10,
+        )
+        val shown = (0..4).map {
+            controller.start()
+            advanceUntilIdle()
+            (controller.state.value as DemoUiState.Done).token
+        }
+        assertEquals(listOf(LiveDemo.WIF, LiveDemo.WIF, LiveDemo.BONK, LiveDemo.BONK, LiveDemo.WIF), shown)
     }
 
     @Test

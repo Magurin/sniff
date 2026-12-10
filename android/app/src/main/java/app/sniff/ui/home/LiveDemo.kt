@@ -94,8 +94,8 @@ class LiveDemo(
         val FALLBACKS: List<DemoToken> = listOf(WIF, BONK)
 
         /**
-         * Failures that say nothing about the token (no connection, rate limit, CoinGecko down):
-         * "Try again" then checks the same token again instead of moving on.
+         * Failures that usually say nothing about the token (no connection, rate limit, CoinGecko
+         * down): "Try again" then checks the same token once more instead of moving on.
          */
         val RETRY_SAME_TOKEN: Set<String> = setOf(ApiErrorCode.NETWORK, ApiErrorCode.RATE_LIMITED, ApiErrorCode.UPSTREAM)
     }
@@ -169,7 +169,12 @@ class LiveDemoController(
     val state: StateFlow<DemoUiState> = _state.asStateFlow()
     private val rotation = DemoRotation()
 
-    /** The token of a run that failed for a reason unrelated to it: the next run checks it again. */
+    /**
+     * The token of a run that failed for a reason unrelated to it: the next run checks it again.
+     * Once only: the backend also answers UPSTREAM when one token's own data cannot be read, and
+     * a token that fails every time must not hold the demo. When the second check fails too, the
+     * rotation moves on.
+     */
     private var retry: DemoToken? = null
     private var job: Job? = null
 
@@ -202,7 +207,7 @@ class LiveDemoController(
             } catch (e: Exception) {
                 DemoOutcome.Failed("ERROR", e.message ?: e.javaClass.simpleName)
             }
-            if (outcome is DemoOutcome.Failed && outcome.code in LiveDemo.RETRY_SAME_TOKEN) retry = token
+            if (again == null && outcome is DemoOutcome.Failed && outcome.code in LiveDemo.RETRY_SAME_TOKEN) retry = token
             _state.value = DemoUiState.Done(token, message, outcome, notified = outcome is DemoOutcome.Alerted && canNotify())
         }
     }
