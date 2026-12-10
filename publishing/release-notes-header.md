@@ -25,6 +25,6 @@ Sniff is a native Android app for the Solana Seeker that turns any Solana token 
 Backend 0.5.3. Backtest re-graded on the same recorded answers: 104/110, no level changed.
 
 APK signed with the release key (certificate SHA-256 `7ebe603076aa20e54c631d5825075b4066cc22e78f2fd80daeb90a6d633b24ec`); installs over 0.4.x and 0.5.x.
-File SHA-256: `APK_SHA256_PLACEHOLDER`
+File SHA-256: `e853ee6276f0d245eaa1cc9c5a71fb3aca1ff46e66342ff0f97cd5444bdfbc4c`
 
 Data provided by CoinGecko.
