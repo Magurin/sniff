@@ -253,6 +253,62 @@
       "symbol": "John",
       "label": "dead",
       "reason": "last hourly close $0.00000644 is 93% below its peak $0.0000972 (2026-12-08T14:00Z) on the pumpswap pool GfoWA9…, 2 d old"
+    },
+    {
+      "mint": "5JVfKqoLSpjfBVzuxjXCzKb3RjfTSaQzsDuyPq7zpump",
+      "symbol": "ANSEM",
+      "label": "young-healthy",
+      "reason": "pumpswap pool BrKcUs…, 9 d old, $99k reserve, $52.6k 24 h volume; last close 45% below its peak, traded in 72 of the last 72 hours, hourly volatility 12%, 39/72 candles down"
+    },
+    {
+      "mint": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+      "symbol": "FUNNY",
+      "label": "young-healthy",
+      "reason": "pumpswap pool DNbigx…, 8 d old, $41.3k reserve, $46.9k 24 h volume; last close 16% below its peak, traded in 72 of the last 72 hours, hourly volatility 5.3%, 37/72 candles down"
+    },
+    {
+      "mint": "ACb7gZZvc73phDQfaLxUffHcdBymyiJsGCqioFQrpump",
+      "symbol": "Chadmas",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 4xhLMd…, 10 d old, $34.4k reserve, $57.8k 24 h volume; last close 25% below its peak, traded in 70 of the last 72 hours, hourly volatility 6.5%, 38/72 candles down"
+    },
+    {
+      "mint": "E25hS13Q4vNntgEpP8wDdZqBLPU6HbueqMnSTjbepump",
+      "symbol": "FOLD",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 7X13sN…, 9 d old, $43.9k reserve, $344k 24 h volume; last close 18% below its peak, traded in 72 of the last 72 hours, hourly volatility 17%, 39/72 candles down"
+    },
+    {
+      "mint": "BJL6UgRceGFc5JVtX7EPrVQdCbertqNtyVdAFWyHETCH",
+      "symbol": "OPCAT",
+      "label": "young-healthy",
+      "reason": "pumpswap pool GjTpwa…, 6 d old, $107k reserve, $393k 24 h volume; last close 18% below its peak, traded in 72 of the last 72 hours, hourly volatility 12%, 35/72 candles down"
+    },
+    {
+      "mint": "E34jN7HCA9HMxicogDF2pp46TxKJHRZqPDtZYJfyuzV1",
+      "symbol": "2027",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 8qdwTm…, 7 d old, $28k reserve, $48.2k 24 h volume; last close 13% below its peak, traded in 72 of the last 72 hours, hourly volatility 8.5%, 33/72 candles down"
+    },
+    {
+      "mint": "HPitGrdotHxv5jqqtDirEGhXJKiM1Tyw8zWNa8Apump",
+      "symbol": "SLUSH",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 4mCPhH…, 3 d old, $50.4k reserve, $96k 24 h volume; last close 8.6% below its peak, traded in 72 of the last 72 hours, hourly volatility 8.3%, 28/72 candles down"
+    },
+    {
+      "mint": "52a6B3qpwGN9daQBTu8kvbXQVgThuiGMJE1mmCEgpump",
+      "symbol": "LEVER",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 3Y48oz…, 14 d old, $33.3k reserve, $37.3k 24 h volume; last close 48% below its peak, traded in 72 of the last 72 hours, hourly volatility 7.7%, 36/72 candles down"
+    },
+    {
+      "mint": "3gVoT2jMFisyEWMrrpZQRA4m7gsRPZgFpU7gdqrkpump",
+      "symbol": "BEANCAT",
+      "label": "young-healthy",
+      "reason": "pumpswap pool 7VsFtk…, 12 d old, $30.4k reserve, $29.1k 24 h volume; last close 32% below its peak, traded in 70 of the last 72 hours, hourly volatility 5.8%, 42/72 candles down"
     }
-  ]
+  ],
+  "youngLabelledAt": "2026-12-10T01:30:31Z",
+  "youngMethod": "Candidates are unlisted Solana tokens (no CoinGecko coin id) from `/onchain/pools/megafilter` with a pool created 3–10 days before labelling and reserve ≥ $50k, sorted by 24 h transactions and 24 h volume. A token is **young-healthy** when its pool still holds ≥ $20k and traded ≥ $20k in the last 24 h, it traded in at least 60 of the last 72 hourly candles, its last hourly close is at most 50% below its highest hourly close (first candle skipped), and its price moved both ways (hourly volatility ≥ 3% and ≥ 25 of the last 72 candles closing down). The last rule drops \"staircase\" charts: a first pass without it picked eight tokens climbing ~1% an hour with almost no down candles (several from the US-ticker families already in the dead set) and two concentrated-liquidity pools held flat, which are what bot-run pumps and fake-reserve pools look like, not healthy launches. Concentrated-liquidity pools are skipped. Because that population turned out to be almost all bot-run or fake-reserve pools, a second pass takes PumpSwap pools 3–14 days old with reserve and 24 h volume ≥ $20k, CoinGecko-listed tokens allowed (young listed tokens are exactly the ones v1.2 no longer treats as established). One token per symbol, up to 10. Like the other labels these come from price, volume and reserve history only; \"healthy\" means it has not failed yet, not that it will not."
 }

@@ -211,6 +211,13 @@ describe("v1.2 established, issuer-backed, gt_score", () => {
     }
   });
 
+  it("few_sellers is info for established tokens (backtest: POPCAT 0.34, DRIFT 0.32 on one pool)", () => {
+    const pool = { transactions: { h1: { buys: 50, sells: 50 }, h24: { buys: 400, sells: 300, buyers: 145, sellers: 47 } } };
+    const listed = computeSignals(facts({ pool, info: { coingecko_coin_id: "drift-protocol", gt_verified: true } }), "fast");
+    expect(listed.find((s) => s.id === "few_sellers")).toMatchObject({ severity: "info", why: expect.stringMatching(/Long-listed/) });
+    expect(computeSignals(facts({ pool }), "fast").find((s) => s.id === "few_sellers")!.severity).toBe("warn");
+  });
+
   it("'N checks' never counts an ok gt_score of a token that is not established", async () => {
     const v = await verdict(LISTED.funny, "fast", LISTS_NOW);
     expect(v.verdict.headline).toBe(`No major red flags in ${v.signals.length} checks`);

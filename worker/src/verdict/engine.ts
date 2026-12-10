@@ -70,6 +70,10 @@ export const ESTABLISHED_CAP: Partial<Record<SignalId, { max: Severity; why: str
     max: "info",
     why: "Arbitrage bots trade long-listed tokens heavily, so few buyers per buy is normal here.",
   },
+  few_sellers: {
+    max: "info",
+    why: "Long-listed tokens trade mostly through aggregators, exchanges and bots, so one pool's count of distinct sellers says little about whether you can sell.",
+  },
   gt_score: {
     max: "info",
     why: "GeckoTerminal's score weighs onchain pools and holders; for long-listed tokens much of the trading and holding happens elsewhere, so a low score says little.",
