@@ -98,6 +98,9 @@ function transient(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
+/** 501: the main API without a key (`coins.ts`, public mode) never answers; the look-alike check is then not made. */
+const NO_MAIN_API = 501;
+
 export async function loadSnapshot(s: Services, address: string): Promise<Snapshot> {
   const key = `facts:${address}`;
   const cached = await s.cache.get<Snapshot>(key);
@@ -162,10 +165,11 @@ export async function getCachedVerdict(s: Services, address: string, depth: Dept
   const key = `verdict:${depth}:${address}`;
   const hit = await s.cache.get<VerdictResponse>(key);
   if (hit) return hit;
-  const { fast, full } = await computeVerdicts(s, address, depth);
+  const { fast, full, keepFast } = await computeVerdicts(s, address, depth);
   const main = fast.market.mainPool;
   await Promise.all([
-    s.cache.put(`verdict:fast:${address}`, fast, fast.cacheTtlSec),
+    // A full pass whose look-alike check failed knows less about the name than a cached fast verdict may: keep that one.
+    keepFast ? Promise.resolve() : s.cache.put(`verdict:fast:${address}`, fast, fast.cacheTtlSec),
     full ? s.cache.put(`verdict:full:${address}`, full, full.cacheTtlSec) : Promise.resolve(),
     s.cache.put(`dec:${fast.mint}`, fast.token.decimals, TTL.decimals),
     main
@@ -180,11 +184,24 @@ export async function computeVerdict(s: Services, address: string, depth: Depth)
   return full ?? fast;
 }
 
+/** `missing` entry of a full-depth look-alike check that could not run (`search:429`). */
+const LOOKALIKE_MISSING = "search";
+
+/** A full-depth input that failed for now (429, 5xx, timeout), as opposed to "not applicable" (400, 404). */
+function transientMissing(m: string): boolean {
+  return transient(Number(m.split(":").pop()));
+}
+
 /**
  * The fast verdict, and with `depth=full` the full one, both graded on one snapshot of the token. The full level
  * is `max(fast level, level of all signals)`, and the fast verdict is what `verdict.fastLevel` reports.
+ * `keepFast`: the full pass's look-alike check failed, so its fast verdict should not replace a cached one.
  */
-export async function computeVerdicts(s: Services, address: string, depth: Depth): Promise<{ fast: VerdictResponse; full?: VerdictResponse }> {
+export async function computeVerdicts(
+  s: Services,
+  address: string,
+  depth: Depth,
+): Promise<{ fast: VerdictResponse; full?: VerdictResponse; keepFast?: boolean }> {
   const snap = await loadSnapshot(s, address);
   const base = factsOf(snap);
   const partial = snap.missing.length > 0;
@@ -194,7 +211,7 @@ export async function computeVerdicts(s: Services, address: string, depth: Depth
 
   if (depth === "fast") {
     // Never a network call for the look-alike check at fast depth: only what a full check already cached.
-    base.lookalike = base.pools.length > 0 ? await resolveLookalike(s, base, true) : undefined;
+    base.lookalike = base.pools.length > 0 ? checked(await resolveLookalike(s, base, true)) : undefined;
     return { fast: buildVerdict({ facts: base, depth: "fast", ...common }) };
   }
 
@@ -202,10 +219,15 @@ export async function computeVerdicts(s: Services, address: string, depth: Depth
   const missing: string[] = [];
   if (base.pools.length > 0) await addFullFacts(s, full, missing);
   if (missing.length) console.warn("full verdict without", snap.mint, missing.join(","));
-  base.lookalike = full.lookalike;
+  // A failed look-alike check says nothing about the name: the fast facts take what fast depth would (the cache).
+  const lookalikeFailed = missing.some((m) => m.startsWith(`${LOOKALIKE_MISSING}:`));
+  base.lookalike = lookalikeFailed ? checked(await resolveLookalike(s, base, true)) : full.lookalike;
   const fast = buildVerdict({ facts: base, depth: "fast", ...common });
-  const fullV = buildVerdict({ facts: full, depth: "full", ...common, fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
-  return { fast, full: fullV };
+  // Contract v1.2: a full-depth input that failed for now makes the full verdict partial (never NO_RED_FLAGS, 10 s);
+  // 400/404 mean "not applicable" and do not. The fast verdict keeps its own partial flag (core calls only).
+  const fullPartial = partial || missing.some(transientMissing);
+  const fullV = buildVerdict({ facts: full, depth: "full", ...common, partial: fullPartial, fast: { level: fast.verdict.level, headline: fast.verdict.headline } });
+  return { fast, full: fullV, keepFast: lookalikeFailed };
 }
 
 async function addFullFacts(s: Services, f: Facts, missing: string[]): Promise<void> {
@@ -233,7 +255,8 @@ async function addFullFacts(s: Services, f: Facts, missing: string[]): Promise<v
   // 400 = DEX not supported for liquidity events; not an error.
   f.liquidityEvents = liq ? (liq.ok ? liq.data : (liq.status === 400 ? null : value(liq, "liquidity_events", missing))) : null;
   f.closes = closes;
-  f.lookalike = lookalike;
+  if (isFailed(lookalike)) missing.push(`${LOOKALIKE_MISSING}:${lookalike.status}`);
+  f.lookalike = checked(lookalike);
 }
 
 interface ChartBody {
@@ -260,16 +283,33 @@ async function loadCloses(s: Services, mint: string, missing: string[]): Promise
 
 const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
 
+/** The look-alike check could not run now: `/search` or `/coins/{id}` answered 429, 5xx or timed out. */
+export interface LookalikeFailed {
+  failed: true;
+  status: number;
+}
+
+function isFailed(x: Lookalike | LookalikeFailed | null | undefined): x is LookalikeFailed {
+  return !!x && "failed" in x;
+}
+
+/** The look-alike as facts hold it: a failed check is "not checked" (undefined). */
+function checked(x: Lookalike | LookalikeFailed | null | undefined): Lookalike | null | undefined {
+  return isFailed(x) ? undefined : x;
+}
+
 /**
  * A coin CoinGecko ranks in the top 500 with this token's ticker or name (either way round) but a different
- * contract. undefined = not checked (established token, nothing cached at fast depth, or search failed).
+ * contract. undefined = not checked (established token, nothing cached at fast depth, or search not answered);
+ * `{ failed }` = a CoinGecko call failed for now (never with `cacheOnly`).
  */
-export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean): Promise<Lookalike | null | undefined> {
+export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean): Promise<Lookalike | LookalikeFailed | null | undefined> {
   if (isEstablished(f)) return undefined;
   const symbol = f.token.symbol ?? f.info?.symbol;
   const name = f.token.name ?? f.info?.name;
   if (!symbol?.trim()) return undefined;
   const r = await searchCoins(s, symbol, { cacheOnly });
+  if (r && !r.ok && transient(r.status) && r.status !== NO_MAIN_API) return { failed: true, status: r.status };
   if (!r?.ok) return undefined;
   const own = coinIdOf(f);
   const mine = new Set([norm(symbol), norm(name)].filter((x) => x.length > 0));
@@ -280,6 +320,8 @@ export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean
   const best = hits[0];
   if (!best) return null;
   const meta = await coinMeta(s, best.id, { cacheOnly });
+  // Without the coin record a copied X account (danger) would read as a plain look-alike (warn).
+  if (meta && !meta.ok && transient(meta.status) && meta.status !== NO_MAIN_API) return { failed: true, status: meta.status };
   // CoinGecko maps that coin to this very mint: not a look-alike, just not linked on the onchain side yet.
   if (meta?.ok && meta.data.solanaMint === f.mint) return null;
   const handle = twitterHandle((f.info as { twitter_handle?: string | null } | null)?.twitter_handle);
