@@ -75,23 +75,52 @@ class WidgetContentTest {
     }
 
     @Test
-    fun changedTokensComeFirstLatestChangeOnTop() {
+    fun riskiestFirstThenLatestChangeThenWatchlistOrder() {
         val older = WatchChange(VerdictLevel.NO_RED_FLAGS, VerdictLevel.CAUTION, worse = true, at = now - 30 * minute)
         val newer = WatchChange(VerdictLevel.CAUTION, VerdictLevel.NO_RED_FLAGS, worse = false, at = now - minute)
         val list = listOf(
-            watched(1),
+            watched(1, level = VerdictLevel.NO_RED_FLAGS),
             watched(2, change = older, level = VerdictLevel.CAUTION),
-            watched(3),
+            watched(3, level = VerdictLevel.CAUTION),
             watched(4, change = newer, level = VerdictLevel.NO_RED_FLAGS),
-            watched(5),
+            watched(5, level = VerdictLevel.DANGER),
+            watched(6, level = null),
         )
-        val rows = WidgetContentMapper.map(list, emptyList(), now).rows
-        assertEquals(listOf("T4", "T2", "T1", "T3"), rows.map { it.symbol })
-        assertTrue(rows[0].changed)
-        assertFalse(rows[0].worse)
+        val content = WidgetContentMapper.map(list, emptyList(), now)
+        val rows = content.rows
+        // Danger, Caution (changed one first), then the rest (changed one first).
+        assertEquals(listOf("T5", "T2", "T3", "T4"), rows.map { it.symbol })
+        assertEquals(2, content.more)
         assertTrue(rows[1].changed)
         assertTrue(rows[1].worse)
         assertFalse(rows[2].changed)
+        assertTrue(rows[3].changed)
+        assertFalse(rows[3].worse)
+    }
+
+    @Test
+    fun dangerNeverFallsOffASmallWidget() {
+        val list = (1..5).map { watched(it, level = VerdictLevel.NO_RED_FLAGS) } +
+            watched(9, level = VerdictLevel.DANGER)
+        val rows = WidgetContentMapper.map(list, emptyList(), now, maxRows = 1).rows
+        assertEquals(listOf("T9"), rows.map { it.symbol })
+    }
+
+    @Test
+    fun riskRankOrdersDangerCautionThenTheRest() {
+        assertEquals(0, WidgetContentMapper.riskRank(VerdictLevel.DANGER))
+        assertEquals(1, WidgetContentMapper.riskRank(VerdictLevel.CAUTION))
+        assertEquals(2, WidgetContentMapper.riskRank(VerdictLevel.NO_RED_FLAGS))
+        assertEquals(2, WidgetContentMapper.riskRank(VerdictLevel.UNKNOWN))
+        assertEquals(2, WidgetContentMapper.riskRank(null))
+    }
+
+    @Test
+    fun ageColumnHasOneWidthAndGrowsWithFontScale() {
+        assertEquals(WidgetLayout.AGE_COLUMN, WidgetLayout.ageColumnWidth(1f))
+        assertEquals(WidgetLayout.AGE_COLUMN, WidgetLayout.ageColumnWidth(0.85f))
+        assertEquals(54, WidgetLayout.ageColumnWidth(1.5f))
+        assertEquals(72, WidgetLayout.ageColumnWidth(2f))
     }
 
     @Test
@@ -135,9 +164,10 @@ class WidgetContentTest {
         )
         val content = WidgetContentMapper.map(emptyList(), history, now)
         assertEquals(WidgetMode.RECENT, content.mode)
-        assertEquals(listOf("A", "B", WatchedToken.shortMint(mint(3))), content.rows.map { it.symbol })
-        assertEquals(listOf("1m", "3h", "2d"), content.rows.map { it.age })
-        assertEquals(listOf(mint(1), mint(2), mint(3)), content.rows.map { it.target })
+        // The three latest checks, Danger first, then newest first.
+        assertEquals(listOf("B", "A", WatchedToken.shortMint(mint(3))), content.rows.map { it.symbol })
+        assertEquals(listOf("3h", "1m", "2d"), content.rows.map { it.age })
+        assertEquals(listOf(mint(2), mint(1), mint(3)), content.rows.map { it.target })
         assertTrue(content.rows.none { it.changed })
         assertEquals(0, content.more)
     }

@@ -60,6 +60,13 @@ class SearchModel(
         searchTerm(text)?.let { launchSearch(it, 0) }
     }
 
+    /** A suggestion chip ("bonk") replaces the query and searches right away, without the typing debounce. */
+    fun suggest(text: String) {
+        _state.update { it.copy(query = text, address = addressIn(text)) }
+        val q = searchTerm(text) ?: return
+        launchSearch(q, 0)
+    }
+
     fun retry() {
         searchTerm(_state.value.query)?.let { launchSearch(it, 0) }
     }
@@ -84,6 +91,9 @@ class SearchModel(
         const val DEBOUNCE_MS = 350L
         const val MIN_CHARS = 2
         const val MAX_CHARS = 64
+
+        /** Quick searches offered before anything is typed. */
+        val SUGGESTIONS = listOf("bonk", "jup", "SKR")
 
         /** A real (32-byte) Solana address in [text], bare or inside a link. */
         fun addressIn(text: String): String? = AddressInput.extract(text)?.takeIf { TokenExtractor.isAddress(it) }

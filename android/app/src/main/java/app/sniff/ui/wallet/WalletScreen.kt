@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -178,7 +180,7 @@ fun WalletContent(
 
 @Composable
 private fun ConnectPrompt(wallet: WalletUiState, onConnect: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding()) {
         SniffCard {
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
@@ -204,8 +206,36 @@ private fun ConnectPrompt(wallet: WalletUiState, onConnect: () -> Unit) {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.danger)
             }
         }
+        Spacer(Modifier.height(20.dp))
+        AddressExplainer()
     }
 }
+
+/** What happens to the address once connected, in three lines, so the empty screen answers "why connect?". */
+@Composable
+private fun AddressExplainer() {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("walletExplainer")) {
+        Text(
+            "What Sniff does with your address",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        WalletExplainerLines.forEach { (icon, text) ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
+                Icon(icon, null, Modifier.padding(top = 2.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = SniffTheme.colors.muted)
+            }
+        }
+    }
+}
+
+private val WalletExplainerLines = listOf(
+    SniffIcons.Search to "Looks up the tokens at your public address on Solana and prices them with CoinGecko.",
+    SniffIcons.Warning to "Gives each one a verdict, risky ones first. Watch them and Sniff tells you when one gets worse.",
+    SniffIcons.Lock to "Never asks for your keys or seed phrase. Votes and buys open your wallet app to sign.",
+)
 
 @Composable
 private fun Holdings(wallet: WalletUiState, holdings: HoldingsState, watched: Set<String>, actions: WalletActions) {

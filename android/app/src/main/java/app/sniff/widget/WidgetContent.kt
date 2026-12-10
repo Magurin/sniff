@@ -60,15 +60,29 @@ object WidgetContentMapper {
         val tokens = watched.distinctBy { it.mint }
         if (tokens.isNotEmpty()) {
             val limit = minOf(cap, MAX_WATCHED)
-            // Changed tokens first (latest change on top), the rest keep the watchlist order.
-            val ordered = tokens.filter { it.change != null }.sortedByDescending { it.change?.at ?: 0L } +
-                tokens.filter { it.change == null }
+            // Riskiest first, so a Danger token never falls off a small widget; within a level the
+            // latest change, then the newest added (the watchlist's own order).
+            val ordered = tokens.sortedWith(
+                compareBy<WatchedToken> { riskRank(it.level) }
+                    .thenByDescending { it.change?.at ?: Long.MIN_VALUE },
+            )
             val shown = ordered.take(limit)
             return WidgetContent(WidgetMode.WATCHLIST, shown.map { watchedRow(it, now) }, more = tokens.size - shown.size)
         }
-        val recent = history.distinctBy { it.mint ?: it.address }.take(minOf(cap, MAX_RECENT))
+        // The latest checks, then riskiest first among them (newest first within a level). An old
+        // Danger check does not push today's checks out.
+        val recent = history.distinctBy { it.mint ?: it.address }
+            .take(minOf(cap, MAX_RECENT))
+            .sortedBy { riskRank(it.level) }
         if (recent.isNotEmpty()) return WidgetContent(WidgetMode.RECENT, recent.map { recentRow(it, now) })
         return WidgetContent(WidgetMode.EMPTY, emptyList())
+    }
+
+    /** Row order by level: Danger, then Caution, then the rest (stable sort keeps newest first). */
+    fun riskRank(level: VerdictLevel?): Int = when (level) {
+        VerdictLevel.DANGER -> 0
+        VerdictLevel.CAUTION -> 1
+        VerdictLevel.NO_RED_FLAGS, VerdictLevel.UNKNOWN, null -> 2
     }
 
     private fun watchedRow(token: WatchedToken, now: Long): WidgetRow {
@@ -137,6 +151,16 @@ object WidgetLayout {
 
     /** Narrower than this, rows drop the age column. */
     const val NARROW_WIDTH = 200
+
+    /** Age column at font scale 1: an 8 dp gap and up to four monospace characters ("23mo") at 11 sp. */
+    const val AGE_COLUMN = 36
+
+    /**
+     * Fixed width of the age column, the last one in a row, so ages line up under each other
+     * whatever the width of the level pill before them. Grows with the font scale (the text is in sp).
+     */
+    fun ageColumnWidth(fontScale: Float): Int =
+        kotlin.math.ceil(AGE_COLUMN * fontScale.coerceAtLeast(1f)).toInt()
 
     /** Rows that fit [heightDp]; at least one, at most [WidgetContentMapper.MAX_WATCHED]. */
     fun rowsFor(heightDp: Float, withSectionLabel: Boolean = false): Int {

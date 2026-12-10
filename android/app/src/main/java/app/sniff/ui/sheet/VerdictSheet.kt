@@ -1,14 +1,23 @@
 package app.sniff.ui.sheet
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,10 +43,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -124,8 +137,25 @@ class VerdictSheetViewModel(
 
 private enum class SheetMode { VERDICT, BUY, SELL, VOTE }
 
-/** Red-flag rows the sheet shows before "+N more". */
+/** Red-flag rows the sheet shows before "+N more" on a tall screen. */
 private const val SHEET_FLAGS = 3
+
+/** ... and on a phone-height screen, where three pushed "Buy anyway" and the attribution off screen. */
+private const val SHEET_FLAGS_COMPACT = 2
+
+/** Screen height, in dp at font scale 1, from which the sheet has room for the roomy layout. */
+const val SHEET_TALL_DP = 1000
+
+/**
+ * Whether the sheet uses its compact layout: two red flags instead of three and price and
+ * liquidity on one line. Phones (a 1080×2400 screen is about 914 dp) and large fonts are compact;
+ * tablets and foldables open are not. Pure, unit-tested.
+ */
+fun sheetIsCompact(screenHeightDp: Int, fontScale: Float): Boolean =
+    screenHeightDp / fontScale.coerceAtLeast(0.5f) < SHEET_TALL_DP
+
+/** Red-flag rows the sheet shows before "+N more". */
+fun sheetFlagRows(compact: Boolean): Int = if (compact) SHEET_FLAGS_COMPACT else SHEET_FLAGS
 
 /**
  * The verdict bottom sheet over whatever is on screen. Used in-app and, through
@@ -181,40 +211,45 @@ private fun VerdictSheetFlow(
     VerdictArrivalHaptic(verdict?.verdict?.level, address, mint = verdict?.mint)
 
     AnimatedContent(mode, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "sheetMode") { m ->
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            when {
-                m == SheetMode.BUY && verdict != null -> {
-                    val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { WatchAddMessages.afterBuy(container.watchlist.tryWatch(verdict)) }) }
-                    BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
+        val scroll = rememberScrollState()
+        Box {
+            Column(Modifier.verticalScroll(scroll).navigationBarsPadding()) {
+                when {
+                    m == SheetMode.BUY && verdict != null -> {
+                        val buy: BuyViewModel = viewModel(key = "buy:${verdict.mint}") { BuyViewModel(BuyTarget.of(verdict), actions, onBought = { WatchAddMessages.afterBuy(container.watchlist.tryWatch(verdict)) }) }
+                        BuyPanel(buy, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
+                    }
+                    m == SheetMode.SELL && verdict != null -> {
+                        val sell: SellViewModel = viewModel(key = "sell:${verdict.mint}") { SellViewModel(SellTarget.of(verdict), actions) }
+                        SellPanel(sell, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
+                    }
+                    m == SheetMode.VOTE && verdict != null -> {
+                        val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}:$voteChoice") { VoteViewModel(verdict, actions, voteChoice, genesisHolder = { container.seeker.status(it)?.genesis?.holder == true }) }
+                        VotePanel(vote, onBack = { mode = SheetMode.VERDICT; vm.load(force = false) }, onDone = { mode = SheetMode.VERDICT; vm.load(force = true) })
+                    }
+                    else -> VerdictSheetContent(
+                        address = address,
+                        state = state,
+                        onRetry = { vm.load(force = true) },
+                        onClose = onDismiss,
+                        onDetails = { verdict?.let { onOpenDetails(it.mint) } },
+                        onBuy = { mode = SheetMode.BUY },
+                        onFlag = { voteChoice = null; mode = SheetMode.VOTE },
+                        sell = sellButton,
+                        onSell = { mode = SheetMode.SELL },
+                        onVoteScam = { voteChoice = Vote.SCAM; mode = SheetMode.VOTE },
+                    )
                 }
-                m == SheetMode.SELL && verdict != null -> {
-                    val sell: SellViewModel = viewModel(key = "sell:${verdict.mint}") { SellViewModel(SellTarget.of(verdict), actions) }
-                    SellPanel(sell, onBack = { mode = SheetMode.VERDICT }, onDone = onDismiss)
-                }
-                m == SheetMode.VOTE && verdict != null -> {
-                    val vote: VoteViewModel = viewModel(key = "vote:${verdict.mint}:$voteChoice") { VoteViewModel(verdict, actions, voteChoice, genesisHolder = { container.seeker.status(it)?.genesis?.holder == true }) }
-                    VotePanel(vote, onBack = { mode = SheetMode.VERDICT; vm.load(force = false) }, onDone = { mode = SheetMode.VERDICT; vm.load(force = true) })
-                }
-                else -> VerdictSheetContent(
-                    address = address,
-                    state = state,
-                    onRetry = { vm.load(force = true) },
-                    onClose = onDismiss,
-                    onDetails = { verdict?.let { onOpenDetails(it.mint) } },
-                    onBuy = { mode = SheetMode.BUY },
-                    onFlag = { voteChoice = null; mode = SheetMode.VOTE },
-                    sell = sellButton,
-                    onSell = { mode = SheetMode.SELL },
-                    onVoteScam = { voteChoice = Vote.SCAM; mode = SheetMode.VOTE },
-                )
             }
+            OverflowHint(scroll, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
 /**
- * Stateless verdict sheet body: header, verdict with its red-flag count, up to three red flags,
- * checks passed, cost to sell, community, price and liquidity, actions.
+ * Stateless verdict sheet body: header, verdict with its red-flag count, the first red flags (two
+ * on a phone, three on a tall screen, see [sheetIsCompact]), checks passed, cost to sell,
+ * community, price and liquidity, actions.
  *
  * @param onFlag opens the vote panel with nothing picked
  * @param onVoteScam opens the vote panel with Scam picked (DANGER's "Vote scam")
@@ -300,6 +335,9 @@ private fun ColumnScope.SheetVerdict(
 ) {
     val level = v.verdict.level
     val unknown = level == VerdictLevel.UNKNOWN
+    val density = LocalDensity.current
+    val windowHeightDp = with(density) { LocalWindowInfo.current.containerSize.height.toDp().value.toInt() }
+    val compact = sheetIsCompact(windowHeightDp, density.fontScale)
     VerdictHero(
         v,
         footnote = when {
@@ -314,7 +352,7 @@ private fun ColumnScope.SheetVerdict(
     // Only red flags here, the one behind the headline first; passes collapse into one line, the
     // rest is in the full report.
     val flags = VerdictSummary.redFlagsHeadlineFirst(v)
-    val shown = flags.take(SHEET_FLAGS)
+    val shown = flags.take(sheetFlagRows(compact))
     if (shown.isNotEmpty()) {
         Spacer(Modifier.height(6.dp))
         shown.forEachIndexed { i, s ->
@@ -359,24 +397,30 @@ private fun ColumnScope.SheetVerdict(
         }
     }
 
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            StatTile("Price", Format.price(v.market.priceUsd))
-            ChangeText(v.market.priceChange.h24, prefix = "24h")
-        }
-        StatTile("Liquidity", Format.usdCompact(v.market.liquidityUsd), Modifier.weight(1f), caption = v.market.mainPool?.dex?.replaceFirstChar { it.uppercase() })
-        if (exit == null) {
-            StatTile(
-                "Exit $1k",
-                v.exit.impactPct1000?.let { "−" + Format.percent(it) } ?: Format.DASH,
-                Modifier.weight(1f),
-                valueColor = exitColor(v.exit.impactPct1000),
-                caption = "price impact",
-            )
+    if (compact && exit != null) {
+        // The exit sentence above already says what selling costs: price and liquidity fit one line.
+        Spacer(Modifier.height(8.dp))
+        CompactMarketRow(v)
+    } else {
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                StatTile("Price", Format.price(v.market.priceUsd))
+                ChangeText(v.market.priceChange.h24, prefix = "24h")
+            }
+            StatTile("Liquidity", Format.usdCompact(v.market.liquidityUsd), Modifier.weight(1f), caption = v.market.mainPool?.dex?.replaceFirstChar { it.uppercase() })
+            if (exit == null) {
+                StatTile(
+                    "Exit $1k",
+                    v.exit.impactPct1000?.let { "−" + Format.percent(it) } ?: Format.DASH,
+                    Modifier.weight(1f),
+                    valueColor = exitColor(v.exit.impactPct1000),
+                    caption = "price impact",
+                )
+            }
         }
     }
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(if (compact) 12.dp else 18.dp))
     VerdictActionBar(
         v,
         onBuy = onBuy,
@@ -396,8 +440,33 @@ private fun ColumnScope.SheetVerdict(
             modifier = Modifier.padding(top = 8.dp),
         )
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
     CoinGeckoAttribution(v.attribution, Modifier.align(Alignment.CenterHorizontally))
+}
+
+/** "Price $0.0₄412 +210.5%   Liquidity $6.15K": the market tiles on one line (wraps at large fonts). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CompactMarketRow(v: VerdictResponse) {
+    FlowRow(
+        Modifier.fillMaxWidth().testTag("compactMarket"),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Text("Price", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+            Spacer(Modifier.width(6.dp))
+            Text(Format.price(v.market.priceUsd), style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric), maxLines = 1)
+            Spacer(Modifier.width(6.dp))
+            ChangeText(v.market.priceChange.h24, prefix = "24h")
+        }
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Text("Liquidity", style = MaterialTheme.typography.bodySmall, color = SniffTheme.colors.muted)
+            Spacer(Modifier.width(6.dp))
+            Text(Format.usdCompact(v.market.liquidityUsd), style = MaterialTheme.typography.titleSmall.merge(SniffType.numeric), maxLines = 1)
+        }
+    }
 }
 
 /** "✓ 4 checks passed" as one quiet row. */
@@ -428,6 +497,31 @@ private fun MoreRow(more: Int, onDetails: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         Icon(SniffIcons.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * A fade and a chevron at the bottom edge while the sheet has more below (a tall verdict on a short
+ * screen, a large font): the actions and the attribution under it are a scroll away, not missing.
+ * Decorative (no touch, no TalkBack stop): screen readers scroll the column itself.
+ */
+@Composable
+private fun OverflowHint(scroll: ScrollState, modifier: Modifier = Modifier) {
+    val container = MaterialTheme.colorScheme.surfaceContainerLow
+    AnimatedVisibility(scroll.canScrollForward, modifier, enter = fadeIn(), exit = fadeOut()) {
+        Column(Modifier.fillMaxWidth().testTag("sheetOverflowHint")) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .background(Brush.verticalGradient(listOf(container.copy(alpha = 0f), container))),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Icon(SniffIcons.ExpandMore, null, Modifier.size(22.dp), tint = SniffTheme.colors.muted)
+            }
+            // Under the gesture bar the content is padded away anyway; keep the fade above it.
+            Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars).background(container))
+        }
     }
 }
 
