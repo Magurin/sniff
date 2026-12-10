@@ -235,7 +235,7 @@ private fun AlertsStep() {
     StepHeader(
         SniffIcons.Bell,
         "Catch risky tokens in your chats",
-        "When a token address lands in Telegram, X, Discord or another chat you pick, Sniff checks it and pops the verdict up over the chat.",
+        "When a token address lands in Telegram, X, Discord, WhatsApp, Signal or a browser notification, Sniff checks it and pops the verdict up over the chat.",
     )
     Spacer(Modifier.height(20.dp))
     SniffCard(modifier = Modifier.testTag("privacyCard")) {
@@ -278,7 +278,8 @@ private fun NotifyStep(state: OnboardingUiState, onOpenListenerSettings: () -> U
     PermissionCard(
         number = 1,
         title = "Read chat notifications",
-        body = "Lets Sniff spot token addresses in new notifications from the chats you pick. Android shows a strong " +
+        body = "Lets Sniff spot token addresses in new notifications from Telegram, X, Discord, WhatsApp, Signal and " +
+            "common browsers (change the list in Settings). Android shows a strong " +
             "warning here: Sniff only looks for addresses, and the message text stays on your phone.",
         granted = state.listenerEnabled,
         action = "Open settings",
