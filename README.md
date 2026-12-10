@@ -30,7 +30,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 
 More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [home-screen widget](docs/screenshots/widget.png). Sharing a screenshot to Sniff works too: text recognition runs on the phone and an address split over two lines is rejoined. <!-- owner: add a 0.5.0 capture of the shared-screenshot flow here; the old one is in docs/screenshots/archive/ -->
 
-- **APK:** [`sniff-v0.5.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.0/sniff-v0.5.0.apk) from the [v0.5.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.5.0)
+- **APK:** [`sniff-v0.5.1.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.1/sniff-v0.5.1.apk) from the [v0.5.1 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.5.1)
 - **Demo video:** coming soon (the link will be added here) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
 - **Website:** https://magurin.github.io/sniff/ · [Privacy Policy](https://magurin.github.io/sniff/privacy.html) · [Terms of Use](https://magurin.github.io/sniff/terms.html)
 - **Backend:** https://sniff-worker.sniff-worker.workers.dev (Cloudflare Worker, used by the release APK)
@@ -81,7 +81,7 @@ Addresses are extracted on the device ([`TokenExtractor.kt`](android/app/src/mai
 
 ## Install the APK
 
-1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.5.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.0/sniff-v0.5.0.apk).
+1. On a Solana Seeker or any Android 8.0+ phone (`minSdk 26`, `arm64-v8a`; the APK also includes `x86_64` for emulators), download [`sniff-v0.5.1.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.1/sniff-v0.5.1.apk).
 2. Open it and allow installs from this source when Android asks ("Install unknown apps").
 3. Launch Sniff and go through the four onboarding steps:
    - **Welcome** and **what chat alerts do** (what leaves the phone and what does not).
