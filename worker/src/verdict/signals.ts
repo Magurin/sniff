@@ -397,7 +397,7 @@ export function liquidity(f: Facts): RichSignal | null {
   }
   const spread = spreadLiquidityUsd(f);
   if (spread !== null) {
-    return grade(spread, `Its pools hold ${amount(spread)} in total; the largest one holds ${usdShort(p.liquidityUsd)}.`, "its pools");
+    return grade(spread, `Its pools hold ${amount(spread)} in total; the largest one holds ${amount(p.liquidityUsd)}.`, "its pools");
   }
   const impact = exitImpactPct(p, 1000);
   const tail = impact !== null && impact >= T.exitImpact1000Pct.warn ? `; a $1,000 sell would move the price by about ${pctShort(impact)}` : "";
@@ -427,8 +427,10 @@ export function liquidity(f: Facts): RichSignal | null {
     }
     if (usd < T.liquidityUsd.danger) return sig("liquidity", "danger", "Thin liquidity", detail, v, SRC.topPools, thin);
     if (usd < T.liquidityUsd.warn) return sig("liquidity", "warn", "Modest liquidity", detail, v, SRC.topPools, curve ? "Still on a bonding curve" : `Modest liquidity: ${v} in ${where}`);
-    // v1.4 wording: $50k is a pass, not "deep".
-    return sig("liquidity", "ok", usd >= DEEP_LIQUIDITY_USD ? "Deep liquidity" : "Fair liquidity", detail, v, SRC.topPools);
+    // v1.4 wording: $50k is a pass, not "deep". Banded on the amount as shown (whole thousands from $100k), so
+    // $249.6k, shown as "$250k", is deep.
+    const deep = Math.round(usd / 1000) * 1000 >= DEEP_LIQUIDITY_USD;
+    return sig("liquidity", "ok", deep ? "Deep liquidity" : "Fair liquidity", detail, v, SRC.topPools);
   }
 }
 
@@ -442,12 +444,14 @@ export function poolAge(f: Facts): RichSignal | null {
   if (hours < T.poolAgeHours.danger) return sig("pool_age", "danger", "Brand-new pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Brand-new pool: created ${human} ago`);
   if (hours < T.poolAgeHours.warn) return sig("pool_age", "warn", "Young pool", `The main pool was created ${human} ago.`, v, SRC.topPools, `Young pool: created ${human} ago`);
   // v1.4 wording: a pass from a day old, but "established" only from a month (the age half of `isEstablished`).
-  const title = hours < POOL_WEEK_H ? "Pool under a week old" : hours < POOL_MONTH_H ? "Pool a few weeks old" : "Established pool";
+  // Banded on the days as shown, so the title never contradicts its value: "7d" is "a few weeks old", not "under a week".
+  const shownDays = v.endsWith("d") ? Number(v.slice(0, -1)) : 0;
+  const title = shownDays < POOL_WEEK_DAYS ? "Pool under a week old" : shownDays < POOL_MONTH_DAYS ? "Pool a few weeks old" : "Established pool";
   return sig("pool_age", "ok", title, `The main pool was created ${human} ago.`, v, SRC.topPools);
 }
 
-const POOL_WEEK_H = 7 * 24;
-const POOL_MONTH_H = ESTABLISHED_LISTED.minPoolAgeDays * 24;
+const POOL_WEEK_DAYS = 7;
+const POOL_MONTH_DAYS = ESTABLISHED_LISTED.minPoolAgeDays;
 
 /** v1.1: a not-established token whose price multiplied within 24 hours. */
 export function priceSpike(f: Facts): RichSignal | null {
@@ -1129,7 +1133,8 @@ export function insiderPnl(f: Facts): RichSignal | null {
       "insider_pnl",
       "warn",
       "Early wallets sitting on big gains",
-      `${big.length} of the ${n} largest wallets are up ${INSIDER_MULT} or more (the most, ${mult}) and could sell into buyers.`,
+      // "(the most, 20x)" next to "20x or more" would only repeat the line.
+      `${big.length} of the ${n} largest wallets are up ${INSIDER_MULT} or more${mult === INSIDER_MULT ? "" : ` (the most, ${mult})`} and could sell into buyers.`,
       v,
       SRC.topHolders,
       `${big.length} of the top ${n} wallets are up ${INSIDER_MULT} or more on paper`,

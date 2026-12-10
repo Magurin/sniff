@@ -184,8 +184,8 @@ export async function computeVerdict(s: Services, address: string, depth: Depth)
   return full ?? fast;
 }
 
-/** `missing` entry of a full-depth look-alike check that could not run (`search:429`). */
-const LOOKALIKE_MISSING = "search";
+/** `missing` labels of a full-depth look-alike check that could not finish (`search:429`, `coin:503`). */
+const LOOKALIKE_MISSING = ["search", "coin"] as const;
 
 /** A full-depth input that failed for now (429, 5xx, timeout), as opposed to "not applicable" (400, 404). */
 function transientMissing(m: string): boolean {
@@ -220,7 +220,7 @@ export async function computeVerdicts(
   if (base.pools.length > 0) await addFullFacts(s, full, missing);
   if (missing.length) console.warn("full verdict without", snap.mint, missing.join(","));
   // A failed look-alike check says nothing about the name: the fast facts take what fast depth would (the cache).
-  const lookalikeFailed = missing.some((m) => m.startsWith(`${LOOKALIKE_MISSING}:`));
+  const lookalikeFailed = missing.some((m) => LOOKALIKE_MISSING.some((l) => m.startsWith(`${l}:`)));
   base.lookalike = lookalikeFailed ? checked(await resolveLookalike(s, base, true)) : full.lookalike;
   const fast = buildVerdict({ facts: base, depth: "fast", ...common });
   // Contract v1.2: a full-depth input that failed for now makes the full verdict partial (never NO_RED_FLAGS, 10 s);
@@ -255,7 +255,7 @@ async function addFullFacts(s: Services, f: Facts, missing: string[]): Promise<v
   // 400 = DEX not supported for liquidity events; not an error.
   f.liquidityEvents = liq ? (liq.ok ? liq.data : (liq.status === 400 ? null : value(liq, "liquidity_events", missing))) : null;
   f.closes = closes;
-  if (isFailed(lookalike)) missing.push(`${LOOKALIKE_MISSING}:${lookalike.status}`);
+  if (isFailed(lookalike)) missing.push(`${lookalike.step}:${lookalike.status}`);
   f.lookalike = checked(lookalike);
 }
 
@@ -283,19 +283,25 @@ async function loadCloses(s: Services, mint: string, missing: string[]): Promise
 
 const norm = (x: string | null | undefined) => (x ?? "").trim().toLowerCase();
 
-/** The look-alike check could not run now: `/search` or `/coins/{id}` answered 429, 5xx or timed out. */
+/**
+ * The look-alike check could not finish now: `/search` (step "search") or the matched coin's `/coins/{id}` (step
+ * "coin") answered 429, 5xx or timed out. `found`: when only the coin record failed, the look-alike the search
+ * already matched, as a plain look-alike (its X account could not be compared).
+ */
 export interface LookalikeFailed {
   failed: true;
+  step: "search" | "coin";
   status: number;
+  found?: Lookalike;
 }
 
 function isFailed(x: Lookalike | LookalikeFailed | null | undefined): x is LookalikeFailed {
   return !!x && "failed" in x;
 }
 
-/** The look-alike as facts hold it: a failed check is "not checked" (undefined). */
+/** The look-alike as facts hold it: a failed search is "not checked" (undefined); a failed coin record keeps what the search found. */
 function checked(x: Lookalike | LookalikeFailed | null | undefined): Lookalike | null | undefined {
-  return isFailed(x) ? undefined : x;
+  return isFailed(x) ? x.found : x;
 }
 
 /**
@@ -309,7 +315,7 @@ export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean
   const name = f.token.name ?? f.info?.name;
   if (!symbol?.trim()) return undefined;
   const r = await searchCoins(s, symbol, { cacheOnly });
-  if (r && !r.ok && transient(r.status) && r.status !== NO_MAIN_API) return { failed: true, status: r.status };
+  if (r && !r.ok && transient(r.status) && r.status !== NO_MAIN_API) return { failed: true, step: "search", status: r.status };
   if (!r?.ok) return undefined;
   const own = coinIdOf(f);
   const mine = new Set([norm(symbol), norm(name)].filter((x) => x.length > 0));
@@ -320,18 +326,20 @@ export async function resolveLookalike(s: Services, f: Facts, cacheOnly: boolean
   const best = hits[0];
   if (!best) return null;
   const meta = await coinMeta(s, best.id, { cacheOnly });
-  // Without the coin record a copied X account (danger) would read as a plain look-alike (warn).
-  if (meta && !meta.ok && transient(meta.status) && meta.status !== NO_MAIN_API) return { failed: true, status: meta.status };
-  // CoinGecko maps that coin to this very mint: not a look-alike, just not linked on the onchain side yet.
-  if (meta?.ok && meta.data.solanaMint === f.mint) return null;
   const handle = twitterHandle((f.info as { twitter_handle?: string | null } | null)?.twitter_handle);
-  return {
+  const found: Lookalike = {
     id: best.id,
     name: best.name,
     symbol: best.symbol,
     rank: best.rank!,
     sameTwitter: !!handle && meta?.ok === true && meta.data.twitter === handle,
   };
+  // Without the coin record a copied X account (danger) reads as a plain look-alike (warn): keep that one, but mark
+  // the check unfinished so the full verdict is partial.
+  if (meta && !meta.ok && transient(meta.status) && meta.status !== NO_MAIN_API) return { failed: true, step: "coin", status: meta.status, found };
+  // CoinGecko maps that coin to this very mint: not a look-alike, just not linked on the onchain side yet.
+  if (meta?.ok && meta.data.solanaMint === f.mint) return null;
+  return found;
 }
 
 /**

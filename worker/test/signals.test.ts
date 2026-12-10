@@ -530,6 +530,9 @@ describe("full-depth signals", () => {
     expect(liq("60000")).toMatchObject({ severity: "ok", title: "Fair liquidity", value: "$60k" });
     expect(liq("249000")).toMatchObject({ severity: "ok", title: "Fair liquidity" });
     expect(liq("250000")).toMatchObject({ severity: "ok", title: "Deep liquidity" });
+    // Banded on the amount as shown: $249.6k reads "$250k", so it is deep; $249.4k reads "$249k".
+    expect(liq("249600")).toMatchObject({ severity: "ok", title: "Deep liquidity", value: "$250k" });
+    expect(liq("249400")).toMatchObject({ severity: "ok", title: "Fair liquidity", value: "$249k" });
     expect(liq("18400000")).toMatchObject({ severity: "ok", title: "Deep liquidity", value: "$18.4M" });
     // $1,000 into a $200k payout side is ~0.5%; into $40k ~2.4%.
     const exit = (quote: string) => S.exitCost(facts({ pool: { reserve_in_usd: String(2 * Number(quote)), base_token_liquidity_usd: quote, quote_token_liquidity_usd: quote } }))!;
@@ -544,6 +547,12 @@ describe("full-depth signals", () => {
     expect(age(25)).toMatchObject({ severity: "ok", title: "Pool under a week old" });
     expect(age(8 * 24)).toMatchObject({ severity: "ok", title: "Pool a few weeks old" });
     expect(age(31 * 24)).toMatchObject({ severity: "ok", title: "Established pool" });
+    // Banded on the days as shown, so the title agrees with the value and the detail.
+    expect(age(6.4 * 24)).toMatchObject({ title: "Pool under a week old", value: "6d", detail: "The main pool was created 6 days ago." });
+    expect(age(6.6 * 24)).toMatchObject({ title: "Pool a few weeks old", value: "7d", detail: "The main pool was created 7 days ago." });
+    expect(age(29.4 * 24)).toMatchObject({ title: "Pool a few weeks old", value: "29d" });
+    expect(age(29.6 * 24)).toMatchObject({ title: "Established pool", value: "30d", detail: "The main pool was created 30 days ago." });
+    expect(age(47)).toMatchObject({ title: "Pool under a week old", value: "47h" });
     const closes = (xs: number[]) => xs.map((c, i) => [1_800_000_000 + i * 3600, c] as [number, number]);
     const dd = (last: number) => S.drawdown(facts({ closes: closes([1, 100, 99, 98, 97, 96, last]) }))!;
     expect(dd(90)).toMatchObject({ severity: "ok", title: "Near its 7-day peak", value: "-10%" });
@@ -610,6 +619,19 @@ describe("full-depth signals", () => {
     expect(left("9.996")).toMatchObject({ value: "$9.99", headline: "Almost no liquidity: $9.99 left to sell into" });
     expect(left("0.068")).toMatchObject({ value: "$0.06", headline: "Almost no liquidity: $0.06 left to sell into" });
     expect(left("0.29")).toMatchObject({ value: "$0.29" }); // 0.29 * 100 is 28.999… in floating point
+    // Spread over pools: the largest pool is never shown larger than the total ($999 vs "$1000").
+    const pool = (address: string, usd: string) =>
+      poolView(
+        {
+          attributes: { address, reserve_in_usd: usd, base_token_liquidity_usd: String(Number(usd) / 2), quote_token_liquidity_usd: String(Number(usd) / 2), pool_created_at: new Date(NOW - 400 * 24 * H).toISOString() },
+          relationships: { base_token: { data: { id: `solana_${MINT}` } }, quote_token: { data: { id: "solana_So11111111111111111111111111111111111111112" } }, dex: { data: { id: "orca" } } },
+        },
+        MINT,
+      );
+    const tiny = facts({ token: { total_reserve_in_usd: "999.8" }, info: { coingecko_coin_id: "x", gt_verified: true } });
+    const spreadTiny = { ...tiny, pools: [pool("b", "449.8"), pool("a", "400"), pool("c", "150")], mainPool: pool("b", "449.8") };
+    expect(S.spreadLiquidityUsd(spreadTiny)).not.toBeNull();
+    expect(S.liquidity(spreadTiny)!.detail).toBe("Its pools hold $999 in total; the largest one holds $449.");
     // $1,000 and up is graded as thin liquidity, as before.
     expect(left("1000")).toMatchObject({ title: "Thin liquidity", value: "$1k" });
   });
@@ -846,6 +868,8 @@ describe("combination rules", () => {
       detail: "2 of the 5 largest wallets are up 20x or more (the most, 45x) and could sell into buyers.",
       headline: "2 of the top 5 wallets are up 20x or more on paper",
     });
+    // The most rounds to the line itself: "(the most, 20x)" would only repeat it.
+    expect(pnl(["1940", "1900", "10", "10", "10"]).detail).toBe("2 of the 5 largest wallets are up 20x or more and could sell into buyers.");
     expect(pnl(["10", "10", "10"]).detail).toBe("None of the 3 largest wallets is up 20x or more.");
     const fake = facts({ dex: "orca", pool: { reserve_in_usd: "212000000", base_token_liquidity_usd: "212000000", quote_token_liquidity_usd: "0.5" } });
     expect(S.fakeLiquidity(fake)?.detail).toMatch(/^A pool on Orca claims \$212M of reserve/);
@@ -1157,6 +1181,20 @@ describe("v1.4 exit cost across pools", () => {
     const drift = listed([mk("thin", SOL, 3700, 3300)], "117000");
     expect(S.spreadExitLiqUsd(drift)).toBeNull();
     expect(S.exitCost(drift)).toMatchObject({ severity: "warn", why: expect.stringMatching(/upper bound/) });
+  });
+
+  it("v1.4 wording: a spread estimate between 1% and 5% is 'Moderate exit cost', under 1% 'Cheap to exit'", () => {
+    // $50k on the payout side across three pools: $1,000 is ~1.96%, shown "2%"; the largest pool alone ~4.8%.
+    const f = listed([mk("a", USDC, 30000, 20000), mk("b", SOL, 30000, 20000), mk("c", SOL, 15000, 10000)]);
+    expect(S.spreadExitLiqUsd(f)).toBeCloseTo(50000, 6);
+    expect(S.exitCost(f)).toMatchObject({
+      severity: "ok",
+      title: "Moderate exit cost",
+      value: "2%",
+      detail: expect.stringMatching(/^Split across its pools \(about \$50k on the side sellers are paid from\).*largest pool alone, about 4\.8%\.$/),
+      why: expect.stringMatching(/estimate over all of them/),
+    });
+    expect(S.exitCost(listed([main, sol1, sol2]))).toMatchObject({ severity: "ok", title: "Cheap to exit", why: expect.stringMatching(/estimate over all of them/) });
   });
 
   it("a costly spread estimate is at most a warning", () => {

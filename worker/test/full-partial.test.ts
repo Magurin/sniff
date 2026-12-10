@@ -89,15 +89,19 @@ describe("full verdict with a full-depth input failing for now", () => {
     expect(sev(fast, "impersonation")).toBe("danger");
   });
 
-  it("coin record of the look-alike 429: partial too (its X account decides danger vs warn)", async () => {
+  it("coin record of the look-alike 429: keeps the look-alike the search found (warn) and is partial", async () => {
     const h = harness();
     h.clock.now = V12_NOW;
     h.cg.fail.coin_starknet = 429;
     const bad = await verdict(h, STARKNET_COPY);
     expect(bad.verdict.partial).toBe(true);
     expect(bad.cacheTtlSec).toBe(10);
-    expect(sev(bad, "impersonation")).toBeNull();
+    // Its X account could not be compared, so a plain look-alike (warn), not the copied-account danger.
+    expect(sev(bad, "impersonation")).toBe("warn");
     expect(bad.verdict.level).not.toBe("NO_RED_FLAGS");
+    // The fast verdict refreshed by the same pass flags it too.
+    const fast = await verdict(h, STARKNET_COPY, "fast");
+    expect(sev(fast, "impersonation")).toBe("warn");
   });
 
   it("rug_pumpswap, liquidity events 429: partial for 10 s instead of a complete verdict without liquidity_removed", async () => {

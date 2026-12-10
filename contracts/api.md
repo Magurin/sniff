@@ -200,7 +200,7 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 
 ### Verdict (v1.2)
 
-- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped, or (since v1.4, `depth=full`) when a full-depth input failed transiently (429/5xx/timeout: holders, trades, liquidity events, OHLCV, pool detail, or the look-alike coin search); a full-depth input that does not apply (400/404) does not count. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s. A `fast` verdict is not made partial by a full-depth input.
+- `verdict.partial`: `true` when a core CoinGecko call (token info) failed and some checks were skipped, or (since v1.4, `depth=full`) when a full-depth input failed transiently (429/5xx/timeout: holders, trades, liquidity events, OHLCV, pool detail, or the look-alike check's coin search or coin record); a full-depth input that does not apply (400/404) does not count. When only the matched coin's record fails, the look-alike the search found is kept as a plain look-alike (`impersonation` `warn`: its X account could not be compared), and the verdict is partial. A partial verdict is never `NO_RED_FLAGS`; it is cached for 10 s. A `fast` verdict is not made partial by a full-depth input.
 - `verdict.fastLevel`: present on `depth=full` responses: the level the `fast` check gives on the same data. A full verdict never has a lower level than its `fastLevel`; when it is higher, clients may say "the full check found more".
 - New signal ids: `few_sellers` (almost nobody can sell: sellers/buyers ratio in 24 h), `price_crash` (24 h / 6 h fall), `drawdown` (fall from 7-day peak, full depth), `fake_liquidity` (pool reserve that cannot be real), `impersonation` (same name/ticker as a well-known coin), `lp_unlocked` (young pool whose liquidity is not locked, full depth), `top40_share` (top 40 wallets excluding pools), `bonding_curve` (still on a launchpad curve; info). `bonding_curve` replaces `launchpad`, which is no longer emitted.
 
@@ -265,7 +265,7 @@ Same shapes and ids; these change what some signals say and, for holder shares w
 
 ### Verdict wording (v1.4, pass titles; Worker 0.5.2)
 
-Titles only: severities, values and scores are unchanged. A pass (`ok`) title never claims more than its band. Bands are read on the value as shown.
+Titles only: severities, values and scores are unchanged. A pass (`ok`) title never claims more than its band. Title bands are read on the value as shown, so a title never contradicts its own `value` and detail: a pool shown as "7d" is "a few weeks old" and one shown as "30d" is "Established pool" (`pool_age` on the whole days shown; from 48 hours `value` is in days), $249.6k shown as "$250k" is "Deep liquidity", and the percent bands use the rounded percent. Severities, and the 30-day age in "established token", are still read on the actual numbers.
 
 - `pool_age` `ok` (24 hours or older): under 7 days "Pool under a week old", 7 to 30 days "Pool a few weeks old", 30 days or more "Established pool".
 - `liquidity` `ok` ($50k or more): under $250k "Fair liquidity", from $250k "Deep liquidity".
