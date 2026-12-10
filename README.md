@@ -21,7 +21,7 @@ Built for the Long Tail hackathon, track **Seeker Mobile Apps with CoinGecko Dat
 5. Type `bonk` in the home field: the real Bonk comes first, copies are labelled **Look-alike of $Bonk**.
 6. Optional: tap **Vote scam** (or **Vote** on the alert), connect a wallet (Seeker wallet, Phantom or Solflare; on an emulator, Solana Mobile's mock wallet) and sign. A vote is a signed message: no transaction, no SOL needed.
 
-More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [screenshot OCR](docs/screenshots/share-screenshot-ocr.png) (older build)
+More: [token screen, verdict first](docs/screenshots/token-verdict-first.png) · [live demo](docs/screenshots/live-demo.png) · [watchlist](docs/screenshots/watchlist.png) · [home-screen widget](docs/screenshots/widget.png). Sharing a screenshot to Sniff works too: text recognition runs on the phone and an address split over two lines is rejoined. <!-- owner: add a 0.5.0 capture of the shared-screenshot flow here; the old one is in docs/screenshots/archive/ -->
 
 - **APK:** [`sniff-v0.5.0.apk`](https://github.com/Magurin/sniff/releases/download/v0.5.0/sniff-v0.5.0.apk) from the [v0.5.0 GitHub Release](https://github.com/Magurin/sniff/releases/tag/v0.5.0)
 - **Demo video:** (link will be added) <!-- owner: replace with the video URL after recording; script in docs/demo-script.md -->
