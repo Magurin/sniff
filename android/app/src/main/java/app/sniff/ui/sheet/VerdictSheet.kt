@@ -365,21 +365,32 @@ private fun ColumnScope.SheetVerdict(
             SignalRow(s, expanded = false, showWhy = i == 0)
         }
     }
-    val passed = VerdictSummary.passed(v.signals).size
-    if (passed > 0) {
-        if (shown.isNotEmpty()) HorizontalDivider(color = SniffTheme.colors.line)
-        PassedRow(passed)
-    }
     // Hidden flags and notes link to the full report; with nothing hidden, the "Full report"
     // button below is the only way there (one label, one place). Notes the hero already counted
-    // are not "more" ("1 note: …" over "+1 more note" read as two).
+    // are not "more" ("1 note: …" over "+1 more note" read as two). The link comes right after
+    // the shown flags, in the level's colour, so hidden red flags never read as one of the passes.
     val hiddenFlags = flags.size - shown.size
     val hiddenNotes = VerdictSummary.notes(v.signals).size
     val notesInHero = heroNote != null
     val more = VerdictSummary.moreLabel(level, hiddenFlags, hiddenNotes, notesInHero)
     val moreDescription = VerdictSummary.moreDescription(level, hiddenFlags, hiddenNotes, notesInHero)
-    if (more != null && moreDescription != null) {
-        MoreRow(more, moreDescription, onDetails)
+    val moreColor = if (hiddenFlags > 0 && (level == VerdictLevel.DANGER || level == VerdictLevel.CAUTION)) {
+        SniffTheme.colors.level(level)
+    } else {
+        SniffTheme.colors.muted
+    }
+    // One condition decides both whether MoreRow is drawn and whether PassedRow needs a divider.
+    val showMore = if (more != null && moreDescription != null) {
+        if (shown.isNotEmpty()) HorizontalDivider(color = SniffTheme.colors.line)
+        MoreRow(more, moreDescription, moreColor, onDetails)
+        true
+    } else {
+        false
+    }
+    val passed = VerdictSummary.passed(v.signals).size
+    if (passed > 0) {
+        if (shown.isNotEmpty() || showMore) HorizontalDivider(color = SniffTheme.colors.line)
+        PassedRow(passed)
     }
 
     val exit = if (level == VerdictLevel.DANGER || level == VerdictLevel.CAUTION) VerdictSummary.exitSentence(v.exit.impactPct1000) else null
@@ -492,9 +503,10 @@ private fun PassedRow(n: Int) {
 /**
  * "+7 more red flags" ([VerdictSummary.moreLabel]), shown only when the sheet hides some; opens
  * the token screen. TalkBack reads [description] ("7 more red flags in the full report").
+ * [color] is the level's colour when red flags are hidden, muted when only notes or passes are.
  */
 @Composable
-private fun MoreRow(label: String, description: String, onDetails: () -> Unit) {
+private fun MoreRow(label: String, description: String, color: Color, onDetails: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -506,10 +518,10 @@ private fun MoreRow(label: String, description: String, onDetails: () -> Unit) {
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+            color = color,
             modifier = Modifier.weight(1f).clearAndSetSemantics { contentDescription = description },
         )
-        Icon(SniffIcons.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(SniffIcons.ChevronRight, null, Modifier.size(18.dp), tint = color)
     }
 }
 
