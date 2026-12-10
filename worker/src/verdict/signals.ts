@@ -86,6 +86,8 @@ export const T = {
 
 /** The liquidity detail explains the listed reserve when the pool can pay out less than this share of it. */
 const LOPSIDED_NOTE_RATIO = 0.75;
+/** ...and only for a listed reserve worth mentioning. */
+const LOPSIDED_NOTE_MIN_USD = 1_000;
 
 /** Contract v1.1 "established": main pool at least this old and this deep (when not listed or verified). */
 export const ESTABLISHED_POOL = { minAgeDays: 180, minReserveUsd: 1_000_000 } as const;
@@ -321,7 +323,7 @@ export function liquidity(f: Facts): RichSignal | null {
   const listed = num(p.attrs.reserve_in_usd) ?? 0;
   const stale = p.drained
     ? ` (its listed reserve of ${usdShort(listed)} is out of date: the pool was emptied)`
-    : p.liquidityUsd < LOPSIDED_NOTE_RATIO * p.reserveUsd
+    : p.liquidityUsd < LOPSIDED_NOTE_RATIO * p.reserveUsd && p.reserveUsd >= LOPSIDED_NOTE_MIN_USD
       ? ` that sellers can draw on (its listed reserve of ${usdShort(p.reserveUsd)} is mostly this token, with ${usdShort(Math.max(0, p.otherLiqUsd ?? 0))} on the other side)`
       : "";
   return grade(p.liquidityUsd, `${curve ? "Its bonding curve" : "The main pool"} holds ${usdShort(p.liquidityUsd)}${stale}${tail}.`, where);
