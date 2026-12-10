@@ -135,7 +135,9 @@ describe("GET /v1/search", () => {
     const copies = body.items.filter((i: any) => i.name === "bonkcoin");
     expect(copies).toHaveLength(3);
     expect(copies.every((i: any) => i.lookalikeOf?.mint === MINTS.bonk && i.lookalikeOf.symbol === "Bonk")).toBe(true);
-    expect(body.items.filter((i: any) => i.lookalikeOf).length).toBe(3);
+    // Also the tokens whose verdict says they borrow Bonk's name (Bonk Level Saviour, Let's BONK, BONK2.0).
+    expect(body.items.filter((i: any) => i.lookalikeOf).length).toBe(6);
+    expect(body.items.filter((i: any) => i.lookalikeOf).every((i: any) => i.lookalikeOf.mint === MINTS.bonk)).toBe(true);
     expect(h.cg.calls[0]).toContain("/onchain/search/pools?query=bonk&network=solana");
   });
 

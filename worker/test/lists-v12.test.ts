@@ -20,6 +20,13 @@ const WATCH_NOW = Date.parse(readFileSync(join(FIXTURES, "lists", "RECORDED_AT_W
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
 const WIF_WALLSTREET = "2D7gw5HGD22r28fYqff8xoiNsK3ZCDJB6tpVrYempump";
 const DOG_WIF_HAT = "21AErpiB8uSb94oQKRcwuHqyHF93njAxBSbdUrpupump";
+/** "cat wif sword", "Kitten Wif Hat", "cat wif helmet", "pepe wif cig": `borrowed_name` (WIF) in their fast verdicts. */
+const WIF_BORROWERS = [
+  "5tCju6YNxHq5zrA6tGndr6F7TK42mpUFmeE31cSFpump",
+  "6Rwcmkz9yiYVM5EzyMcr4JsQPGEAWhcUvLvfBperYnUt",
+  "2NffKvfZTcFj2tyoY1Ev84PkqxA7DZnstyv6EwELpump",
+  "2qachMY68G2oPXt2SYPVSu3SyR1YgiiZFZ1pjJxnxKyi",
+];
 /** In the recorded "new" list: Kumar (its PumpSwap pool emptied, listed at $24.5k) and SATOSHI (no token recording). */
 const KUMAR = "Dpo18Qq3CE1cqJ4hHc39cRQgEGaWzmVCUCV53xRaa5go";
 const SATOSHI = "51zsXE3NGxnEyyTQFpARZ8EEPxpjQdKYKpibTLvk9Yhm";
@@ -238,9 +245,10 @@ describe("GET /v1/search (v1.2)", () => {
     expect(graded.length).toBe(10);
     expect(tokenCalls(h)).toHaveLength(10);
     expect(graded.every((i: any) => /wif/i.test(i.symbol) || /wif/i.test(i.name))).toBe(true);
-    // Only tokens sharing $WIF's ticker or name are look-alikes.
-    const marked = body.items.filter((i: any) => i.lookalikeOf).map((i: any) => i.mint);
-    expect(marked.sort()).toEqual([DOG_WIF_HAT, WIF_WALLSTREET].sort());
+    // Look-alikes: tokens sharing $WIF's ticker or name, and those whose verdict says they borrow it ("cat wif sword").
+    const marked = body.items.filter((i: any) => i.lookalikeOf);
+    expect(marked.map((i: any) => i.mint).sort()).toEqual([DOG_WIF_HAT, WIF_WALLSTREET, ...WIF_BORROWERS].sort());
+    expect(marked.every((i: any) => i.lookalikeOf.mint === WIF)).toBe(true);
   });
 
   it("an address query grades the token itself", () => {

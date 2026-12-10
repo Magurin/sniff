@@ -156,6 +156,8 @@ All additive. Every response that shows CoinGecko data carries `"attribution": {
 }
 ```
 `level`/`headline` come from a `fast` verdict when available (server may leave them `null` to stay within rate limits; the client then shows no badge).
+Since v1.4, an item with a `fast` verdict also takes its market from it, so the tile matches the token screen: `priceUsd`, `liquidityUsd` (each kept from the list when the verdict has none), `priceChangeH24` (`market.priceChange.h24`, `null` when the verdict has none) and `poolAddress`/`dex`/`poolCreatedAt` (`market.mainPool`, kept from the list when it is `null`).
+Search items' `lookalikeOf` (see Search items (v1.2)) also comes from that verdict's name check since v1.4: a `borrowed_name` or `impersonation` signal (any severity but `ok`) marks the item as a look-alike of the token it names.
 
 ### GET /v1/discover?list=trending|new
 
@@ -203,6 +205,8 @@ Optional random id (UUID v4) generated once per app install. The Worker uses it 
 ### Search items (v1.2)
 
 `lookalikeOf`: `{ "symbol": "", "mint": "" } | null` — set when the item shares the ticker or name of a better-established token in the same result set (or a CoinGecko-listed coin); clients label it "look-alike".
+v1.4: "better established" never means an unlisted token over a CoinGecko-listed one, nor a token whose `fast` verdict finds its reserve unreal (`fake_liquidity` `danger`, or liquidity under 10% of the reserve its pool lists); graded items are compared by their verdict's liquidity. `lookalikeOf` is also set from the item's `fast` verdict name check: a `borrowed_name` or `impersonation` signal (`info`, `warn` or `danger`) names the famous token (`mint` = its mint; `symbol` as the results show it, else its ticker), or for a coin outside the famous list a CoinGecko-listed token with that ticker in the same results whose reserve is real ("Bonk Level Saviour" and "BONK2.0" → Bonk). Famous tokens themselves are never marked. Same shape `{ symbol, mint }`.
+Order (v1.4): after grading, CoinGecko-listed items that match the query exactly (ticker, name or address) and are not look-alikes come first, then the other graded items, then ungraded ones, then items whose verdict finds their reserve unreal; by liquidity within each group (the verdict's for graded items).
 
 ### POST /v1/watch/check
 

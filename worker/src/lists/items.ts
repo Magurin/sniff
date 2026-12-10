@@ -57,6 +57,8 @@ export interface SearchGroup {
   listed: boolean;
   /** Creation time (ms) of its oldest matched pool, or null. */
   oldestPoolAt: number | null;
+  /** Its fast verdict found its listed reserve unreal (set once graded, see `settleSearch`). */
+  unreal?: boolean;
 }
 
 /**
@@ -156,32 +158,58 @@ export function isPartial(v: VerdictResponse): boolean {
   return (v.verdict as { partial?: boolean }).partial === true;
 }
 
+/** What a list tile shows of a token's market, taken from its verdict when it has one (see `applyVerdict`). */
+type Market = Pick<TokenListItem, "priceUsd" | "priceChangeH24" | "liquidityUsd" | "poolAddress" | "dex" | "poolCreatedAt">;
+
+function marketOf(item: TokenListItem): Market {
+  const { priceUsd, priceChangeH24, liquidityUsd, poolAddress, dex, poolCreatedAt } = item;
+  return { priceUsd, priceChangeH24, liquidityUsd, poolAddress, dex, poolCreatedAt };
+}
+
 /**
- * The item's liquidity, level and headline from its `fast` verdict, so a list tile shows the same liquidity as
- * the token screen (fake, drained and lopsided reserves left out). Returns whether that verdict says the item's
- * listed reserve is not real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the
- * item showed (its main pool was emptied).
+ * The item's market, level and headline from its `fast` verdict, so a list tile shows what the token screen shows:
+ * liquidity with fake, drained and lopsided reserves left out, and the price, 24 h change and pool of the verdict's
+ * main pool (null change when the verdict has none), not those of whichever pool the list found (a dead copy's pool
+ * can read +364% while the token is down 100%). Returns whether that verdict says the item's listed reserve is not
+ * real: a `fake_liquidity` signal, or liquidity under STALE_RESERVE_RATIO of what the item showed (its main pool was
+ * emptied).
  */
-function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
+export function applyVerdict(item: TokenListItem, v: VerdictResponse): boolean {
   const shown = num(item.liquidityUsd);
   const real = num(v.market.liquidityUsd);
   item.level = v.verdict.level;
   item.headline = v.verdict.headline;
   if (real !== null) item.liquidityUsd = v.market.liquidityUsd;
+  if (v.market.priceUsd !== null) item.priceUsd = v.market.priceUsd;
+  item.priceChangeH24 = v.market.priceChange?.h24 ?? null;
+  const main = v.market.mainPool;
+  if (main) {
+    item.poolAddress = main.address;
+    item.dex = main.dex;
+    item.poolCreatedAt = main.createdAt;
+  }
   const fake = v.signals.some((x) => x.id === "fake_liquidity" && x.severity === "danger");
   return fake || (real !== null && shown !== null && shown > 0 && real < STALE_RESERVE_RATIO * shown);
 }
 
 /**
- * Fills `level`/`headline` (and liquidity, see `applyVerdict`) of the first `count` items that `eligible`
+ * Fills `level`/`headline` (and the market, see `applyVerdict`) of the first `count` items that `eligible`
  * allows from `fast` verdicts, reusing the verdict cache. A failed verdict leaves the item's level null; it
- * never fails the list.
+ * never fails the list. `onVerdict` sees each verdict applied, with `applyVerdict`'s answer.
  */
-export async function addLevels<T extends TokenListItem>(s: Services, items: T[], count: number, eligible: (item: T) => boolean = () => true): Promise<T[]> {
+export async function addLevels<T extends TokenListItem>(
+  s: Services,
+  items: T[],
+  count: number,
+  eligible: (item: T) => boolean = () => true,
+  onVerdict?: (item: T, v: VerdictResponse, unreal: boolean) => void,
+): Promise<T[]> {
   const targets = items.filter(eligible).slice(0, count);
   await mapLimit(targets, LEVEL_CONCURRENCY, async (item) => {
     try {
-      applyVerdict(item, await getCachedVerdict(s, item.mint, "fast"));
+      const v = await getCachedVerdict(s, item.mint, "fast");
+      const unreal = applyVerdict(item, v);
+      onVerdict?.(item, v, unreal);
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
@@ -193,6 +221,8 @@ interface Badge {
   level: Level;
   headline: string;
   liquidityUsd?: string | null;
+  /** The item's market as its verdict gave it (see `applyVerdict`); absent in badges kept by older builds. */
+  market?: Market;
   /** The verdict says the item's listed reserve is not real (see `applyVerdict`). */
   unreal?: boolean;
   /** epoch ms of the verdict */
@@ -288,6 +318,7 @@ export async function addLevelsReusing<T extends TokenListItem>(
       item.level = b.level;
       item.headline = b.headline;
       if (b.liquidityUsd) item.liquidityUsd = b.liquidityUsd;
+      if (b.market) Object.assign(item, b.market);
       if (b.unreal) unreal.add(item.mint);
       return;
     }
@@ -295,7 +326,8 @@ export async function addLevelsReusing<T extends TokenListItem>(
       const v = await getCachedVerdict(s, item.mint, "fast");
       const bad = applyVerdict(item, v);
       if (bad) unreal.add(item.mint);
-      if (!isPartial(v)) memo.setBadge(item.mint, { level: v.verdict.level, headline: v.verdict.headline, liquidityUsd: item.liquidityUsd, unreal: bad, at: memo.now });
+      if (!isPartial(v))
+        memo.setBadge(item.mint, { level: v.verdict.level, headline: v.verdict.headline, liquidityUsd: item.liquidityUsd, market: marketOf(item), unreal: bad, at: memo.now });
     } catch (e) {
       console.warn("list verdict failed", item.mint, (e as Error)?.message ?? String(e));
     }
