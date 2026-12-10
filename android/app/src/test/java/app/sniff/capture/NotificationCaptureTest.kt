@@ -9,10 +9,14 @@ import app.sniff.core.model.SniffApiException
 import app.sniff.core.model.VerdictLevel
 import app.sniff.core.model.VerdictResponse
 import app.sniff.notify.allows
+import app.sniff.core.model.VerdictRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -149,6 +153,97 @@ class NotificationCaptureTest {
         val v = verdicts(*many.toTypedArray())
         capture(v).onPosted(telegram, many.joinToString(" "))
         assertEquals(NotificationCapture.MAX_CHECKS_PER_NOTIFICATION, v.calls.size)
+    }
+
+    @Test fun addressesBeyondTheCapAreLeftForTheNextPost() = runTest {
+        val many = (0 until 6).map { "1111111111111111111111111111111" + "23456789"[it] }
+        val v = verdicts(*many.toTypedArray())
+        val c = capture(v)
+        val text = many.joinToString(" ")
+        c.onPosted(telegram, text)
+        assertEquals(3, v.calls.size)
+        // The re-post (a messenger adds a message) checks the three that were not checked yet.
+        c.onPosted(telegram, text)
+        assertEquals(many.toSet(), v.calls.map { it.first }.toSet())
+        assertEquals(6, v.calls.size)
+        // All six are now paused.
+        c.onPosted(telegram, text)
+        assertEquals(6, v.calls.size)
+    }
+
+    @Test fun failedCheckIsRetriedAfterAShortPause() = runTest {
+        listOf(ApiErrorCode.UPSTREAM, ApiErrorCode.NETWORK, ApiErrorCode.RATE_LIMITED).forEach { code ->
+            var failing = true
+            val v = FakeVerdicts(mapOf(mintA to { if (failing) throw SniffApiException(code, "failed") else Fixtures.verdictFor(mintA) }))
+            val c = capture(v)
+            alerts.clear()
+            c.onPosted(telegram, mintA)
+            c.onPosted(telegram, "again $mintA")
+            assertEquals("$code: paused right after the failure", 1, v.calls.size)
+
+            clock.now += NotificationCapture.RETRY_PAUSE_MS
+            failing = false
+            c.onPosted(telegram, "and again $mintA")
+            assertEquals("$code: retried after the short pause", 2, v.calls.size)
+            assertEquals(1, alerts.size)
+
+            // Answered: now the full ten-minute pause.
+            clock.now += NotificationCapture.RETRY_PAUSE_MS
+            c.onPosted(telegram, mintA)
+            assertEquals(2, v.calls.size)
+            clock.now += RepeatGate.DEFAULT_COOLDOWN_MS
+        }
+    }
+
+    @Test fun notFoundIsPausedLikeAnAnswer() = runTest {
+        val v = verdicts()
+        val c = capture(v)
+        c.onPosted(telegram, mintA)
+        clock.now += NotificationCapture.RETRY_PAUSE_MS
+        c.onPosted(telegram, mintA)
+        assertEquals(1, v.calls.size)
+    }
+
+    @Test fun burstOfRepostsChecksEachAddressOnce() = runTest {
+        val slow = object : VerdictRepository {
+            var calls = 0
+            override suspend fun get(address: String, depth: Depth, forceRefresh: Boolean): VerdictResponse {
+                calls++
+                delay(1_000)
+                return Fixtures.verdictFor(address)
+            }
+            override fun cached(address: String): VerdictResponse? = null
+        }
+        val c = NotificationCapture(
+            ownPackage = "app.sniff",
+            settings = { settings },
+            ownWallet = { null },
+            check = TokenCheck(slow, history, clock),
+            gate = RepeatGate(clock = clock),
+            alert = { v, _ -> alerts += v },
+        )
+        // Five copies of the same chat arrive while the first check is still running.
+        val jobs = (0 until 5).map { launch { c.onPosted(telegram, "ape $mintA and $mintB") } }
+        jobs.forEach { it.join() }
+        assertEquals(2, slow.calls)
+        assertEquals(setOf(mintA, mintB), alerts.map { it.mint }.toSet())
+        assertEquals(2, alerts.size)
+    }
+
+    @Test fun crashedCheckOnlyPausesBriefly() = runTest {
+        var crash = true
+        val v = FakeVerdicts(mapOf(mintA to { if (crash) throw IllegalStateException("bug") else Fixtures.verdictFor(mintA) }))
+        val c = capture(v)
+        try {
+            c.onPosted(telegram, mintA)
+            fail("expected the bug to propagate")
+        } catch (_: IllegalStateException) {
+            // The listener's queue logs it.
+        }
+        crash = false
+        clock.now += NotificationCapture.RETRY_PAUSE_MS
+        c.onPosted(telegram, mintA)
+        assertEquals(2, v.calls.size)
     }
 
     @Test fun shortTextSkippedWithoutReadingSettings() = runTest {
