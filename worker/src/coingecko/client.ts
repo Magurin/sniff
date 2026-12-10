@@ -1,6 +1,7 @@
 import { envInt, type Env } from "../env";
 import type { EdgeStore } from "../lib/cache";
 import { ApiError } from "../lib/errors";
+import { decodeEntities } from "../lib/text";
 import type {
   HoldersChartResponse,
   LiquidityEventsResponse,
@@ -215,7 +216,7 @@ export class CoinGeckoClient {
       return { ok: false, status: res.status, message };
     }
     try {
-      return { ok: true, data: (await res.json()) as T };
+      return { ok: true, data: decodeTextFields(await res.json()) as T };
     } catch (e) {
       return { ok: false, status: 502, message: `invalid JSON: ${String(e)}` };
     }
@@ -293,6 +294,32 @@ export class CoinGeckoClient {
   liquidityEvents(pool: string) {
     return this.get<LiquidityEventsResponse>(`${NET}/pools/${pool}/liquidity_events`, { per_page: 50 });
   }
+}
+
+/** Response fields holding display text (token, pool and holder names), where CoinGecko leaves HTML entities. */
+const TEXT_FIELDS = new Set(["name", "symbol", "label"]);
+
+/**
+ * Decodes HTML entities ("Trump Media &amp; Technology") in the text fields of a parsed response, in place and at
+ * any depth, so verdicts and lists read clean names. Other strings (addresses, decimal strings) are left alone.
+ */
+export function decodeTextFields<T>(data: T): T {
+  const walk = (x: unknown, depth: number): void => {
+    if (depth > 8 || x === null || typeof x !== "object") return;
+    if (Array.isArray(x)) {
+      for (const v of x) if (v !== null && typeof v === "object") walk(v, depth + 1);
+      return;
+    }
+    const o = x as Record<string, unknown>;
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (typeof v === "string") {
+        if (TEXT_FIELDS.has(k)) o[k] = decodeEntities(v);
+      } else if (v !== null && typeof v === "object") walk(v, depth + 1);
+    }
+  };
+  walk(data, 0);
+  return data;
 }
 
 /** CoinGecko's limit for /tokens/multi. */
